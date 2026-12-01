@@ -32,22 +32,6 @@ class KMTrack {
   });
 }
 
-class KMPlaylist {
-  final String id;
-  final String name;
-  final String subtitle;
-  final String coverUrl;
-  final List<KMTrack> tracks;
-
-  KMPlaylist({
-    required this.id,
-    required this.name,
-    required this.subtitle,
-    required this.coverUrl,
-    required this.tracks,
-  });
-}
-
 BoxDecoration buildKMCoverGlowDecoration({
   required bool active,
   required double radius,
@@ -268,111 +252,10 @@ Widget buildKMShortsCarousel({
   );
 }
 
-Widget buildSpotifyPlaylistGrid({
-  required List<KMPlaylist> playlists,
-  required KMPlaylist? selectedPlaylist,
-  required void Function(KMPlaylist playlist) onSelectPlaylist,
-}) {
-  return Container(
-    width: double.infinity,
-    padding: const EdgeInsets.all(18),
-    decoration: BoxDecoration(
-      color: kCardDark,
-      borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: kPinkPrimary.withOpacity(0.18)),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Escolhe um Chart ou Playlist',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 4),
-        const Text(
-          'Toca num botão para abrir todas as músicas dessa lista',
-          style: TextStyle(
-            color: Colors.white54,
-            fontSize: 12,
-          ),
-        ),
-        const SizedBox(height: 14),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: playlists.map((playlist) {
-            final bool isSelected = selectedPlaylist?.id == playlist.id;
-            return Focus(
-              child: InkWell(
-                borderRadius: BorderRadius.circular(24),
-                onTap: () => onSelectPlaylist(playlist),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: isSelected
-                        ? kPinkPrimary.withOpacity(0.24)
-                        : const Color(0xFF1A1822),
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(
-                      color: isSelected ? kPinkPrimary : Colors.white24,
-                      width: isSelected ? 1.5 : 1,
-                    ),
-                    boxShadow: isSelected
-                        ? [
-                            BoxShadow(
-                              color: kPinkPrimary.withOpacity(0.28),
-                              blurRadius: 12,
-                            ),
-                          ]
-                        : null,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: Image.network(
-                          playlist.coverUrl,
-                          width: 24,
-                          height: 24,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => Container(
-                            width: 24,
-                            height: 24,
-                            color: Colors.white12,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        playlist.name,
-                        style: TextStyle(
-                          color: isSelected ? Colors.white : Colors.white70,
-                          fontSize: 13,
-                          fontWeight:
-                              isSelected ? FontWeight.w700 : FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          }).toList(),
-        ),
-      ],
-    ),
-  );
-}
-
-Widget buildPlaylistTracksList({
-  required KMPlaylist playlist,
+Widget buildTopTracksSection({
+  required String title,
+  required String subtitle,
+  required List<KMTrack> tracks,
   required KMTrack? currentTrack,
   required void Function(int index) onSelectTrack,
 }) {
@@ -389,30 +272,12 @@ Widget buildPlaylistTracksList({
       children: [
         Row(
           children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: buildKMCoverGlowDecoration(
-                active: true,
-                radius: 10,
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(9),
-                child: Image.network(
-                  playlist.coverUrl,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) =>
-                      Container(color: Colors.white10),
-                ),
-              ),
-            ),
-            const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    playlist.name,
+                    title,
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 19,
@@ -421,13 +286,13 @@ Widget buildPlaylistTracksList({
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '${playlist.subtitle} • ${playlist.tracks.length} faixas disponíveis',
+                    '$subtitle • ${tracks.length} músicas',
                     style: const TextStyle(color: Colors.white54, fontSize: 12),
                   ),
                 ],
               ),
             ),
-            if (playlist.tracks.isNotEmpty)
+            if (tracks.isNotEmpty)
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: kPinkPrimary,
@@ -448,93 +313,102 @@ Widget buildPlaylistTracksList({
           ],
         ),
         const SizedBox(height: 16),
-        ListView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: playlist.tracks.length,
-          itemBuilder: (context, index) {
-            final track = playlist.tracks[index];
-            final bool isPlaying = currentTrack == track;
-            return Focus(
-              child: Container(
-                margin: const EdgeInsets.symmetric(vertical: 5),
-                decoration: BoxDecoration(
-                  color: isPlaying
-                      ? const Color(0xFF241420)
-                      : const Color(0xFF1A1822),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: isPlaying ? kPinkPrimary : Colors.white10,
-                  ),
-                ),
-                child: ListTile(
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  leading: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        width: 22,
-                        child: Text(
-                          '${index + 1}',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: isPlaying ? kPinkPrimary : Colors.white38,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        width: 48,
-                        height: 48,
-                        decoration: buildKMCoverGlowDecoration(
-                          active: isPlaying,
-                          radius: 8,
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(7),
-                          child: Image.network(
-                            track.coverUrl,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) =>
-                                Container(color: Colors.white10),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  title: Text(
-                    track.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: isPlaying ? kPinkSoft : Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
+        if (tracks.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 16),
+            child: Text(
+              'Nenhuma música disponível no momento.',
+              style: TextStyle(color: Colors.white54, fontSize: 13),
+            ),
+          )
+        else
+          ListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: tracks.length,
+            itemBuilder: (context, index) {
+              final track = tracks[index];
+              final bool isPlaying = currentTrack == track;
+              return Focus(
+                child: Container(
+                  margin: const EdgeInsets.symmetric(vertical: 5),
+                  decoration: BoxDecoration(
+                    color: isPlaying
+                        ? const Color(0xFF241420)
+                        : const Color(0xFF1A1822),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isPlaying ? kPinkPrimary : Colors.white10,
                     ),
                   ),
-                  subtitle: Text(
-                    track.artist,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white54,
-                      fontSize: 12,
+                  child: ListTile(
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    leading: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 24,
+                          child: Text(
+                            '${index + 1}',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: isPlaying ? kPinkPrimary : Colors.white38,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          width: 48,
+                          height: 48,
+                          decoration: buildKMCoverGlowDecoration(
+                            active: isPlaying,
+                            radius: 8,
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(7),
+                            child: Image.network(
+                              track.coverUrl,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) =>
+                                  Container(color: Colors.white10),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
+                    title: Text(
+                      track.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: isPlaying ? kPinkSoft : Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
+                    ),
+                    subtitle: Text(
+                      track.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white54,
+                        fontSize: 12,
+                      ),
+                    ),
+                    trailing: Icon(
+                      isPlaying ? Icons.equalizer : Icons.play_circle_fill,
+                      size: 26,
+                      color: isPlaying ? kPinkPrimary : kPinkSoft,
+                    ),
+                    onTap: () => onSelectTrack(index),
                   ),
-                  trailing: Icon(
-                    isPlaying ? Icons.equalizer : Icons.play_circle_fill,
-                    size: 26,
-                    color: isPlaying ? kPinkPrimary : kPinkSoft,
-                  ),
-                  onTap: () => onSelectTrack(index),
                 ),
-              ),
-            );
-          },
-        ),
+              );
+            },
+          ),
       ],
     ),
   );
@@ -581,8 +455,6 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   static const String _subscribeUrl =
       'https://www.youtube.com/@kmmusichits?sub_confirmation=1';
-
-  /// Vem do GitHub Secret via: --dart-define=YT_KEY=${{ secrets.YT_KEY }}
   static const String _youtubeShortsApiKey = String.fromEnvironment('YT_KEY');
 
   final yt.YoutubeExplode _yt = yt.YoutubeExplode();
@@ -591,8 +463,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   List<KMTrack> _recentShorts = [];
   List<KMTrack> _popularShorts = [];
-  List<KMPlaylist> _playlists = [];
-  KMPlaylist? _selectedPlaylist;
+  List<KMTrack> _topMostListened = [];
   List<KMTrack> _searchResults = [];
 
   List<KMTrack> _currentActiveList = [];
@@ -601,6 +472,8 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isLoading = true;
   bool _isSearching = false;
   bool _isLoadingPlayer = false;
+  bool _isDraggingTimeline = false;
+  double _dragPositionMs = 0;
   int _selectedTab = 0;
 
   VideoPlayerController? _controller;
@@ -614,20 +487,18 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadAllData() async {
     try {
-      final channelShorts = await _loadChannelShortsOnly();
+      final channelShorts = await _loadChannelShorts();
       final recentList = List<KMTrack>.from(channelShorts);
       final popularList = List<KMTrack>.from(channelShorts)
         ..sort((a, b) => b.viewCount.compareTo(a.viewCount));
 
-      final loadedPlaylists = await _loadDeezerPlaylists();
+      final topTracks = await _loadTopMostListened();
 
       if (mounted) {
         setState(() {
           _recentShorts = recentList;
           _popularShorts = popularList;
-          _playlists = loadedPlaylists;
-          _selectedPlaylist =
-              loadedPlaylists.isNotEmpty ? loadedPlaylists.first : null;
+          _topMostListened = topTracks;
           _isLoading = false;
         });
       }
@@ -636,94 +507,121 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<List<KMTrack>> _loadChannelShortsOnly() async {
+  Future<List<KMTrack>> _loadChannelShorts() async {
     final List<KMTrack> shorts = [];
     final apiKey = _youtubeShortsApiKey.trim();
 
-    if (apiKey.isEmpty) {
+    if (apiKey.isNotEmpty) {
+      try {
+        final channelUri = Uri.parse(
+          'https://www.googleapis.com/youtube/v3/channels?part=contentDetails,snippet&forHandle=kmmusichits&key=$apiKey',
+        );
+        final channelRes = await http.get(channelUri);
+        if (channelRes.statusCode == 200) {
+          final chJson = json.decode(channelRes.body);
+          final chItems = chJson['items'] as List<dynamic>? ?? [];
+          if (chItems.isNotEmpty) {
+            final uploadsPlaylistId = chItems.first['contentDetails']
+                    ?['relatedPlaylists']?['uploads']
+                ?.toString();
+            final channelTitle =
+                (chItems.first['snippet']?['title'] ?? 'Kabana Master Music')
+                    .toString();
+
+            if (uploadsPlaylistId != null && uploadsPlaylistId.isNotEmpty) {
+              final itemsUri = Uri.parse(
+                'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=$uploadsPlaylistId&maxResults=30&key=$apiKey',
+              );
+              final itemsRes = await http.get(itemsUri);
+              if (itemsRes.statusCode == 200) {
+                final itemsJson = json.decode(itemsRes.body);
+                final rawItems = itemsJson['items'] as List<dynamic>? ?? [];
+
+                final List<String> videoIds = [];
+                final Map<String, Map<String, dynamic>> metaById = {};
+
+                for (var i = 0; i < rawItems.length; i++) {
+                  final snip = rawItems[i]['snippet'] ?? {};
+                  final vidId = snip['resourceId']?['videoId']?.toString();
+                  if (vidId != null && vidId.isNotEmpty) {
+                    videoIds.add(vidId);
+                    metaById[vidId] = {
+                      'title': (snip['title'] ?? 'Short').toString(),
+                      'thumb': (snip['thumbnails']?['high']?['url'] ??
+                              snip['thumbnails']?['medium']?['url'] ??
+                              '')
+                          .toString(),
+                      'order': rawItems.length - i,
+                    };
+                  }
+                }
+
+                if (videoIds.isNotEmpty) {
+                  final statsUri = Uri.parse(
+                    'https://www.googleapis.com/youtube/v3/videos?part=contentDetails,statistics&id=${videoIds.join(",")}&key=$apiKey',
+                  );
+                  final statsRes = await http.get(statsUri);
+                  if (statsRes.statusCode == 200) {
+                    final statsJson = json.decode(statsRes.body);
+                    final vidItems = statsJson['items'] as List<dynamic>? ?? [];
+
+                    for (final v in vidItems) {
+                      final id = v['id']?.toString() ?? '';
+                      final isoDur =
+                          v['contentDetails']?['duration']?.toString() ?? '';
+                      if (_isShortIsoDuration(isoDur)) {
+                        final views = int.tryParse(
+                                v['statistics']?['viewCount']?.toString() ??
+                                    '0') ??
+                            0;
+                        final meta = metaById[id] ?? {};
+                        shorts.add(
+                          KMTrack(
+                            title: (meta['title'] ?? 'Short').toString(),
+                            artist: channelTitle,
+                            coverUrl: (meta['thumb'] ?? '').toString(),
+                            isShort: true,
+                            category: 'Shorts',
+                            viewCount:
+                                views > 0 ? views : (meta['order'] as int? ?? 0),
+                            youtubeVideoId: id,
+                          ),
+                        );
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (shorts.isNotEmpty) {
       return shorts;
     }
 
+    // Fallback via youtube_explode_dart caso YT_KEY não esteja disponível ou não devolva itens
     try {
-      final channelUri = Uri.parse(
-        'https://www.googleapis.com/youtube/v3/channels?part=contentDetails,snippet&forHandle=kmmusichits&key=$apiKey',
-      );
-      final channelRes = await http.get(channelUri);
-      if (channelRes.statusCode != 200) return shorts;
-
-      final chJson = json.decode(channelRes.body);
-      final chItems = chJson['items'] as List<dynamic>? ?? [];
-      if (chItems.isEmpty) return shorts;
-
-      final uploadsPlaylistId = chItems.first['contentDetails']
-              ?['relatedPlaylists']?['uploads']
-          ?.toString();
-      final channelTitle =
-          (chItems.first['snippet']?['title'] ?? 'Kabana Master Music')
-              .toString();
-
-      if (uploadsPlaylistId == null || uploadsPlaylistId.isEmpty) {
-        return shorts;
-      }
-
-      final itemsUri = Uri.parse(
-        'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=$uploadsPlaylistId&maxResults=30&key=$apiKey',
-      );
-      final itemsRes = await http.get(itemsUri);
-      if (itemsRes.statusCode != 200) return shorts;
-
-      final itemsJson = json.decode(itemsRes.body);
-      final rawItems = itemsJson['items'] as List<dynamic>? ?? [];
-
-      final List<String> videoIds = [];
-      final Map<String, Map<String, dynamic>> metaById = {};
-
-      for (var i = 0; i < rawItems.length; i++) {
-        final snip = rawItems[i]['snippet'] ?? {};
-        final vidId = snip['resourceId']?['videoId']?.toString();
-        if (vidId != null && vidId.isNotEmpty) {
-          videoIds.add(vidId);
-          metaById[vidId] = {
-            'title': (snip['title'] ?? 'Short').toString(),
-            'thumb': (snip['thumbnails']?['high']?['url'] ??
-                    snip['thumbnails']?['medium']?['url'] ??
-                    '')
-                .toString(),
-            'order': rawItems.length - i,
-          };
-        }
-      }
-
-      if (videoIds.isEmpty) return shorts;
-
-      final statsUri = Uri.parse(
-        'https://www.googleapis.com/youtube/v3/videos?part=contentDetails,statistics&id=${videoIds.join(",")}&key=$apiKey',
-      );
-      final statsRes = await http.get(statsUri);
-      if (statsRes.statusCode == 200) {
-        final statsJson = json.decode(statsRes.body);
-        final vidItems = statsJson['items'] as List<dynamic>? ?? [];
-
-        for (final v in vidItems) {
-          final id = v['id']?.toString() ?? '';
-          final isoDur = v['contentDetails']?['duration']?.toString() ?? '';
-          if (_isShortIsoDuration(isoDur)) {
-            final views =
-                int.tryParse(v['statistics']?['viewCount']?.toString() ?? '0') ??
-                    0;
-            final meta = metaById[id] ?? {};
-            shorts.add(
-              KMTrack(
-                title: (meta['title'] ?? 'Short').toString(),
-                artist: channelTitle,
-                coverUrl: (meta['thumb'] ?? '').toString(),
-                isShort: true,
-                category: 'Shorts',
-                viewCount: views > 0 ? views : (meta['order'] as int? ?? 0),
-                youtubeVideoId: id,
-              ),
-            );
-          }
+      final channel = await _yt.channels.getByHandle('@kmmusichits');
+      var count = 0;
+      await for (final video in _yt.channels.getUploads(channel.id)) {
+        final dur = video.duration;
+        if (dur == null || dur.inSeconds <= 180) {
+          shorts.add(
+            KMTrack(
+              title: video.title,
+              artist: channel.title,
+              coverUrl: video.thumbnails.highResUrl,
+              isShort: true,
+              category: 'Shorts',
+              viewCount: video.engagement.viewCount,
+              youtubeVideoId: video.id.value,
+            ),
+          );
+          count++;
+          if (count >= 25) break;
         }
       }
     } catch (_) {}
@@ -741,84 +639,19 @@ class _HomeScreenState extends State<HomeScreen> {
     return (mins * 60 + secs) <= 180;
   }
 
-  Future<List<KMPlaylist>> _loadDeezerPlaylists() async {
-    final List<KMPlaylist> result = [];
-
-    final sources = [
-      {
-        'id': 'top_global',
-        'name': 'Top 50 Global',
-        'subtitle': 'Destaques internacionais',
-        'url': 'https://api.deezer.com/chart',
-        'path': 'tracks_data',
-      },
-      {
-        'id': 'most_played',
-        'name': 'As Mais Tocadas',
-        'subtitle': 'Sucessos em rotação',
-        'url': 'https://api.deezer.com/chart/0/tracks?limit=15',
-        'path': 'data',
-      },
-      {
-        'id': 'pop_hits',
-        'name': 'Pop Hits',
-        'subtitle': 'Singles pop em destaque',
-        'url': 'https://api.deezer.com/search?q=pop&limit=15',
-        'path': 'data',
-      },
-      {
-        'id': 'dance_elec',
-        'name': 'Dance & Electronic',
-        'subtitle': 'Batidas e eletrónica',
-        'url': 'https://api.deezer.com/search?q=dance&limit=15',
-        'path': 'data',
-      },
-      {
-        'id': 'hip_hop',
-        'name': 'Hip-Hop & Rap',
-        'subtitle': 'Faixas urbanas',
-        'url': 'https://api.deezer.com/search?q=hip+hop&limit=15',
-        'path': 'data',
-      },
-      {
-        'id': 'classics',
-        'name': 'Throwbacks & Classics',
-        'subtitle': 'Clássicos intemporais',
-        'url': 'https://api.deezer.com/search?q=80s+90s+hits&limit=15',
-        'path': 'data',
-      },
-    ];
-
-    for (final src in sources) {
-      try {
-        final res = await http.get(Uri.parse(src['url']!));
-        if (res.statusCode == 200) {
-          final decoded = json.decode(res.body);
-          dynamic rawList;
-          if (src['path'] == 'tracks_data') {
-            rawList = decoded['tracks']?['data'];
-          } else {
-            rawList = decoded['data'];
-          }
-          if (rawList is List) {
-            final tracks = _parseDeezerTracks(rawList, src['name']!);
-            if (tracks.isNotEmpty) {
-              result.add(
-                KMPlaylist(
-                  id: src['id']!,
-                  name: src['name']!,
-                  subtitle: src['subtitle']!,
-                  coverUrl: tracks.first.coverUrl,
-                  tracks: tracks,
-                ),
-              );
-            }
-          }
+  Future<List<KMTrack>> _loadTopMostListened() async {
+    try {
+      final res =
+          await http.get(Uri.parse('https://api.deezer.com/chart/0/tracks?limit=30'));
+      if (res.statusCode == 200) {
+        final decoded = json.decode(res.body);
+        final rawData = decoded['data'];
+        if (rawData is List) {
+          return _parseDeezerTracks(rawData, 'Top Mais Ouvidas');
         }
-      } catch (_) {}
-    }
-
-    return result;
+      }
+    } catch (_) {}
+    return [];
   }
 
   List<KMTrack> _parseDeezerTracks(List<dynamic> rawList, String category) {
@@ -882,6 +715,15 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  void _attachControllerListener(VideoPlayerController ctrl) {
+    ctrl.addListener(() {
+      if (!mounted || _controller != ctrl) return;
+      if (!_isDraggingTimeline) {
+        setState(() {});
+      }
+    });
+  }
+
   Future<void> _playTrackAtIndex(List<KMTrack> trackList, int index) async {
     if (index < 0 || index >= trackList.length) return;
     final track = trackList[index];
@@ -890,6 +732,8 @@ class _HomeScreenState extends State<HomeScreen> {
       _currentTrackIndex = index;
       _currentTrack = track;
       _isLoadingPlayer = true;
+      _isDraggingTimeline = false;
+      _dragPositionMs = 0;
     });
 
     await _controller?.dispose();
@@ -909,14 +753,46 @@ class _HomeScreenState extends State<HomeScreen> {
       if (videoId != null && videoId.isNotEmpty) {
         final manifest = await _yt.videos.streamsClient.getManifest(videoId);
         final streamUrl = manifest.muxed.withHighestBitrate().url.toString();
-        _controller = VideoPlayerController.networkUrl(Uri.parse(streamUrl));
-        await _controller!.initialize();
-        await _controller!.play();
-        await _controller!.setLooping(track.isShort);
+        final newCtrl = VideoPlayerController.networkUrl(Uri.parse(streamUrl));
+        _controller = newCtrl;
+        _attachControllerListener(newCtrl);
+        await newCtrl.initialize();
+        await newCtrl.play();
+        await newCtrl.setLooping(track.isShort);
       }
     } catch (_) {}
 
     if (mounted) setState(() => _isLoadingPlayer = false);
+  }
+
+  Future<void> _togglePlayPause() async {
+    final ctrl = _controller;
+    if (ctrl == null || !ctrl.value.isInitialized) return;
+    if (ctrl.value.isPlaying) {
+      await ctrl.pause();
+    } else {
+      await ctrl.play();
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _seekToMilliseconds(double ms) async {
+    final ctrl = _controller;
+    if (ctrl == null || !ctrl.value.isInitialized) return;
+    final target = Duration(milliseconds: ms.round());
+    await ctrl.seekTo(target);
+    if (mounted) {
+      setState(() {
+        _isDraggingTimeline = false;
+      });
+    }
+  }
+
+  String _formatDuration(Duration d) {
+    final totalSeconds = d.inSeconds < 0 ? 0 : d.inSeconds;
+    final minutes = (totalSeconds ~/ 60).toString().padLeft(2, '0');
+    final seconds = (totalSeconds % 60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
   }
 
   void _playNextTrack() {
@@ -941,6 +817,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _currentActiveList = [];
         _currentTrackIndex = -1;
         _isLoadingPlayer = false;
+        _isDraggingTimeline = false;
       });
     }
   }
@@ -965,8 +842,20 @@ class _HomeScreenState extends State<HomeScreen> {
     final bool isShortPlayer = _currentTrack?.isShort ?? false;
     final double currentAspectRatio = isShortPlayer ? (9 / 16) : (16 / 9);
     final double playerHeight = isTVMode
-        ? (isShortPlayer ? 360.0 : 280.0)
-        : (isShortPlayer ? 300.0 : 200.0);
+        ? (isShortPlayer ? 340.0 : 260.0)
+        : (isShortPlayer ? 270.0 : 190.0);
+
+    final bool hasInitializedVideo =
+        _controller != null && _controller!.value.isInitialized;
+    final int durationMs =
+        hasInitializedVideo ? _controller!.value.duration.inMilliseconds : 0;
+    final int positionMs =
+        hasInitializedVideo ? _controller!.value.position.inMilliseconds : 0;
+    final double sliderMax = durationMs > 0 ? durationMs.toDouble() : 1.0;
+    final double sliderValue = (_isDraggingTimeline
+            ? _dragPositionMs
+            : positionMs.toDouble())
+        .clamp(0.0, sliderMax);
 
     return Scaffold(
       bottomNavigationBar: isTVMode
@@ -1001,7 +890,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     label: 'Início',
                   ),
                   BottomNavigationBarItem(
-                    icon: Icon(Icons.queue_music_rounded),
+                    icon: Icon(Icons.leaderboard_rounded),
                     label: 'Charts',
                   ),
                   BottomNavigationBarItem(
@@ -1181,7 +1070,22 @@ class _HomeScreenState extends State<HomeScreen> {
                                     ? _playPreviousTrack
                                     : null,
                               ),
-                              const SizedBox(width: 4),
+                              IconButton(
+                                tooltip: hasInitializedVideo &&
+                                        _controller!.value.isPlaying
+                                    ? 'Pausar'
+                                    : 'Reproduzir',
+                                icon: Icon(
+                                  hasInitializedVideo &&
+                                          _controller!.value.isPlaying
+                                      ? Icons.pause_circle_filled
+                                      : Icons.play_circle_filled,
+                                  color: kPinkPrimary,
+                                  size: 30,
+                                ),
+                                onPressed:
+                                    hasInitializedVideo ? _togglePlayPause : null,
+                              ),
                               IconButton(
                                 tooltip: 'Próximo',
                                 icon: const Icon(Icons.skip_next,
@@ -1191,7 +1095,6 @@ class _HomeScreenState extends State<HomeScreen> {
                                     ? _playNextTrack
                                     : null,
                               ),
-                              const SizedBox(width: 8),
                               IconButton(
                                 tooltip: 'Fechar',
                                 icon: const Icon(Icons.close,
@@ -1202,13 +1105,11 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 8),
                       SizedBox(
                         height: playerHeight,
                         child: Center(
-                          child: _isLoadingPlayer ||
-                                  _controller == null ||
-                                  !_controller!.value.isInitialized
+                          child: _isLoadingPlayer || !hasInitializedVideo
                               ? const CircularProgressIndicator(
                                   color: kPinkPrimary)
                               : Container(
@@ -1231,6 +1132,60 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                         ),
                       ),
+                      if (hasInitializedVideo && durationMs > 0) ...[
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Text(
+                              _formatDuration(
+                                  Duration(milliseconds: sliderValue.round())),
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Expanded(
+                              child: SliderTheme(
+                                data: SliderTheme.of(context).copyWith(
+                                  activeTrackColor: kPinkPrimary,
+                                  inactiveTrackColor: Colors.white16,
+                                  thumbColor: kPinkSoft,
+                                  overlayColor: kPinkPrimary.withOpacity(0.2),
+                                  trackHeight: 3,
+                                  thumbShape: const RoundSliderThumbShape(
+                                      enabledThumbRadius: 6),
+                                ),
+                                child: Slider(
+                                  min: 0,
+                                  max: sliderMax,
+                                  value: sliderValue,
+                                  onChangeStart: (val) {
+                                    setState(() {
+                                      _isDraggingTimeline = true;
+                                      _dragPositionMs = val;
+                                    });
+                                  },
+                                  onChanged: (val) {
+                                    setState(() {
+                                      _dragPositionMs = val;
+                                    });
+                                  },
+                                  onChangeEnd: _seekToMilliseconds,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              _formatDuration(
+                                  Duration(milliseconds: durationMs)),
+                              style: const TextStyle(
+                                color: Colors.white54,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -1254,7 +1209,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     items: _recentShorts,
                                     currentTrack: _currentTrack,
                                     emptyMessage:
-                                        'Sem Shorts carregados. Verifica o secret YT_KEY no workflow.',
+                                        'Não foi possível carregar os Shorts de @kmmusichits agora.',
                                     onSelectIndex: (idx) =>
                                         _playTrackAtIndex(_recentShorts, idx),
                                   ),
@@ -1264,27 +1219,20 @@ class _HomeScreenState extends State<HomeScreen> {
                                     items: _popularShorts,
                                     currentTrack: _currentTrack,
                                     emptyMessage:
-                                        'Sem Shorts do canal carregados para ordenar por popularidade.',
+                                        'Sem Shorts disponíveis para ordenar por popularidade.',
                                     onSelectIndex: (idx) =>
                                         _playTrackAtIndex(_popularShorts, idx),
                                   ),
                                 ],
                                 if (_selectedTab == 1) ...[
-                                  buildSpotifyPlaylistGrid(
-                                    playlists: _playlists,
-                                    selectedPlaylist: _selectedPlaylist,
-                                    onSelectPlaylist: (pl) =>
-                                        setState(() => _selectedPlaylist = pl),
+                                  buildTopTracksSection(
+                                    title: 'Top Mais Ouvidas',
+                                    subtitle: 'Faixas em destaque no chart',
+                                    tracks: _topMostListened,
+                                    currentTrack: _currentTrack,
+                                    onSelectTrack: (idx) => _playTrackAtIndex(
+                                        _topMostListened, idx),
                                   ),
-                                  if (_selectedPlaylist != null) ...[
-                                    const SizedBox(height: 22),
-                                    buildPlaylistTracksList(
-                                      playlist: _selectedPlaylist!,
-                                      currentTrack: _currentTrack,
-                                      onSelectTrack: (idx) => _playTrackAtIndex(
-                                          _selectedPlaylist!.tracks, idx),
-                                    ),
-                                  ],
                                 ],
                                 if (_selectedTab == 2) ...[
                                   Container(
