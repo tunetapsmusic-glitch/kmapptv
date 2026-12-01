@@ -150,16 +150,17 @@ class _AppCacheStorage {
     }
   }
 
-  Future> readAll() async {
+  Future readAll() async {
     try {
       final file = await _getCacheFile();
       if (file != null && await file.exists()) {
         final content = await file.readAsString();
         if (content.trim().isNotEmpty) {
           final decoded = json.decode(content);
-          if (decoded is Map<String, dynamic>) {
-            _memoryFallback = Map<String, dynamic>.from(decoded);
-            return decoded;
+          if (decoded is Map) {
+            final normalized = Map<String, dynamic>.from(decoded);
+            _memoryFallback = Map<String, dynamic>.from(normalized);
+            return normalized;
           }
         }
       }
@@ -169,9 +170,11 @@ class _AppCacheStorage {
         : <String, dynamic>{};
   }
 
-  Future<void> writePatch(Map<String, dynamic> patch) async {
-    final current = await readAll();
-    current.addAll(patch);
+  Future<void> writePatch(Map patch) async {
+    final current = Map<String, dynamic>.from(await readAll());
+    for (final entry in patch.entries) {
+      current[entry.key.toString()] = entry.value;
+    }
     _memoryFallback = Map<String, dynamic>.from(current);
     try {
       final file = await _getCacheFile();
@@ -1284,8 +1287,8 @@ class _HomeScreenState extends State<HomeScreen>
     final parsedFavTracks = <KMTrack>[];
     if (rawFavTracks is List) {
       for (final item in rawFavTracks) {
-        if (item is Map<String, dynamic>) {
-          final t = KMTrack.fromJson(item);
+        if (item is Map) {
+          final t = KMTrack.fromJson(Map<String, dynamic>.from(item));
           if (t.title.isNotEmpty) parsedFavTracks.add(t);
         }
       }
@@ -1294,8 +1297,8 @@ class _HomeScreenState extends State<HomeScreen>
     final parsedFavAlbums = <KMCollectionItem>[];
     if (rawFavAlbums is List) {
       for (final item in rawFavAlbums) {
-        if (item is Map<String, dynamic>) {
-          final a = KMCollectionItem.fromJson(item);
+        if (item is Map) {
+          final a = KMCollectionItem.fromJson(Map<String, dynamic>.from(item));
           if (a.title.isNotEmpty) parsedFavAlbums.add(a);
         }
       }
@@ -1304,8 +1307,8 @@ class _HomeScreenState extends State<HomeScreen>
     final parsedShorts = <KMTrack>[];
     if (rawShorts is List) {
       for (final item in rawShorts) {
-        if (item is Map<String, dynamic>) {
-          final t = KMTrack.fromJson(item);
+        if (item is Map) {
+          final t = KMTrack.fromJson(Map<String, dynamic>.from(item));
           if (t.title.isNotEmpty) parsedShorts.add(t);
         }
       }
@@ -1315,8 +1318,8 @@ class _HomeScreenState extends State<HomeScreen>
       final list = <KMCollectionItem>[];
       if (raw is List) {
         for (final item in raw) {
-          if (item is Map<String, dynamic>) {
-            final c = KMCollectionItem.fromJson(item);
+          if (item is Map) {
+            final c = KMCollectionItem.fromJson(Map<String, dynamic>.from(item));
             if (c.title.isNotEmpty) list.add(c);
           }
         }
@@ -1328,8 +1331,8 @@ class _HomeScreenState extends State<HomeScreen>
       final list = <KMTrack>[];
       if (raw is List) {
         for (final item in raw) {
-          if (item is Map<String, dynamic>) {
-            final t = KMTrack.fromJson(item);
+          if (item is Map) {
+            final t = KMTrack.fromJson(Map<String, dynamic>.from(item));
             if (t.title.isNotEmpty) list.add(t);
           }
         }
@@ -1367,14 +1370,14 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _persistFavoritesToCache() async {
-    await _cacheStorage.writePatch(<String, dynamic>{
+    await _cacheStorage.writePatch({
       'favoriteTracks': _favoriteTracks.map((t) => t.toJson()).toList(),
       'favoriteAlbums': _favoriteAlbums.map((a) => a.toJson()).toList(),
     });
   }
 
   Future<void> _persistCatalogToCache() async {
-    await _cacheStorage.writePatch(<String, dynamic>{
+    await _cacheStorage.writePatch({
       'channelTitle': _channelTitle,
       'recentShorts': _allRecentShorts.map((t) => t.toJson()).toList(),
       'featuredPlaylists':
