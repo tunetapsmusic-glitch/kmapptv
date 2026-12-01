@@ -9,6 +9,9 @@ import 'package:url_launcher/url_launcher.dart';
 import 'models/km_track.dart';
 import 'widgets/km_cards.dart';
 
+/// Coloca aqui diretamente a tua chave da YouTube Data API v3 (usada apenas para os Shorts do canal).
+const String _kYoutubeShortsApiKey = 'COLOCA_AQUI_A_TUA_API_KEY';
+
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations([
@@ -28,11 +31,11 @@ class KMApp extends StatelessWidget {
       title: 'KM',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
-        scaffoldBackgroundColor: const Color(0xFF121212),
+        scaffoldBackgroundColor: kBgBlack,
         colorScheme: const ColorScheme.dark(
           primary: Colors.white,
-          secondary: Color(0xFF1DB954),
-          surface: Color(0xFF181818),
+          secondary: kPinkPrimary,
+          surface: kCardDark,
         ),
       ),
       home: const HomeScreen(),
@@ -51,7 +54,6 @@ class _HomeScreenState extends State<HomeScreen> {
   static const String _channelHandle = '@kmmusichits';
   static const String _subscribeUrl =
       'https://www.youtube.com/@kmmusichits?sub_confirmation=1';
-  static const String _youtubeApiKey = String.fromEnvironment('YOUTUBE_API_KEY');
 
   final yt.YoutubeExplode _yt = yt.YoutubeExplode();
   final TextEditingController _searchController = TextEditingController();
@@ -74,6 +76,14 @@ class _HomeScreenState extends State<HomeScreen> {
   VideoPlayerController? _controller;
   KMTrack? _currentTrack;
 
+  String get _activeShortsApiKey {
+    if (_kYoutubeShortsApiKey.isNotEmpty &&
+        _kYoutubeShortsApiKey != 'AIzaSyDy_pgvu4aybtQQWJxoPqMXGtaaDaGcr0Y') {
+      return _kYoutubeShortsApiKey;
+    }
+    return const String.fromEnvironment('YOUTUBE_API_KEY');
+  }
+
   @override
   void initState() {
     super.initState();
@@ -82,7 +92,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadAllData() async {
     try {
-      final channelShorts = await _loadChannelShorts();
+      final channelShorts = await _loadChannelShortsOnly();
       final recentList = List<KMTrack>.from(channelShorts);
       final popularList = List<KMTrack>.from(channelShorts)
         ..sort((a, b) => b.viewCount.compareTo(a.viewCount));
@@ -104,88 +114,110 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<List<KMTrack>> _loadChannelShorts() async {
-    // Se tiveres YOUTUBE_API_KEY configurada, usa a YouTube Data API v3 para o canal @kmmusichits
-    if (_youtubeApiKey.isNotEmpty) {
-      try {
-        final channelRes = await http.get(
-          Uri.parse(
-            'https://www.googleapis.com/youtube/v3/channels?part=contentDetails,snippet&forHandle=kmmusichits&key=$_youtubeApiKey',
-          ),
-        );
-        if (channelRes.statusCode == 200) {
-          final chData = json.decode(channelRes.body);
-          final items = chData['items'] as List<dynamic>? ?? [];
-          if (items.isNotEmpty) {
-            final uploadsPlaylistId = items.first['contentDetails']
-                    ?['relatedPlaylists']?['uploads']
-                ?.toString();
-            final channelTitle =
-                (items.first['snippet']?['title'] ?? 'Kabana Master Music')
-                    .toString();
+  /// Usa a chave configurada apenas para buscar os Shorts do canal @kmmusichits.
+  Future<List<KMTrack>> _loadChannelShortsOnly() async {
+    final List<KMTrack> shorts = [];
+    final apiKey = _activeShortsApiKey;
 
-            if (uploadsPlaylistId != null && uploadsPlaylistId.isNotEmpty) {
-              final plRes = await http.get(
-                Uri.parse(
-                  'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=$uploadsPlaylistId&maxResults=25&key=$_youtubeApiKey',
-                ),
-              );
-              if (plRes.statusCode == 200) {
-                final plData = json.decode(plRes.body);
-                final plItems = plData['items'] as List<dynamic>? ?? [];
-                final List<KMTrack> apiShorts = [];
-                for (var i = 0; i < plItems.length; i++) {
-                  final snip = plItems[i]['snippet'] ?? {};
-                  final vidId = snip['resourceId']?['videoId']?.toString();
-                  final title = (snip['title'] ?? 'Short').toString();
-                  final thumb = (snip['thumbnails']?['high']?['url'] ??
-                          snip['thumbnails']?['medium']?['url'] ??
-                          '')
-                      .toString();
-                  if (vidId != null && vidId.isNotEmpty) {
-                    apiShorts.add(
-                      KMTrack(
-                        title: title,
-                        artist: channelTitle,
-                        coverUrl: thumb,
-                        isShort: true,
-                        category: 'Shorts',
-                        viewCount: plItems.length - i,
-                        youtubeVideoId: vidId,
-                      ),
-                    );
-                  }
-                }
-                return apiShorts;
-              }
-            }
-          }
-        }
-      } catch (_) {}
+    if (apiKey.isEmpty) {
+      return shorts;
     }
 
-    // Sem API key: lê apenas os uploads diretos do canal pelo handle @kmmusichits
-    final List<KMTrack> results = [];
     try {
-      final channel = await _yt.channels.getByHandle(_channelHandle);
-      final uploads = _yt.channels.getUploads(channel.id);
-      await for (final video in uploads.take(24)) {
-        if (video.duration == null || video.duration!.inSeconds <= 180) {
-          results.add(
-            KMTrack(
-              title: video.title,
-              artist: channel.title,
-              coverUrl: video.thumbnails.highResUrl,
-              isShort: true,
-              category: 'Shorts',
-              viewCount: video.engagement.viewCount,
-              youtubeVideoId: video.id.value,
-            ),
-          );
+      final channelUri = Uri.parse(
+        'https://www.googleapis.com/youtube/v3/channels?part=contentDetails,snippet&forHandle=kmmusichits&key=$apiKey',
+      );
+      final channelRes = await http.get(channelUri);
+      if (channelRes.statusCode != 200) return shorts;
+
+      final chJson = json.decode(channelRes.body);
+      final chItems = chJson['items'] as List<dynamic>? ?? [];
+      if (chItems.isEmpty) return shorts;
+
+      final uploadsPlaylistId = chItems.first['contentDetails']
+              ?['relatedPlaylists']?['uploads']
+          ?.toString();
+      final channelTitle =
+          (chItems.first['snippet']?['title'] ?? 'Kabana Master Music')
+              .toString();
+
+      if (uploadsPlaylistId == null || uploadsPlaylistId.isEmpty) {
+        return shorts;
+      }
+
+      final itemsUri = Uri.parse(
+        'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=$uploadsPlaylistId&maxResults=30&key=$apiKey',
+      );
+      final itemsRes = await http.get(itemsUri);
+      if (itemsRes.statusCode != 200) return shorts;
+
+      final itemsJson = json.decode(itemsRes.body);
+      final rawItems = itemsJson['items'] as List<dynamic>? ?? [];
+
+      final List<String> videoIds = [];
+      final Map<String, Map<String, dynamic>> metaById = {};
+
+      for (var i = 0; i < rawItems.length; i++) {
+        final snip = rawItems[i]['snippet'] ?? {};
+        final vidId = snip['resourceId']?['videoId']?.toString();
+        if (vidId != null && vidId.isNotEmpty) {
+          videoIds.add(vidId);
+          metaById[vidId] = {
+            'title': (snip['title'] ?? 'Short').toString(),
+            'thumb': (snip['thumbnails']?['high']?['url'] ??
+                    snip['thumbnails']?['medium']?['url'] ??
+                    '')
+                .toString(),
+            'order': rawItems.length - i,
+          };
+        }
+      }
+
+      if (videoIds.isEmpty) return shorts;
+
+      final statsUri = Uri.parse(
+        'https://www.googleapis.com/youtube/v3/videos?part=contentDetails,statistics&id=${videoIds.join(",")}&key=$apiKey',
+      );
+      final statsRes = await http.get(statsUri);
+      if (statsRes.statusCode == 200) {
+        final statsJson = json.decode(statsRes.body);
+        final vidItems = statsJson['items'] as List<dynamic>? ?? [];
+
+        for (final v in vidItems) {
+          final id = v['id']?.toString() ?? '';
+          final isoDur = v['contentDetails']?['duration']?.toString() ?? '';
+          if (_isShortIsoDuration(isoDur)) {
+            final views =
+                int.tryParse(v['statistics']?['viewCount']?.toString() ?? '0') ??
+                    0;
+            final meta = metaById[id] ?? {};
+            shorts.add(
+              KMTrack(
+                title: (meta['title'] ?? 'Short').toString(),
+                artist: channelTitle,
+                coverUrl: (meta['thumb'] ?? '').toString(),
+                isShort: true,
+                category: 'Shorts',
+                viewCount: views > 0 ? views : (meta['order'] as int? ?? 0),
+                youtubeVideoId: id,
+              ),
+            );
+          }
         }
       }
     } catch (_) {}
-    return results;
+
+    return shorts;
+  }
+
+  bool _isShortIsoDuration(String iso) {
+    if (iso.isEmpty) return true;
+    if (iso.contains('H')) return false;
+    final minMatch = RegExp(r'(\d+)M').firstMatch(iso);
+    final secMatch = RegExp(r'(\d+)S').firstMatch(iso);
+    final mins = int.tryParse(minMatch?.group(1) ?? '0') ?? 0;
+    final secs = int.tryParse(secMatch?.group(1) ?? '0') ?? 0;
+    return (mins * 60 + secs) <= 180;
   }
 
   Future<List<KMPlaylist>> _loadDeezerPlaylists() async {
@@ -342,9 +374,7 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       String? videoId = track.youtubeVideoId;
       if (videoId == null || videoId.isEmpty) {
-        final query = track.isShort
-            ? '${track.title} ${track.artist} short'
-            : '${track.title} ${track.artist} official video';
+        final query = '${track.title} ${track.artist} official video';
         final results = await _yt.search.search(query);
         if (results.isNotEmpty) {
           videoId = results.first.id.value;
@@ -416,23 +446,41 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       body: Container(
-        color: const Color(0xFF121212),
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF1A0A14), kBgBlack],
+          ),
+        ),
         child: SafeArea(
           child: Column(
             children: [
               Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                color: Colors.black,
+                    const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF070609),
+                  border: Border(
+                    bottom: BorderSide(
+                        color: kPinkPrimary.withOpacity(0.22), width: 1),
+                  ),
+                ),
                 child: Row(
                   children: [
-                    const Text(
+                    Text(
                       'KM',
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: 26,
+                        fontSize: 25,
                         fontWeight: FontWeight.w900,
                         letterSpacing: 2.5,
+                        shadows: [
+                          Shadow(
+                            color: kPinkPrimary.withOpacity(0.55),
+                            blurRadius: 14,
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(width: 24),
@@ -457,20 +505,21 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Focus(
                         child: ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF282828),
+                            backgroundColor: kPinkPrimary.withOpacity(0.18),
                             foregroundColor: Colors.white,
                             elevation: 0,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(20),
-                              side: const BorderSide(
-                                  color: Colors.white24, width: 1),
+                              side: BorderSide(
+                                  color: kPinkPrimary.withOpacity(0.75),
+                                  width: 1),
                             ),
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 16, vertical: 10),
                           ),
                           onPressed: _openSubscribeLink,
                           icon: const Icon(Icons.notifications_active_outlined,
-                              size: 16, color: Colors.white),
+                              size: 16, color: kPinkSoft),
                           label: const Text(
                             'Subscrever',
                             style: TextStyle(
@@ -487,77 +536,105 @@ class _HomeScreenState extends State<HomeScreen> {
               if (_currentTrack != null)
                 Container(
                   width: double.infinity,
-                  color: const Color(0xFF181818),
+                  margin: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: kCardDark,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: kPinkPrimary.withOpacity(0.4)),
+                    boxShadow: [
+                      BoxShadow(
+                        color: kPinkPrimary.withOpacity(0.22),
+                        blurRadius: 18,
+                      ),
+                    ],
+                  ),
                   child: Column(
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 20, vertical: 6),
-                        child: Row(
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(6),
-                              child: SizedBox(
-                                width: 36,
-                                height: 36,
-                                child: Image.network(
-                                  _currentTrack!.coverUrl,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, __, ___) =>
-                                      Container(color: Colors.white10),
+                      Row(
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(8),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: kPinkPrimary.withOpacity(0.45),
+                                  blurRadius: 10,
                                 ),
+                              ],
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: Image.network(
+                                _currentTrack!.coverUrl,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) =>
+                                    Container(color: Colors.white10),
                               ),
                             ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _currentTrack!.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 13,
-                                    ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _currentTrack!.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
                                   ),
-                                  Text(
-                                    _currentTrack!.artist,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Colors.white54,
-                                      fontSize: 11,
-                                    ),
+                                ),
+                                Text(
+                                  _currentTrack!.artist,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white54,
+                                    fontSize: 11,
                                   ),
-                                ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'Anterior',
+                                icon: const Icon(Icons.skip_previous,
+                                    color: Colors.white),
+                                onPressed: _currentTrackIndex > 0
+                                    ? _playPreviousTrack
+                                    : null,
                               ),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.skip_previous,
-                                  color: Colors.white),
-                              onPressed: _currentTrackIndex > 0
-                                  ? _playPreviousTrack
-                                  : null,
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.skip_next,
-                                  color: Colors.white),
-                              onPressed: _currentTrackIndex <
-                                      _currentActiveList.length - 1
-                                  ? _playNextTrack
-                                  : null,
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.close,
-                                  color: Colors.white70, size: 20),
-                              onPressed: _closePlayer,
-                            ),
-                          ],
-                        ),
+                              const SizedBox(width: 4),
+                              IconButton(
+                                tooltip: 'Próximo',
+                                icon: const Icon(Icons.skip_next,
+                                    color: Colors.white),
+                                onPressed: _currentTrackIndex <
+                                        _currentActiveList.length - 1
+                                    ? _playNextTrack
+                                    : null,
+                              ),
+                              const SizedBox(width: 8),
+                              IconButton(
+                                tooltip: 'Fechar',
+                                icon: const Icon(Icons.close,
+                                    color: Colors.white70, size: 20),
+                                onPressed: _closePlayer,
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
+                      const SizedBox(height: 10),
                       SizedBox(
                         height: playerHeight,
                         child: Center(
@@ -565,21 +642,34 @@ class _HomeScreenState extends State<HomeScreen> {
                                   _controller == null ||
                                   !_controller!.value.isInitialized
                               ? const CircularProgressIndicator(
-                                  color: Colors.white)
-                              : AspectRatio(
-                                  aspectRatio: currentAspectRatio,
-                                  child: VideoPlayer(_controller!),
+                                  color: kPinkPrimary)
+                              : Container(
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(12),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: kPinkPrimary.withOpacity(0.35),
+                                        blurRadius: 20,
+                                      ),
+                                    ],
+                                  ),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: AspectRatio(
+                                      aspectRatio: currentAspectRatio,
+                                      child: VideoPlayer(_controller!),
+                                    ),
+                                  ),
                                 ),
                         ),
                       ),
-                      const SizedBox(height: 6),
                     ],
                   ),
                 ),
               Expanded(
                 child: _isLoading
                     ? const Center(
-                        child: CircularProgressIndicator(color: Colors.white))
+                        child: CircularProgressIndicator(color: kPinkPrimary))
                     : Center(
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 1120),
@@ -596,17 +686,17 @@ class _HomeScreenState extends State<HomeScreen> {
                                     items: _recentShorts,
                                     currentTrack: _currentTrack,
                                     emptyMessage:
-                                        'Não foi possível obter os Shorts de @kmmusichits neste momento.',
+                                        'Adiciona a tua chave da API em _kYoutubeShortsApiKey para carregar os Shorts de $_channelHandle.',
                                     onSelectIndex: (idx) =>
                                         _playTrackAtIndex(_recentShorts, idx),
                                   ),
-                                  const SizedBox(height: 28),
+                                  const SizedBox(height: 22),
                                   buildKMShortsCarousel(
                                     sectionTitle: 'Shorts Mais Populares',
                                     items: _popularShorts,
                                     currentTrack: _currentTrack,
                                     emptyMessage:
-                                        'Sem Shorts do canal disponíveis para ordenar por popularidade.',
+                                        'Sem Shorts do canal carregados para ordenar por popularidade.',
                                     onSelectIndex: (idx) =>
                                         _playTrackAtIndex(_popularShorts, idx),
                                   ),
@@ -619,7 +709,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                         setState(() => _selectedPlaylist = pl),
                                   ),
                                   if (_selectedPlaylist != null) ...[
-                                    const SizedBox(height: 28),
+                                    const SizedBox(height: 22),
                                     buildPlaylistTracksList(
                                       playlist: _selectedPlaylist!,
                                       currentTrack: _currentTrack,
@@ -629,120 +719,161 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ],
                                 ],
                                 if (_selectedTab == 2) ...[
-                                  SizedBox(
-                                    width: isTVMode ? 520 : double.infinity,
-                                    child: TextField(
-                                      controller: _searchController,
-                                      style:
-                                          const TextStyle(color: Colors.white),
-                                      onChanged: _onSearchChanged,
-                                      decoration: InputDecoration(
-                                        hintText: 'Pesquisar música ou artista',
-                                        hintStyle: const TextStyle(
-                                            color: Colors.white38),
-                                        prefixIcon: const Icon(Icons.search,
-                                            color: Colors.white70),
-                                        filled: true,
-                                        fillColor: const Color(0xFF282828),
-                                        border: OutlineInputBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(30),
-                                          borderSide: BorderSide.none,
-                                        ),
-                                      ),
+                                  Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.all(18),
+                                    decoration: BoxDecoration(
+                                      color: kCardDark,
+                                      borderRadius: BorderRadius.circular(18),
+                                      border: Border.all(
+                                          color: kPinkPrimary.withOpacity(0.18)),
                                     ),
-                                  ),
-                                  const SizedBox(height: 20),
-                                  if (_isSearching)
-                                    const Center(
-                                      child: Padding(
-                                        padding: EdgeInsets.all(20),
-                                        child: CircularProgressIndicator(
-                                            color: Colors.white),
-                                      ),
-                                    )
-                                  else if (_searchResults.isNotEmpty)
-                                    ListView.builder(
-                                      shrinkWrap: true,
-                                      physics:
-                                          const NeverScrollableScrollPhysics(),
-                                      itemCount: _searchResults.length,
-                                      itemBuilder: (context, index) {
-                                        final item = _searchResults[index];
-                                        final isPlaying =
-                                            _currentTrack == item;
-                                        return Focus(
-                                          child: Container(
-                                            margin: const EdgeInsets.symmetric(
-                                                vertical: 5),
-                                            decoration: BoxDecoration(
-                                              color: isPlaying
-                                                  ? const Color(0xFF282828)
-                                                  : const Color(0xFF181818),
-                                              borderRadius:
-                                                  BorderRadius.circular(10),
-                                              border: Border.all(
-                                                color: isPlaying
-                                                    ? const Color(0xFF1DB954)
-                                                    : Colors.white12,
+                                    child: Column(
+                                      children: [
+                                        SizedBox(
+                                          width:
+                                              isTVMode ? 520 : double.infinity,
+                                          child: TextField(
+                                            controller: _searchController,
+                                            style: const TextStyle(
+                                                color: Colors.white),
+                                            onChanged: _onSearchChanged,
+                                            decoration: InputDecoration(
+                                              hintText:
+                                                  'Pesquisar música ou artista',
+                                              hintStyle: const TextStyle(
+                                                  color: Colors.white38),
+                                              prefixIcon: const Icon(
+                                                  Icons.search,
+                                                  color: kPinkSoft),
+                                              filled: true,
+                                              fillColor: const Color(0xFF1F1C29),
+                                              focusedBorder: OutlineInputBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(30),
+                                                borderSide: const BorderSide(
+                                                    color: kPinkPrimary),
                                               ),
-                                            ),
-                                            child: ListTile(
-                                              contentPadding:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 10,
-                                                      vertical: 6),
-                                              leading: SizedBox(
-                                                width: 56,
-                                                height: 56,
-                                                child: ClipRRect(
-                                                  borderRadius:
-                                                      BorderRadius.circular(8),
-                                                  child: Image.network(
-                                                    item.coverUrl,
-                                                    fit: BoxFit.cover,
-                                                    errorBuilder:
-                                                        (_, __, ___) =>
-                                                            Container(
-                                                                color: Colors
-                                                                    .white10),
-                                                  ),
-                                                ),
+                                              enabledBorder: OutlineInputBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(30),
+                                                borderSide: BorderSide(
+                                                    color: kPinkPrimary
+                                                        .withOpacity(0.25)),
                                               ),
-                                              title: Text(
-                                                item.title,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontWeight: FontWeight.bold,
-                                                  fontSize: 14,
-                                                ),
-                                              ),
-                                              subtitle: Text(
-                                                item.artist,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                  color: Colors.white54,
-                                                  fontSize: 12,
-                                                ),
-                                              ),
-                                              trailing: Icon(
-                                                isPlaying
-                                                    ? Icons.equalizer
-                                                    : Icons.play_circle_outline,
-                                                color: isPlaying
-                                                    ? const Color(0xFF1DB954)
-                                                    : Colors.white70,
-                                              ),
-                                              onTap: () => _playTrackAtIndex(
-                                                  _searchResults, index),
                                             ),
                                           ),
-                                        );
-                                      },
+                                        ),
+                                        const SizedBox(height: 18),
+                                        if (_isSearching)
+                                          const Padding(
+                                            padding: EdgeInsets.all(20),
+                                            child: CircularProgressIndicator(
+                                                color: kPinkPrimary),
+                                          )
+                                        else if (_searchResults.isNotEmpty)
+                                          ListView.builder(
+                                            shrinkWrap: true,
+                                            physics:
+                                                const NeverScrollableScrollPhysics(),
+                                            itemCount: _searchResults.length,
+                                            itemBuilder: (context, index) {
+                                              final item = _searchResults[index];
+                                              final isPlaying =
+                                                  _currentTrack == item;
+                                              return Focus(
+                                                child: Container(
+                                                  margin:
+                                                      const EdgeInsets.symmetric(
+                                                          vertical: 5),
+                                                  decoration: BoxDecoration(
+                                                    color: isPlaying
+                                                        ? const Color(
+                                                            0xFF241420)
+                                                        : const Color(
+                                                            0xFF1A1822),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            12),
+                                                    border: Border.all(
+                                                      color: isPlaying
+                                                          ? kPinkPrimary
+                                                          : Colors.white10,
+                                                    ),
+                                                  ),
+                                                  child: ListTile(
+                                                    contentPadding:
+                                                        const EdgeInsets
+                                                            .symmetric(
+                                                            horizontal: 12,
+                                                            vertical: 6),
+                                                    leading: Container(
+                                                      width: 52,
+                                                      height: 52,
+                                                      decoration:
+                                                          _coverGlowDecoration(
+                                                        active: isPlaying,
+                                                        radius: 8,
+                                                      ),
+                                                      child: ClipRRect(
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(7),
+                                                        child: Image.network(
+                                                          item.coverUrl,
+                                                          fit: BoxFit.cover,
+                                                          errorBuilder: (_, __,
+                                                                  ___) =>
+                                                              Container(
+                                                                  color: Colors
+                                                                      .white10),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    title: Text(
+                                                      item.title,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: const TextStyle(
+                                                        color: Colors.white,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                        fontSize: 14,
+                                                      ),
+                                                    ),
+                                                    subtitle: Text(
+                                                      item.artist,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: const TextStyle(
+                                                        color: Colors.white54,
+                                                        fontSize: 12,
+                                                      ),
+                                                    ),
+                                                    trailing: Icon(
+                                                      isPlaying
+                                                          ? Icons.equalizer
+                                                          : Icons
+                                                              .play_circle_fill,
+                                                      size: 26,
+                                                      color: isPlaying
+                                                          ? kPinkPrimary
+                                                          : kPinkSoft,
+                                                    ),
+                                                    onTap: () =>
+                                                        _playTrackAtIndex(
+                                                            _searchResults,
+                                                            index),
+                                                  ),
+                                                ),
+                                              );
+                                            },
+                                          ),
+                                      ],
                                     ),
+                                  ),
                                 ],
                               ],
                             ),
