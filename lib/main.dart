@@ -51,6 +51,7 @@ class _HomeScreenState extends State<HomeScreen> {
   static const String _channelHandle = '@kmmusichits';
   static const String _subscribeUrl =
       'https://www.youtube.com/@kmmusichits?sub_confirmation=1';
+  static const String _youtubeApiKey = String.fromEnvironment('YOUTUBE_API_KEY');
 
   final yt.YoutubeExplode _yt = yt.YoutubeExplode();
   final TextEditingController _searchController = TextEditingController();
@@ -58,7 +59,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   List<KMTrack> _recentShorts = [];
   List<KMTrack> _popularShorts = [];
-  DeezerPlaylistsMap _deezerPlaylists = {};
+  List<KMPlaylist> _playlists = [];
+  KMPlaylist? _selectedPlaylist;
   List<KMTrack> _searchResults = [];
 
   List<KMTrack> _currentActiveList = [];
@@ -84,13 +86,16 @@ class _HomeScreenState extends State<HomeScreen> {
       final recentList = List<KMTrack>.from(channelShorts);
       final popularList = List<KMTrack>.from(channelShorts)
         ..sort((a, b) => b.viewCount.compareTo(a.viewCount));
-      final playlistsMap = await _loadDeezerPlaylists();
+
+      final loadedPlaylists = await _loadDeezerPlaylists();
 
       if (mounted) {
         setState(() {
           _recentShorts = recentList;
           _popularShorts = popularList;
-          _deezerPlaylists = playlistsMap;
+          _playlists = loadedPlaylists;
+          _selectedPlaylist =
+              loadedPlaylists.isNotEmpty ? loadedPlaylists.first : null;
           _isLoading = false;
         });
       }
@@ -100,105 +105,164 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<List<KMTrack>> _loadChannelShorts() async {
-    final List<KMTrack> results = [];
-    final Set<String> seenIds = {};
+    // Se tiveres YOUTUBE_API_KEY configurada, usa a YouTube Data API v3 para o canal @kmmusichits
+    if (_youtubeApiKey.isNotEmpty) {
+      try {
+        final channelRes = await http.get(
+          Uri.parse(
+            'https://www.googleapis.com/youtube/v3/channels?part=contentDetails,snippet&forHandle=kmmusichits&key=$_youtubeApiKey',
+          ),
+        );
+        if (channelRes.statusCode == 200) {
+          final chData = json.decode(channelRes.body);
+          final items = chData['items'] as List<dynamic>? ?? [];
+          if (items.isNotEmpty) {
+            final uploadsPlaylistId = items.first['contentDetails']
+                    ?['relatedPlaylists']?['uploads']
+                ?.toString();
+            final channelTitle =
+                (items.first['snippet']?['title'] ?? 'Kabana Master Music')
+                    .toString();
 
-    try {
-      final channel = await _yt.channels.getByHandle(_channelHandle);
-      final uploads = _yt.channels.getUploads(channel.id);
-      await for (final video in uploads.take(24)) {
-        if (video.duration == null || video.duration!.inSeconds <= 180) {
-          if (seenIds.add(video.id.value)) {
-            results.add(
-              KMTrack(
-                title: video.title,
-                artist: channel.title,
-                coverUrl: video.thumbnails.highResUrl,
-                isShort: true,
-                category: 'Shorts',
-                viewCount: video.engagement.viewCount,
-                youtubeVideoId: video.id.value,
-              ),
-            );
-          }
-        }
-      }
-    } catch (_) {}
-
-    if (results.isEmpty) {
-      final fallbackQueries = [
-        '$_channelHandle short',
-        'Kabana Master Music short',
-        '$_channelHandle',
-      ];
-      for (final query in fallbackQueries) {
-        try {
-          final searchList = await _yt.search.search(query);
-          for (final video in searchList.take(12)) {
-            if (video.duration == null || video.duration!.inSeconds <= 180) {
-              if (seenIds.add(video.id.value)) {
-                results.add(
-                  KMTrack(
-                    title: video.title,
-                    artist: 'Kabana Master Music',
-                    coverUrl: video.thumbnails.highResUrl,
-                    isShort: true,
-                    category: 'Shorts',
-                    viewCount: video.engagement.viewCount,
-                    youtubeVideoId: video.id.value,
-                  ),
-                );
+            if (uploadsPlaylistId != null && uploadsPlaylistId.isNotEmpty) {
+              final plRes = await http.get(
+                Uri.parse(
+                  'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=$uploadsPlaylistId&maxResults=25&key=$_youtubeApiKey',
+                ),
+              );
+              if (plRes.statusCode == 200) {
+                final plData = json.decode(plRes.body);
+                final plItems = plData['items'] as List<dynamic>? ?? [];
+                final List<KMTrack> apiShorts = [];
+                for (var i = 0; i < plItems.length; i++) {
+                  final snip = plItems[i]['snippet'] ?? {};
+                  final vidId = snip['resourceId']?['videoId']?.toString();
+                  final title = (snip['title'] ?? 'Short').toString();
+                  final thumb = (snip['thumbnails']?['high']?['url'] ??
+                          snip['thumbnails']?['medium']?['url'] ??
+                          '')
+                      .toString();
+                  if (vidId != null && vidId.isNotEmpty) {
+                    apiShorts.add(
+                      KMTrack(
+                        title: title,
+                        artist: channelTitle,
+                        coverUrl: thumb,
+                        isShort: true,
+                        category: 'Shorts',
+                        viewCount: plItems.length - i,
+                        youtubeVideoId: vidId,
+                      ),
+                    );
+                  }
+                }
+                return apiShorts;
               }
             }
-          }
-          if (results.length >= 6) break;
-        } catch (_) {}
-      }
-    }
-
-    return results;
-  }
-
-  Future<DeezerPlaylistsMap> _loadDeezerPlaylists() async {
-    final DeezerPlaylistsMap playlists = {};
-
-    try {
-      final chartRes =
-          await http.get(Uri.parse('https://api.deezer.com/chart'));
-      if (chartRes.statusCode == 200) {
-        final data = json.decode(chartRes.body);
-        final rawTop = data['tracks']?['data'];
-        if (rawTop is List) {
-          final topTracks = _parseDeezerTracks(rawTop, 'Top 50 Global');
-          if (topTracks.isNotEmpty) playlists['Top 50 Global'] = topTracks;
-        }
-      }
-    } catch (_) {}
-
-    final extraEndpoints = <String, String>{
-      'As Mais Tocadas': 'https://api.deezer.com/chart/0/tracks?limit=15',
-      'Pop Hits': 'https://api.deezer.com/search?q=pop&limit=15',
-      'Dance & Electronic': 'https://api.deezer.com/search?q=dance&limit=15',
-      'Hip-Hop & Rap': 'https://api.deezer.com/search?q=hip+hop&limit=15',
-      'Throwbacks & Classics':
-          'https://api.deezer.com/search?q=80s+90s+hits&limit=15',
-    };
-
-    for (final entry in extraEndpoints.entries) {
-      try {
-        final res = await http.get(Uri.parse(entry.value));
-        if (res.statusCode == 200) {
-          final decoded = json.decode(res.body);
-          final rawData = decoded['data'];
-          if (rawData is List) {
-            final parsed = _parseDeezerTracks(rawData, entry.key);
-            if (parsed.isNotEmpty) playlists[entry.key] = parsed;
           }
         }
       } catch (_) {}
     }
 
-    return playlists;
+    // Sem API key: lê apenas os uploads diretos do canal pelo handle @kmmusichits
+    final List<KMTrack> results = [];
+    try {
+      final channel = await _yt.channels.getByHandle(_channelHandle);
+      final uploads = _yt.channels.getUploads(channel.id);
+      await for (final video in uploads.take(24)) {
+        if (video.duration == null || video.duration!.inSeconds <= 180) {
+          results.add(
+            KMTrack(
+              title: video.title,
+              artist: channel.title,
+              coverUrl: video.thumbnails.highResUrl,
+              isShort: true,
+              category: 'Shorts',
+              viewCount: video.engagement.viewCount,
+              youtubeVideoId: video.id.value,
+            ),
+          );
+        }
+      }
+    } catch (_) {}
+    return results;
+  }
+
+  Future<List<KMPlaylist>> _loadDeezerPlaylists() async {
+    final List<KMPlaylist> result = [];
+
+    final sources = >[
+      {
+        'id': 'top_global',
+        'name': 'Top 50 Global',
+        'subtitle': 'Destaques internacionais',
+        'url': 'https://api.deezer.com/chart',
+        'path': 'tracks_data',
+      },
+      {
+        'id': 'most_played',
+        'name': 'As Mais Tocadas',
+        'subtitle': 'Sucessos em rotação',
+        'url': 'https://api.deezer.com/chart/0/tracks?limit=15',
+        'path': 'data',
+      },
+      {
+        'id': 'pop_hits',
+        'name': 'Pop Hits',
+        'subtitle': 'Singles pop em destaque',
+        'url': 'https://api.deezer.com/search?q=pop&limit=15',
+        'path': 'data',
+      },
+      {
+        'id': 'dance_elec',
+        'name': 'Dance & Electronic',
+        'subtitle': 'Batidas e eletrónica',
+        'url': 'https://api.deezer.com/search?q=dance&limit=15',
+        'path': 'data',
+      },
+      {
+        'id': 'hip_hop',
+        'name': 'Hip-Hop & Rap',
+        'subtitle': 'Faixas urbanas',
+        'url': 'https://api.deezer.com/search?q=hip+hop&limit=15',
+        'path': 'data',
+      },
+      {
+        'id': 'classics',
+        'name': 'Throwbacks & Classics',
+        'subtitle': 'Clássicos intemporais',
+        'url': 'https://api.deezer.com/search?q=80s+90s+hits&limit=15',
+        'path': 'data',
+      },
+    ];
+
+    for (final src in sources) {
+      try {
+        final res = await http.get(Uri.parse(src['url']!));
+        if (res.statusCode == 200) {
+          final decoded = json.decode(res.body);
+          final rawList = src['path'] == 'tracks_data'
+              ? decoded['tracks']?['data']
+              : decoded['data'];
+          if (rawList is List) {
+            final tracks = _parseDeezerTracks(rawList, src['name']!);
+            if (tracks.isNotEmpty) {
+              result.add(
+                KMPlaylist(
+                  id: src['id']!,
+                  name: src['name']!,
+                  subtitle: src['subtitle']!,
+                  coverUrl: tracks.first.coverUrl,
+                  tracks: tracks,
+                ),
+              );
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    return result;
   }
 
   List<KMTrack> _parseDeezerTracks(List<dynamic> rawList, String category) {
@@ -531,6 +595,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                     sectionTitle: 'Shorts Mais Recentes',
                                     items: _recentShorts,
                                     currentTrack: _currentTrack,
+                                    emptyMessage:
+                                        'Não foi possível obter os Shorts de @kmmusichits neste momento.',
                                     onSelectIndex: (idx) =>
                                         _playTrackAtIndex(_recentShorts, idx),
                                   ),
@@ -539,24 +605,29 @@ class _HomeScreenState extends State<HomeScreen> {
                                     sectionTitle: 'Shorts Mais Populares',
                                     items: _popularShorts,
                                     currentTrack: _currentTrack,
+                                    emptyMessage:
+                                        'Sem Shorts do canal disponíveis para ordenar por popularidade.',
                                     onSelectIndex: (idx) =>
                                         _playTrackAtIndex(_popularShorts, idx),
                                   ),
                                 ],
-                                if (_selectedTab == 1)
-                                  ..._deezerPlaylists.entries.map(
-                                    (entry) => Padding(
-                                      padding:
-                                          const EdgeInsets.only(bottom: 26),
-                                      child: buildKMSquareChartCarousel(
-                                        playlistTitle: entry.key,
-                                        items: entry.value,
-                                        currentTrack: _currentTrack,
-                                        onSelectIndex: (idx) =>
-                                            _playTrackAtIndex(entry.value, idx),
-                                      ),
-                                    ),
+                                if (_selectedTab == 1) ...[
+                                  buildSpotifyPlaylistGrid(
+                                    playlists: _playlists,
+                                    selectedPlaylist: _selectedPlaylist,
+                                    onSelectPlaylist: (pl) =>
+                                        setState(() => _selectedPlaylist = pl),
                                   ),
+                                  if (_selectedPlaylist != null) ...[
+                                    const SizedBox(height: 28),
+                                    buildPlaylistTracksList(
+                                      playlist: _selectedPlaylist!,
+                                      currentTrack: _currentTrack,
+                                      onSelectTrack: (idx) => _playTrackAtIndex(
+                                          _selectedPlaylist!.tracks, idx),
+                                    ),
+                                  ],
+                                ],
                                 if (_selectedTab == 2) ...[
                                   SizedBox(
                                     width: isTVMode ? 520 : double.infinity,
