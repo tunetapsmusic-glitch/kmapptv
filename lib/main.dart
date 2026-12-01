@@ -34,6 +34,9 @@ class KMTrack {
     this.viewCount = 0,
     this.youtubeVideoId,
   });
+
+  String get favoriteKey =>
+      '${title.toLowerCase().trim()}__${artist.toLowerCase().trim()}';
 }
 
 class KMCollectionItem {
@@ -52,6 +55,9 @@ class KMCollectionItem {
     required this.type,
     this.tracklistUrl,
   });
+
+  String get favoriteKey =>
+      '${type.name}__${id.trim()}__${title.toLowerCase().trim()}';
 }
 
 class _DeezerChartBundle {
@@ -166,6 +172,29 @@ class _TVFocusableCardState extends State<_TVFocusableCard> {
   }
 }
 
+Widget _buildHeartButton({
+  required bool isFavorite,
+  required VoidCallback onTap,
+  double size = 22,
+}) {
+  return _TVFocusableCard(
+    borderRadius: 20,
+    onTap: onTap,
+    child: Container(
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        color: Colors.black.withOpacity(0.45),
+        shape: BoxShape.circle,
+      ),
+      child: Icon(
+        isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+        size: size,
+        color: isFavorite ? kPinkPrimary : Colors.white70,
+      ),
+    ),
+  );
+}
+
 Widget _buildChannelSubscribeButton({
   required VoidCallback onTap,
   required bool compact,
@@ -246,7 +275,7 @@ Widget buildTVTopCapsuleNav({
   required ValueChanged<int> onSelectTab,
   required VoidCallback onSubscribe,
 }) {
-  final items = ['Início', 'Charts', 'Pesquisa'];
+  final items = ['Início', 'Charts', 'Pesquisa', 'Favoritos'];
   return ClipRRect(
     borderRadius: BorderRadius.circular(32),
     child: BackdropFilter(
@@ -278,7 +307,7 @@ Widget buildTVTopCapsuleNav({
                   onTap: () => onSelectTab(index),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 18, vertical: 8),
+                        horizontal: 16, vertical: 8),
                     decoration: BoxDecoration(
                       color: active
                           ? kPinkPrimary.withOpacity(0.24)
@@ -289,7 +318,7 @@ Widget buildTVTopCapsuleNav({
                       items[index],
                       style: TextStyle(
                         color: active ? Colors.white : Colors.white70,
-                        fontSize: 14,
+                        fontSize: 13.5,
                         fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                       ),
                     ),
@@ -319,6 +348,8 @@ Widget buildSpotifyShelfRow({
   required bool isTVMode,
   required bool isCircleItems,
   required void Function(KMCollectionItem item) onSelectItem,
+  bool Function(KMCollectionItem item)? isItemFavorite,
+  void Function(KMCollectionItem item)? onToggleFavorite,
   bool autofocusFirst = false,
 }) {
   final double cardWidth = isTVMode ? 196.0 : 148.0;
@@ -362,13 +393,17 @@ Widget buildSpotifyShelfRow({
         )
       else
         SizedBox(
-          height: artSize + 62,
+          height: artSize + 64,
           child: ListView.builder(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
             itemCount: items.length,
             itemBuilder: (context, index) {
               final item = items[index];
+              final bool canFavorite =
+                  onToggleFavorite != null && item.type == KMCollectionType.album;
+              final bool fav = isItemFavorite?.call(item) ?? false;
+
               return Container(
                 width: cardWidth,
                 margin: const EdgeInsets.only(right: 16),
@@ -380,25 +415,41 @@ Widget buildSpotifyShelfRow({
                     SizedBox(
                       width: artSize,
                       height: artSize,
-                      child: _TVFocusableCard(
-                        autofocus: autofocusFirst && index == 0,
-                        borderRadius: isCircleItems ? artSize / 2 : 16,
-                        onTap: () => onSelectItem(item),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(
-                              isCircleItems ? artSize / 2 : 15),
-                          child: Image.network(
-                            item.coverUrl,
-                            fit: BoxFit.cover,
-                            errorBuilder: (context, error, stackTrace) {
-                              return Container(
-                                color: const Color(0xFF1E1B29),
-                                child: const Icon(Icons.music_note_rounded,
-                                    color: kPinkSoft, size: 36),
-                              );
-                            },
+                      child: Stack(
+                        children: [
+                          Positioned.fill(
+                            child: _TVFocusableCard(
+                              autofocus: autofocusFirst && index == 0,
+                              borderRadius: isCircleItems ? artSize / 2 : 16,
+                              onTap: () => onSelectItem(item),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(
+                                    isCircleItems ? artSize / 2 : 15),
+                                child: Image.network(
+                                  item.coverUrl,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (context, error, stackTrace) {
+                                    return Container(
+                                      color: const Color(0xFF1E1B29),
+                                      child: const Icon(Icons.music_note_rounded,
+                                          color: kPinkSoft, size: 36),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
+                          if (canFavorite)
+                            Positioned(
+                              top: 8,
+                              right: 8,
+                              child: _buildHeartButton(
+                                isFavorite: fav,
+                                onTap: () => onToggleFavorite!(item),
+                                size: 18,
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -636,6 +687,9 @@ Widget buildTopMostListenedSection({
   required KMTrack? currentTrack,
   required bool isTVMode,
   required void Function(int index) onSelectTrack,
+  required bool Function(KMTrack track) isTrackFavorite,
+  required void Function(KMTrack track) onToggleFavorite,
+  String sectionTitle = 'Top Mais Ouvidas',
 }) {
   return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -647,7 +701,7 @@ Widget buildTopMostListenedSection({
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Top Mais Ouvidas',
+                sectionTitle,
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: isTVMode ? 22 : 19,
@@ -715,6 +769,7 @@ Widget buildTopMostListenedSection({
           itemBuilder: (context, index) {
             final track = tracks[index];
             final isPlaying = currentTrack == track;
+            final isFav = isTrackFavorite(track);
             return Container(
               margin: const EdgeInsets.symmetric(vertical: 5),
               child: _TVFocusableCard(
@@ -785,6 +840,11 @@ Widget buildTopMostListenedSection({
                           ],
                         ),
                       ),
+                      _buildHeartButton(
+                        isFavorite: isFav,
+                        onTap: () => onToggleFavorite(track),
+                      ),
+                      const SizedBox(width: 8),
                       Icon(
                         isPlaying
                             ? Icons.equalizer_rounded
@@ -859,6 +919,10 @@ class _HomeScreenState extends State<HomeScreen> {
   List<KMCollectionItem> _featuredAlbums = [];
   List<KMTrack> _topMostListened = [];
   List<KMTrack> _searchResults = [];
+  List<KMCollectionItem> _searchAlbums = [];
+
+  final List<KMTrack> _favoriteTracks = [];
+  final List<KMCollectionItem> _favoriteAlbums = [];
 
   List<KMTrack> _currentActiveList = [];
   int _currentTrackIndex = -1;
@@ -882,6 +946,38 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _homeScrollController.addListener(_onHomeScroll);
     _loadAllData();
+  }
+
+  bool _isTrackFavorite(KMTrack track) {
+    return _favoriteTracks.any((t) => t.favoriteKey == track.favoriteKey);
+  }
+
+  void _toggleFavoriteTrack(KMTrack track) {
+    setState(() {
+      final existingIndex =
+          _favoriteTracks.indexWhere((t) => t.favoriteKey == track.favoriteKey);
+      if (existingIndex >= 0) {
+        _favoriteTracks.removeAt(existingIndex);
+      } else {
+        _favoriteTracks.insert(0, track);
+      }
+    });
+  }
+
+  bool _isAlbumFavorite(KMCollectionItem album) {
+    return _favoriteAlbums.any((a) => a.favoriteKey == album.favoriteKey);
+  }
+
+  void _toggleFavoriteAlbum(KMCollectionItem album) {
+    setState(() {
+      final existingIndex =
+          _favoriteAlbums.indexWhere((a) => a.favoriteKey == album.favoriteKey);
+      if (existingIndex >= 0) {
+        _favoriteAlbums.removeAt(existingIndex);
+      } else {
+        _favoriteAlbums.insert(0, album);
+      }
+    });
   }
 
   void _onHomeScroll() {
@@ -1431,7 +1527,10 @@ class _HomeScreenState extends State<HomeScreen> {
       if (query.trim().isNotEmpty) {
         _performSearch(query.trim());
       } else if (mounted) {
-        setState(() => _searchResults = []);
+        setState(() {
+          _searchResults = [];
+          _searchAlbums = [];
+        });
       }
     });
   }
@@ -1440,19 +1539,52 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _isSearching = true);
     try {
       final encoded = Uri.encodeComponent(query);
-      final res = await http
+      final tracksFuture = http
           .get(Uri.parse('https://api.deezer.com/search?q=$encoded&limit=20'));
+      final albumsFuture = http.get(
+          Uri.parse('https://api.deezer.com/search/album?q=$encoded&limit=15'));
+
+      final responses = await Future.wait([tracksFuture, albumsFuture]);
       List<KMTrack> searchList = [];
-      if (res.statusCode == 200) {
-        final decoded = json.decode(res.body);
+      List<KMCollectionItem> albumList = [];
+
+      if (responses[0].statusCode == 200) {
+        final decoded = json.decode(responses[0].body);
         final rawData = decoded['data'];
         if (rawData is List) {
           searchList = _parseDeezerTracks(rawData, 'Pesquisa');
         }
       }
+
+      if (responses[1].statusCode == 200) {
+        final decodedAlbums = json.decode(responses[1].body);
+        final rawAlbums = decodedAlbums['data'];
+        if (rawAlbums is List) {
+          for (final item in rawAlbums) {
+            final title = (item['title'] ?? '').toString().trim();
+            if (title.isEmpty) continue;
+            albumList.add(
+              KMCollectionItem(
+                id: (item['id'] ?? '').toString(),
+                title: title,
+                subtitle: (item['artist']?['name'] ?? 'Álbum').toString().trim(),
+                coverUrl: (item['cover_medium'] ??
+                        item['cover_big'] ??
+                        item['cover'] ??
+                        '')
+                    .toString(),
+                type: KMCollectionType.album,
+                tracklistUrl: item['tracklist']?.toString(),
+              ),
+            );
+          }
+        }
+      }
+
       if (mounted) {
         setState(() {
           _searchResults = searchList;
+          _searchAlbums = albumList;
           _isSearching = false;
         });
       }
@@ -1955,6 +2087,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         ],
                       ),
                     ),
+                    _buildHeartButton(
+                      isFavorite: _isTrackFavorite(track),
+                      onTap: () => _toggleFavoriteTrack(track),
+                    ),
                     IconButton(
                       tooltip: 'Anterior',
                       icon: const Icon(Icons.skip_previous_rounded,
@@ -2130,6 +2266,11 @@ class _HomeScreenState extends State<HomeScreen> {
                               ],
                             ),
                           ),
+                          _buildHeartButton(
+                            isFavorite: _isTrackFavorite(item),
+                            onTap: () => _toggleFavoriteTrack(item),
+                          ),
+                          const SizedBox(width: 8),
                           Icon(
                             isPlaying
                                 ? Icons.equalizer_rounded
@@ -2147,6 +2288,115 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildSearchTabContent(bool isTVMode) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: kCardDark,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: kPinkPrimary.withOpacity(0.18)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: isTVMode ? 520 : double.infinity,
+            child: TextField(
+              autofocus: isTVMode,
+              controller: _searchController,
+              style: const TextStyle(color: Colors.white),
+              onChanged: _onSearchChanged,
+              decoration: InputDecoration(
+                hintText: 'Pesquisar música, artista ou álbum',
+                hintStyle: const TextStyle(color: Colors.white38),
+                prefixIcon: const Icon(Icons.search, color: kPinkSoft),
+                filled: true,
+                fillColor: const Color(0xFF1F1C29),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(30),
+                  borderSide: const BorderSide(color: kPinkPrimary),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(30),
+                  borderSide: BorderSide(color: kPinkPrimary.withOpacity(0.25)),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+          if (_isSearching)
+            const Padding(
+              padding: EdgeInsets.all(20),
+              child: Center(
+                child: CircularProgressIndicator(color: kPinkPrimary),
+              ),
+            )
+          else ...[
+            if (_searchAlbums.isNotEmpty) ...[
+              buildSpotifyShelfRow(
+                sectionTitle: 'Álbuns Encontrados',
+                items: _searchAlbums,
+                isTVMode: isTVMode,
+                isCircleItems: false,
+                onSelectItem: _onSelectDeezerCollection,
+                isItemFavorite: _isAlbumFavorite,
+                onToggleFavorite: _toggleFavoriteAlbum,
+              ),
+              const SizedBox(height: 24),
+            ],
+            if (_searchResults.isNotEmpty)
+              buildTopMostListenedSection(
+                sectionTitle: 'Músicas Encontradas',
+                tracks: _searchResults,
+                currentTrack: _currentTrack,
+                isTVMode: isTVMode,
+                onSelectTrack: (index) => _playTrackAtIndex(
+                  _searchResults,
+                  index,
+                  listTitle: 'Pesquisa',
+                ),
+                isTrackFavorite: _isTrackFavorite,
+                onToggleFavorite: _toggleFavoriteTrack,
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFavoritesTabContent(bool isTVMode) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        buildSpotifyShelfRow(
+          autofocusFirst: isTVMode && _favoriteAlbums.isNotEmpty,
+          sectionTitle: 'Álbuns Favoritos',
+          items: _favoriteAlbums,
+          isTVMode: isTVMode,
+          isCircleItems: false,
+          onSelectItem: _onSelectDeezerCollection,
+          isItemFavorite: _isAlbumFavorite,
+          onToggleFavorite: _toggleFavoriteAlbum,
+        ),
+        const SizedBox(height: 26),
+        buildTopMostListenedSection(
+          sectionTitle: 'Músicas Favoritas',
+          tracks: _favoriteTracks,
+          currentTrack: _currentTrack,
+          isTVMode: isTVMode,
+          onSelectTrack: (index) => _playTrackAtIndex(
+            _favoriteTracks,
+            index,
+            listTitle: 'Favoritos',
+          ),
+          isTrackFavorite: _isTrackFavorite,
+          onToggleFavorite: _toggleFavoriteTrack,
+        ),
+      ],
     );
   }
 
@@ -2185,6 +2435,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               child: BottomNavigationBar(
+                type: BottomNavigationBarType.fixed,
                 currentIndex: _selectedTab,
                 onTap: _onSelectTab,
                 backgroundColor: const Color(0xFF070609),
@@ -2192,11 +2443,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 unselectedItemColor: Colors.white54,
                 selectedLabelStyle: const TextStyle(
                   fontWeight: FontWeight.w700,
-                  fontSize: 12,
+                  fontSize: 11.5,
                 ),
                 unselectedLabelStyle: const TextStyle(
                   fontWeight: FontWeight.w500,
-                  fontSize: 12,
+                  fontSize: 11.5,
                 ),
                 items: const [
                   BottomNavigationBarItem(
@@ -2210,6 +2461,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   BottomNavigationBarItem(
                     icon: Icon(Icons.search_rounded),
                     label: 'Pesquisa',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.favorite_rounded),
+                    label: 'Favoritos',
                   ),
                 ],
               ),
@@ -2352,6 +2607,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                           isCircleItems: false,
                                           onSelectItem:
                                               _onSelectDeezerCollection,
+                                          isItemFavorite: _isAlbumFavorite,
+                                          onToggleFavorite: _toggleFavoriteAlbum,
                                         ),
                                         const SizedBox(height: 26),
                                         buildTopMostListenedSection(
@@ -2362,212 +2619,14 @@ class _HomeScreenState extends State<HomeScreen> {
                                               _playTrackAtIndex(
                                                   _topMostListened, idx,
                                                   listTitle: 'Top Mais Ouvidas'),
+                                          isTrackFavorite: _isTrackFavorite,
+                                          onToggleFavorite: _toggleFavoriteTrack,
                                         ),
                                       ],
-                                      if (_selectedTab == 2) ...[
-                                        Container(
-                                          width: double.infinity,
-                                          padding: const EdgeInsets.all(20),
-                                          decoration: BoxDecoration(
-                                            color: kCardDark,
-                                            borderRadius:
-                                                BorderRadius.circular(18),
-                                            border: Border.all(
-                                                color: kPinkPrimary
-                                                    .withOpacity(0.18)),
-                                          ),
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              SizedBox(
-                                                width: isTVMode
-                                                    ? 520
-                                                    : double.infinity,
-                                                child: TextField(
-                                                  autofocus: isTVMode,
-                                                  controller: _searchController,
-                                                  style: const TextStyle(
-                                                      color: Colors.white),
-                                                  onChanged: _onSearchChanged,
-                                                  decoration: InputDecoration(
-                                                    hintText:
-                                                        'Pesquisar música ou artista',
-                                                    hintStyle: const TextStyle(
-                                                        color: Colors.white38),
-                                                    prefixIcon: const Icon(
-                                                        Icons.search,
-                                                        color: kPinkSoft),
-                                                    filled: true,
-                                                    fillColor:
-                                                        const Color(0xFF1F1C29),
-                                                    focusedBorder:
-                                                        OutlineInputBorder(
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                              30),
-                                                      borderSide:
-                                                          const BorderSide(
-                                                              color:
-                                                                  kPinkPrimary),
-                                                    ),
-                                                    enabledBorder:
-                                                        OutlineInputBorder(
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                              30),
-                                                      borderSide: BorderSide(
-                                                          color: kPinkPrimary
-                                                              .withOpacity(
-                                                                  0.25)),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                              const SizedBox(height: 18),
-                                              if (_isSearching)
-                                                const Padding(
-                                                  padding: EdgeInsets.all(20),
-                                                  child: CircularProgressIndicator(
-                                                      color: kPinkPrimary),
-                                                )
-                                              else if (_searchResults.isNotEmpty)
-                                                ListView.builder(
-                                                  shrinkWrap: true,
-                                                  physics:
-                                                      const NeverScrollableScrollPhysics(),
-                                                  itemCount:
-                                                      _searchResults.length,
-                                                  itemBuilder: (context, index) {
-                                                    final item =
-                                                        _searchResults[index];
-                                                    final isPlaying =
-                                                        _currentTrack == item;
-                                                    return Container(
-                                                      margin: const EdgeInsets
-                                                          .symmetric(
-                                                          vertical: 5),
-                                                      child: _TVFocusableCard(
-                                                        borderRadius: 12,
-                                                        isSelected: isPlaying,
-                                                        onTap: () =>
-                                                            _playTrackAtIndex(
-                                                                _searchResults,
-                                                                index,
-                                                                listTitle:
-                                                                    'Pesquisa'),
-                                                        child: Container(
-                                                          padding:
-                                                              const EdgeInsets
-                                                                  .symmetric(
-                                                                  horizontal:
-                                                                      12,
-                                                                  vertical: 8),
-                                                          decoration:
-                                                              BoxDecoration(
-                                                            color: isPlaying
-                                                                ? const Color(
-                                                                    0xFF241420)
-                                                                : const Color(
-                                                                    0xFF1A1822),
-                                                            borderRadius:
-                                                                BorderRadius
-                                                                    .circular(
-                                                                        11),
-                                                          ),
-                                                          child: Row(
-                                                            children: [
-                                                              ClipRRect(
-                                                                borderRadius:
-                                                                    BorderRadius
-                                                                        .circular(
-                                                                            8),
-                                                                child: Image
-                                                                    .network(
-                                                                  item.coverUrl,
-                                                                  width: 50,
-                                                                  height: 50,
-                                                                  fit: BoxFit
-                                                                      .cover,
-                                                                  errorBuilder:
-                                                                      (context,
-                                                                          error,
-                                                                          stackTrace) {
-                                                                    return Container(
-                                                                        width:
-                                                                            50,
-                                                                        height:
-                                                                            50,
-                                                                        color: Colors
-                                                                            .white10);
-                                                                  },
-                                                                ),
-                                                              ),
-                                                              const SizedBox(
-                                                                  width: 12),
-                                                              Expanded(
-                                                                child: Column(
-                                                                  crossAxisAlignment:
-                                                                      CrossAxisAlignment
-                                                                          .start,
-                                                                  children: [
-                                                                    Text(
-                                                                      item.title,
-                                                                      maxLines:
-                                                                          1,
-                                                                      overflow:
-                                                                          TextOverflow
-                                                                              .ellipsis,
-                                                                      style:
-                                                                          const TextStyle(
-                                                                        color: Colors
-                                                                            .white,
-                                                                        fontWeight:
-                                                                            FontWeight.bold,
-                                                                        fontSize:
-                                                                            14,
-                                                                      ),
-                                                                    ),
-                                                                    Text(
-                                                                      item.artist,
-                                                                      maxLines:
-                                                                          1,
-                                                                      overflow:
-                                                                          TextOverflow
-                                                                              .ellipsis,
-                                                                      style:
-                                                                          const TextStyle(
-                                                                        color: Colors
-                                                                            .white54,
-                                                                        fontSize:
-                                                                            12,
-                                                                      ),
-                                                                    ),
-                                                                  ],
-                                                                ),
-                                                              ),
-                                                              Icon(
-                                                                isPlaying
-                                                                    ? Icons
-                                                                        .equalizer
-                                                                    : Icons
-                                                                        .play_circle_fill,
-                                                                size: 26,
-                                                                color: isPlaying
-                                                                    ? kPinkPrimary
-                                                                    : kPinkSoft,
-                                                              ),
-                                                            ],
-                                                          ),
-                                                        ),
-                                                      ),
-                                                    );
-                                                  },
-                                                ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
+                                      if (_selectedTab == 2)
+                                        _buildSearchTabContent(isTVMode),
+                                      if (_selectedTab == 3)
+                                        _buildFavoritesTabContent(isTVMode),
                                     ],
                                   ),
                                 ),
