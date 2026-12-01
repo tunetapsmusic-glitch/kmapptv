@@ -805,11 +805,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadAllData() async {
     try {
-      final channelShorts = await _loadChannelShorts();
-      final recentList = List<KMTrack>.from(channelShorts);
-      final popularList = List<KMTrack>.from(channelShorts)
-        ..sort((a, b) => b.viewCount.compareTo(a.viewCount));
-
+      final recentList = await _loadChannelShorts(popularOrder: false);
+      final popularList = await _loadChannelShorts(popularOrder: true);
       final chartBundle = await _loadDeezerChartBundle();
 
       if (mounted) {
@@ -984,7 +981,7 @@ class _HomeScreenState extends State<HomeScreen> {
     await _playTrackAtIndex(tracks, 0, listTitle: item.title);
   }
 
-  Future<List<KMTrack>> _loadChannelShorts() async {
+  Future<List<KMTrack>> _loadChannelShorts({required bool popularOrder}) async {
     final List<KMTrack> shorts = [];
     final apiKey = _youtubeShortsApiKey.trim();
 
@@ -1007,7 +1004,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
             if (uploadsPlaylistId != null && uploadsPlaylistId.isNotEmpty) {
               final itemsUri = Uri.parse(
-                'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=$uploadsPlaylistId&maxResults=30&key=$apiKey',
+                'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=$uploadsPlaylistId&maxResults=35&key=$apiKey',
               );
               final itemsRes = await http.get(itemsUri);
               if (itemsRes.statusCode == 200) {
@@ -1023,7 +1020,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   if (vidId != null && vidId.isNotEmpty) {
                     videoIds.add(vidId);
                     metaById[vidId] = {
-                      'title': (snip['title'] ?? 'Short').toString(),
+                      'title': (snip['title'] ?? '').toString().trim(),
                       'thumb': (snip['thumbnails']?['high']?['url'] ??
                               snip['thumbnails']?['medium']?['url'] ??
                               'https://i.ytimg.com/vi/$vidId/hqdefault.jpg')
@@ -1052,9 +1049,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                     '0') ??
                             0;
                         final meta = metaById[id] ?? {};
+                        final rawTitle = (meta['title'] ?? '').toString().trim();
                         shorts.add(
                           KMTrack(
-                            title: (meta['title'] ?? 'Short').toString(),
+                            title: rawTitle.isNotEmpty
+                                ? rawTitle
+                                : 'Short ($id)',
                             artist: channelTitle,
                             coverUrl: (meta['thumb'] ?? '').toString(),
                             isShort: true,
@@ -1076,6 +1076,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     if (shorts.isNotEmpty) {
+      if (popularOrder) {
+        shorts.sort((a, b) => b.viewCount.compareTo(a.viewCount));
+      }
       return shorts;
     }
 
@@ -1085,9 +1088,10 @@ class _HomeScreenState extends State<HomeScreen> {
       await for (final video in _yt.channels.getUploads(channel.id)) {
         final dur = video.duration;
         if (dur == null || dur.inSeconds <= 180) {
+          final cleanTitle = video.title.trim();
           shorts.add(
             KMTrack(
-              title: video.title,
+              title: cleanTitle.isNotEmpty ? cleanTitle : video.id.value,
               artist: channel.title,
               coverUrl: video.thumbnails.highResUrl,
               isShort: true,
@@ -1103,24 +1107,30 @@ class _HomeScreenState extends State<HomeScreen> {
     } catch (_) {}
 
     if (shorts.isNotEmpty) {
+      if (popularOrder) {
+        shorts.sort((a, b) => b.viewCount.compareTo(a.viewCount));
+      }
       return shorts;
     }
 
-    final scraped = await _scrapeChannelShortsHtml();
-    if (scraped.isNotEmpty) {
-      return scraped;
-    }
-
-    return shorts;
+    final scraped =
+        await _scrapeChannelShortsHtml(popularOrder: popularOrder);
+    return scraped;
   }
 
-  Future<List<KMTrack>> _scrapeChannelShortsHtml() async {
+  Future<List<KMTrack>> _scrapeChannelShortsHtml(
+      {required bool popularOrder}) async {
     final List<KMTrack> results = [];
     final Set<String> seenIds = {};
-    final urls = [
-      'https://www.youtube.com/@kmmusichits/shorts',
-      'https://www.youtube.com/@kmmusichits',
-    ];
+    final urls = popularOrder
+        ? [
+            'https://www.youtube.com/@kmmusichits/shorts?view=0&sort=p',
+            'https://www.youtube.com/@kmmusichits/shorts',
+          ]
+        : [
+            'https://www.youtube.com/@kmmusichits/shorts',
+            'https://www.youtube.com/@kmmusichits',
+          ];
 
     for (final url in urls) {
       try {
@@ -1134,15 +1144,17 @@ class _HomeScreenState extends State<HomeScreen> {
         );
         if (res.statusCode == 200 && res.body.isNotEmpty) {
           final body = res.body;
+          final Map<String, String> titlesById = _extractTitlesByVideoId(body);
 
-          final shortMatches = RegExp(r'/shorts/([A-Za-z0-9_-]{11})')
-              .allMatches(body);
+          final shortMatches =
+              RegExp(r'/shorts/([A-Za-z0-9_-]{11})').allMatches(body);
           for (final m in shortMatches) {
             final id = m.group(1) ?? '';
             if (id.length == 11 && seenIds.add(id)) {
+              final extractedTitle = titlesById[id] ?? '';
               results.add(
                 KMTrack(
-                  title: 'KM Short #${results.length + 1}',
+                  title: extractedTitle.isNotEmpty ? extractedTitle : id,
                   artist: 'Kabana Master Music',
                   coverUrl: 'https://i.ytimg.com/vi/$id/hqdefault.jpg',
                   isShort: true,
@@ -1156,14 +1168,16 @@ class _HomeScreenState extends State<HomeScreen> {
           }
 
           if (results.isEmpty) {
-            final vidMatches = RegExp(r'"videoId"\s*:\s*"([A-Za-z0-9_-]{11})"')
-                .allMatches(body);
+            final vidMatches =
+                RegExp(r'"videoId"\s*:\s*"([A-Za-z0-9_-]{11})"')
+                    .allMatches(body);
             for (final m in vidMatches) {
               final id = m.group(1) ?? '';
               if (id.length == 11 && seenIds.add(id)) {
+                final extractedTitle = titlesById[id] ?? '';
                 results.add(
                   KMTrack(
-                    title: 'Kabana Master Music #${results.length + 1}',
+                    title: extractedTitle.isNotEmpty ? extractedTitle : id,
                     artist: 'Kabana Master Music',
                     coverUrl: 'https://i.ytimg.com/vi/$id/hqdefault.jpg',
                     isShort: true,
@@ -1181,7 +1195,91 @@ class _HomeScreenState extends State<HomeScreen> {
       if (results.isNotEmpty) break;
     }
 
+    for (final track in results) {
+      final id = track.youtubeVideoId;
+      if (id != null &&
+          id.isNotEmpty &&
+          (track.title == id || track.title.isEmpty)) {
+        final fetched = await _fetchSingleVideoTitle(id);
+        if (fetched != null && fetched.isNotEmpty) {
+          track = KMTrack(
+            title: fetched,
+            artist: track.artist,
+            coverUrl: track.coverUrl,
+            isShort: true,
+            category: track.category,
+            viewCount: track.viewCount,
+            youtubeVideoId: id,
+          );
+        }
+      }
+    }
+
     return results;
+  }
+
+  Map<String, String> _extractTitlesByVideoId(String html) {
+    final Map<String, String> map = {};
+
+    final patternA = RegExp(
+      r'"videoId"\s*:\s*"([A-Za-z0-9_-]{11})"[\s\S]{0,600}?"title"\s*:\s*\{\s*"runs"\s*:\s*\[\s*\{\s*"text"\s*:\s*"([^"]+)"',
+    );
+    for (final m in patternA.allMatches(html)) {
+      final id = m.group(1) ?? '';
+      final rawTitle = _unescapeYtText(m.group(2) ?? '');
+      if (id.length == 11 && rawTitle.isNotEmpty && !map.containsKey(id)) {
+        map[id] = rawTitle;
+      }
+    }
+
+    final patternB = RegExp(
+      r'"videoId"\s*:\s*"([A-Za-z0-9_-]{11})"[\s\S]{0,600}?"title"\s*:\s*\{\s*"simpleText"\s*:\s*"([^"]+)"',
+    );
+    for (final m in patternB.allMatches(html)) {
+      final id = m.group(1) ?? '';
+      final rawTitle = _unescapeYtText(m.group(2) ?? '');
+      if (id.length == 11 && rawTitle.isNotEmpty && !map.containsKey(id)) {
+        map[id] = rawTitle;
+      }
+    }
+
+    final patternC = RegExp(
+      r'"headline"\s*:\s*"([^"]+)"[\s\S]{0,400}?"videoId"\s*:\s*"([A-Za-z0-9_-]{11})"',
+    );
+    for (final m in patternC.allMatches(html)) {
+      final rawTitle = _unescapeYtText(m.group(1) ?? '');
+      final id = m.group(2) ?? '';
+      if (id.length == 11 && rawTitle.isNotEmpty && !map.containsKey(id)) {
+        map[id] = rawTitle;
+      }
+    }
+
+    return map;
+  }
+
+  String _unescapeYtText(String input) {
+    return input
+        .replaceAll(r'\u0026', '&')
+        .replaceAll(r'\u003c', '<')
+        .replaceAll(r'\u003e', '>')
+        .replaceAll(r'\"', '"')
+        .replaceAll(r'\/', '/')
+        .trim();
+  }
+
+  Future<String?> _fetchSingleVideoTitle(String videoId) async {
+    try {
+      final uri = Uri.parse(
+        'https://www.youtube.com/oembed?url=https://www.youtube.com/shorts/$videoId&format=json',
+      );
+      final res = await http.get(uri);
+      if (res.statusCode == 200) {
+        final decoded = json.decode(res.body);
+        final title = (decoded['title'] ?? '').toString().trim();
+        if (title.isNotEmpty) return title;
+      }
+    } catch (_) {}
+    return null;
   }
 
   bool _isShortIsoDuration(String iso) {
@@ -1892,20 +1990,6 @@ class _HomeScreenState extends State<HomeScreen> {
                                     children: [
                                       if (_selectedTab == 0) ...[
                                         buildFeaturedShortsHeroRow(
-                                          sectionTitle: 'Top Shorts do Canal',
-                                          items: _popularShorts,
-                                          currentTrack: _currentTrack,
-                                          emptyMessage:
-                                              'Sem Shorts carregados para @kmmusichits.',
-                                          isTVMode: isTVMode,
-                                          onSelectIndex: (idx) =>
-                                              _playTrackAtIndex(
-                                                  _popularShorts, idx,
-                                                  listTitle:
-                                                      'Top Shorts do Canal'),
-                                        ),
-                                        const SizedBox(height: 26),
-                                        buildFeaturedShortsHeroRow(
                                           sectionTitle: 'Shorts Mais Recentes',
                                           items: _recentShorts,
                                           currentTrack: _currentTrack,
@@ -1917,6 +2001,20 @@ class _HomeScreenState extends State<HomeScreen> {
                                                   _recentShorts, idx,
                                                   listTitle:
                                                       'Shorts Mais Recentes'),
+                                        ),
+                                        const SizedBox(height: 26),
+                                        buildFeaturedShortsHeroRow(
+                                          sectionTitle: 'Shorts Mais Populares',
+                                          items: _popularShorts,
+                                          currentTrack: _currentTrack,
+                                          emptyMessage:
+                                              'Sem Shorts populares carregados do canal.',
+                                          isTVMode: isTVMode,
+                                          onSelectIndex: (idx) =>
+                                              _playTrackAtIndex(
+                                                  _popularShorts, idx,
+                                                  listTitle:
+                                                      'Shorts Mais Populares'),
                                         ),
                                       ],
                                       if (_selectedTab == 1) ...[
