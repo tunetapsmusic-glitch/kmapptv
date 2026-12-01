@@ -25,6 +25,32 @@ jobs:
           flutter-version: '3.24.5'
           channel: 'stable'
 
+      - name: Create missing Android/Web/iOS scaffold if needed
+        run: |
+          if [ ! -f "android/app/build.gradle" ]; then
+            flutter create --org com.example --project-name km_app .
+          fi
+
+      - name: Configure KM app name and Android TV launcher
+        run: |
+          python3 -c '
+          manifest_path = "android/app/src/main/AndroidManifest.xml"
+          with open(manifest_path, "r", encoding="utf-8") as f:
+              content = f.read()
+          content = content.replace("android:label=\"km_app\"", "android:label=\"KM\"")
+          if "LEANBACK_LAUNCHER" not in content:
+              content = content.replace(
+                  "<category android:name=\"android.intent.category.LAUNCHER\"/>",
+                  "<category android:name=\"android.intent.category.LAUNCHER\"/>\n                <category android:name=\"android.intent.category.LEANBACK_LAUNCHER\"/>"
+              )
+              content = content.replace(
+                  "<category android:name=\"android.intent.category.LAUNCHER\" />",
+                  "<category android:name=\"android.intent.category.LAUNCHER\" />\n                <category android:name=\"android.intent.category.LEANBACK_LAUNCHER\" />"
+              )
+          with open(manifest_path, "w", encoding="utf-8") as f:
+              f.write(content)
+          '
+
       - name: Install dependencies
         run: flutter pub get
 
