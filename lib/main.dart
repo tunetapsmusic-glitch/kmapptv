@@ -140,6 +140,70 @@ class _TVFocusableCardState extends State<_TVFocusableCard> {
   }
 }
 
+Widget _buildYouTubeSubscribeButton({
+  required VoidCallback onTap,
+  required bool compact,
+}) {
+  return Material(
+    color: Colors.transparent,
+    child: InkWell(
+      borderRadius: BorderRadius.circular(24),
+      onTap: onTap,
+      child: Ink(
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 12 : 14,
+          vertical: compact ? 7 : 8,
+        ),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFFFF0033), Color(0xFFB80024)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: Colors.white.withOpacity(0.22)),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFFFF0033).withOpacity(0.35),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: compact ? 20 : 22,
+              height: compact ? 15 : 16,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: const Center(
+                child: Icon(
+                  Icons.play_arrow_rounded,
+                  size: 13,
+                  color: Color(0xFFFF0033),
+                ),
+              ),
+            ),
+            const SizedBox(width: 7),
+            Text(
+              'Subscreve',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: compact ? 12.5 : 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 Widget buildTVTopCapsuleNav({
   required int selectedTab,
   required ValueChanged<int> onSelectTab,
@@ -200,29 +264,9 @@ Widget buildTVTopCapsuleNav({
             _TVFocusableCard(
               borderRadius: 24,
               onTap: onSubscribe,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                decoration: BoxDecoration(
-                  color: kPinkPrimary.withOpacity(0.22),
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.notifications_active_outlined,
-                        size: 15, color: kPinkSoft),
-                    SizedBox(width: 6),
-                    Text(
-                      'Subscrever',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
+              child: _buildYouTubeSubscribeButton(
+                onTap: onSubscribe,
+                compact: false,
               ),
             ),
           ],
@@ -848,8 +892,9 @@ class _HomeScreenState extends State<HomeScreen> {
       final chartBundle = await _loadDeezerChartBundle();
 
       if (mounted) {
-        final initialCount =
-            recentList.length < _shortsBatchSize ? recentList.length : _shortsBatchSize;
+        final initialCount = recentList.length < _shortsBatchSize
+            ? recentList.length
+            : _shortsBatchSize;
         setState(() {
           _allRecentShorts = recentList;
           _visibleRecentShorts = recentList.sublist(0, initialCount);
@@ -1525,11 +1570,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }) {
     final track = _currentTrack!;
     final bool showExpandButton = track.isShort;
-    final double effectivePlayerHeight =
-        (track.isShort && _isShortExpanded)
-            ? (MediaQuery.of(context).size.height * 0.56)
-                .clamp(280.0, 560.0)
-            : playerHeight;
+    final double effectivePlayerHeight = (track.isShort && _isShortExpanded)
+        ? (MediaQuery.of(context).size.height * 0.56).clamp(280.0, 560.0)
+        : playerHeight;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
@@ -1696,9 +1739,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       tooltip: 'Anterior',
                       icon: const Icon(Icons.skip_previous_rounded,
                           color: Colors.white),
-                      onPressed: _currentTrackIndex > 0
-                          ? _playPreviousTrack
-                          : null,
+                      onPressed:
+                          _currentTrackIndex > 0 ? _playPreviousTrack : null,
                     ),
                     IconButton(
                       tooltip: hasInitializedVideo &&
@@ -2013,30 +2055,9 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                           ),
                           const Spacer(),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: kPinkPrimary.withOpacity(0.18),
-                              foregroundColor: Colors.white,
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(20),
-                                side: BorderSide(
-                                    color: kPinkPrimary.withOpacity(0.75),
-                                    width: 1),
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 14, vertical: 9),
-                            ),
-                            onPressed: _openSubscribeLink,
-                            icon: const Icon(Icons.notifications_active_outlined,
-                                size: 16, color: kPinkSoft),
-                            label: const Text(
-                              'Subscrever',
-                              style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white),
-                            ),
+                          _buildYouTubeSubscribeButton(
+                            onTap: _openSubscribeLink,
+                            compact: true,
                           ),
                         ],
                       ),
