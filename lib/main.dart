@@ -353,36 +353,43 @@ Widget buildSpotifyShelfRow({
   );
 }
 
-Widget buildFeaturedShortsHeroRow({
+Widget buildRecentShortsVerticalFeed({
   required String sectionTitle,
   required List<KMTrack> items,
   required KMTrack? currentTrack,
   required String emptyMessage,
   required bool isTVMode,
+  required bool isLoadingMore,
   required void Function(int index) onSelectIndex,
 }) {
-  final cardWidth = isTVMode ? 216.0 : 158.0;
-  final cardHeight = isTVMode ? 276.0 : 218.0;
+  final int crossAxisCount = isTVMode ? 4 : 2;
+  final double childAspectRatio = isTVMode ? 0.72 : 0.68;
 
   return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Padding(
-        padding: const EdgeInsets.only(left: 4, bottom: 12),
+        padding: const EdgeInsets.only(left: 4, bottom: 14),
         child: Row(
           children: [
             Text(
               sectionTitle,
               style: TextStyle(
                 color: Colors.white,
-                fontSize: isTVMode ? 22 : 18,
+                fontSize: isTVMode ? 22 : 19,
                 fontWeight: FontWeight.w800,
                 letterSpacing: -0.3,
               ),
             ),
-            const SizedBox(width: 4),
-            const Icon(Icons.chevron_right_rounded,
-                color: Colors.white54, size: 22),
+            const SizedBox(width: 8),
+            Text(
+              '(${items.length})',
+              style: const TextStyle(
+                color: Colors.white54,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ],
         ),
       ),
@@ -400,158 +407,141 @@ Widget buildFeaturedShortsHeroRow({
             style: const TextStyle(color: Colors.white54, fontSize: 13),
           ),
         )
-      else
-        SizedBox(
-          height: cardHeight + 44,
-          child: ListView.builder(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            itemCount: items.length,
-            itemBuilder: (context, index) {
-              final item = items[index];
-              final isPlaying = currentTrack == item;
-              return Container(
-                width: cardWidth,
-                margin: const EdgeInsets.only(right: 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+      else ...[
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: items.length,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: crossAxisCount,
+            crossAxisSpacing: 14,
+            mainAxisSpacing: 16,
+            childAspectRatio: childAspectRatio,
+          ),
+          itemBuilder: (context, index) {
+            final item = items[index];
+            final isPlaying = currentTrack == item;
+            return _TVFocusableCard(
+              borderRadius: 18,
+              isSelected: isPlaying,
+              onTap: () => onSelectIndex(index),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(17),
+                child: Stack(
+                  fit: StackFit.expand,
                   children: [
-                    SizedBox(
-                      height: cardHeight,
-                      width: cardWidth,
-                      child: _TVFocusableCard(
-                        borderRadius: 18,
-                        isSelected: isPlaying,
-                        onTap: () => onSelectIndex(index),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(17),
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              Image.network(
-                                item.coverUrl,
-                                fit: BoxFit.cover,
-                                errorBuilder: (context, error, stackTrace) {
-                                  return Container(
-                                    decoration: const BoxDecoration(
-                                      gradient: LinearGradient(
-                                        colors: [
-                                          Color(0xFF3A1335),
-                                          Color(0xFF14131A),
-                                        ],
-                                        begin: Alignment.topLeft,
-                                        end: Alignment.bottomRight,
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                              Container(
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topCenter,
-                                    end: Alignment.bottomCenter,
-                                    colors: [
-                                      Colors.transparent,
-                                      Colors.black.withOpacity(0.84),
-                                    ],
-                                    stops: const [0.45, 1.0],
-                                  ),
-                                ),
-                              ),
-                              Positioned(
-                                top: 10,
-                                right: 10,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: Colors.black.withOpacity(0.68),
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: isPlaying
-                                          ? kPinkPrimary
-                                          : Colors.white24,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        isPlaying
-                                            ? Icons.equalizer_rounded
-                                            : Icons.play_arrow_rounded,
-                                        size: 14,
-                                        color: isPlaying
-                                            ? kPinkPrimary
-                                            : Colors.white,
-                                      ),
-                                      const SizedBox(width: 3),
-                                      Text(
-                                        isPlaying ? 'A tocar' : 'Short',
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              Positioned(
-                                left: 12,
-                                right: 12,
-                                bottom: 12,
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      item.title,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w800,
-                                        height: 1.15,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      item.artist,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 11,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
+                    Image.network(
+                      item.coverUrl,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) {
+                        return Container(
+                          decoration: const BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                Color(0xFF3A1335),
+                                Color(0xFF14131A),
+                              ],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
                           ),
+                        );
+                      },
+                    ),
+                    Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.transparent,
+                            Colors.black.withOpacity(0.86),
+                          ],
+                          stops: const [0.45, 1.0],
                         ),
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      item.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: isPlaying ? kPinkSoft : Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                    Positioned(
+                      top: 10,
+                      right: 10,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withOpacity(0.68),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: isPlaying ? kPinkPrimary : Colors.white24,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              isPlaying
+                                  ? Icons.equalizer_rounded
+                                  : Icons.play_arrow_rounded,
+                              size: 14,
+                              color: isPlaying ? kPinkPrimary : Colors.white,
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              isPlaying ? 'A tocar' : 'Short',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 12,
+                      right: 12,
+                      bottom: 12,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              height: 1.15,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            item.artist,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-              );
-            },
-          ),
+              ),
+            );
+          },
         ),
+        if (isLoadingMore)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 20),
+            child: Center(
+              child: CircularProgressIndicator(color: kPinkPrimary),
+            ),
+          ),
+      ],
     ],
   );
 }
@@ -770,13 +760,15 @@ class _HomeScreenState extends State<HomeScreen> {
   static const String _subscribeUrl =
       'https://www.youtube.com/@kmmusichits?sub_confirmation=1';
   static const String _youtubeShortsApiKey = String.fromEnvironment('YT_KEY');
+  static const int _shortsBatchSize = 8;
 
   final yt.YoutubeExplode _yt = yt.YoutubeExplode();
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _homeScrollController = ScrollController();
   Timer? _searchDebounce;
 
-  List<KMTrack> _recentShorts = [];
-  List<KMTrack> _popularShorts = [];
+  List<KMTrack> _allRecentShorts = [];
+  List<KMTrack> _visibleRecentShorts = [];
   List<KMCollectionItem> _featuredPlaylists = [];
   List<KMCollectionItem> _featuredArtists = [];
   List<KMCollectionItem> _featuredAlbums = [];
@@ -788,6 +780,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String _activeCollectionTitle = '';
 
   bool _isLoading = true;
+  bool _isLoadingMoreShorts = false;
   bool _isSearching = false;
   bool _isLoadingPlayer = false;
   bool _isDraggingTimeline = false;
@@ -801,19 +794,65 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _homeScrollController.addListener(_onHomeScroll);
     _loadAllData();
+  }
+
+  void _onHomeScroll() {
+    if (_selectedTab != 0 || _currentTrack != null) return;
+    if (!_homeScrollController.hasClients) return;
+    final pos = _homeScrollController.position;
+    if (pos.pixels >= pos.maxScrollExtent - 240) {
+      _loadMoreShortsIfAvailable();
+    }
+  }
+
+  Future<void> _loadMoreShortsIfAvailable() async {
+    if (_isLoadingMoreShorts) return;
+    if (_visibleRecentShorts.length >= _allRecentShorts.length) return;
+
+    setState(() => _isLoadingMoreShorts = true);
+    await Future.delayed(const Duration(milliseconds: 220));
+    if (!mounted) return;
+
+    final nextEnd = (_visibleRecentShorts.length + _shortsBatchSize)
+        .clamp(0, _allRecentShorts.length);
+    setState(() {
+      _visibleRecentShorts = _allRecentShorts.sublist(0, nextEnd);
+      _isLoadingMoreShorts = false;
+    });
+  }
+
+  Future<void> _onSelectTab(int tabIndex) async {
+    if (_currentTrack != null) {
+      await _controller?.dispose();
+      _controller = null;
+    }
+    if (mounted) {
+      setState(() {
+        _selectedTab = tabIndex;
+        _currentTrack = null;
+        _currentActiveList = [];
+        _currentTrackIndex = -1;
+        _activeCollectionTitle = '';
+        _isLoadingPlayer = false;
+        _isDraggingTimeline = false;
+        _isShortExpanded = false;
+      });
+    }
   }
 
   Future<void> _loadAllData() async {
     try {
-      final recentList = await _loadChannelShorts(popularOrder: false);
-      final popularList = await _loadChannelShorts(popularOrder: true);
+      final recentList = await _loadChannelShorts();
       final chartBundle = await _loadDeezerChartBundle();
 
       if (mounted) {
+        final initialCount =
+            recentList.length < _shortsBatchSize ? recentList.length : _shortsBatchSize;
         setState(() {
-          _recentShorts = recentList;
-          _popularShorts = popularList;
+          _allRecentShorts = recentList;
+          _visibleRecentShorts = recentList.sublist(0, initialCount);
           _featuredPlaylists = chartBundle.playlists;
           _featuredArtists = chartBundle.artists;
           _featuredAlbums = chartBundle.albums;
@@ -982,7 +1021,7 @@ class _HomeScreenState extends State<HomeScreen> {
     await _playTrackAtIndex(tracks, 0, listTitle: item.title);
   }
 
-  Future<List<KMTrack>> _loadChannelShorts({required bool popularOrder}) async {
+  Future<List<KMTrack>> _loadChannelShorts() async {
     final List<KMTrack> shorts = [];
     final apiKey = _youtubeShortsApiKey.trim();
 
@@ -1026,7 +1065,6 @@ class _HomeScreenState extends State<HomeScreen> {
                               snip['thumbnails']?['medium']?['url'] ??
                               'https://i.ytimg.com/vi/$vidId/hqdefault.jpg')
                           .toString(),
-                      'order': rawItems.length - i,
                     };
                   }
                 }
@@ -1039,9 +1077,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   if (statsRes.statusCode == 200) {
                     final statsJson = json.decode(statsRes.body);
                     final vidItems = statsJson['items'] as List<dynamic>? ?? [];
+                    final Map<String, dynamic> byId = {
+                      for (final v in vidItems)
+                        (v['id']?.toString() ?? ''): v,
+                    };
 
-                    for (final v in vidItems) {
-                      final id = v['id']?.toString() ?? '';
+                    for (final id in videoIds) {
+                      final v = byId[id];
+                      if (v == null) continue;
                       final isoDur =
                           v['contentDetails']?['duration']?.toString() ?? '';
                       if (_isShortIsoDuration(isoDur)) {
@@ -1059,8 +1102,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             coverUrl: (meta['thumb'] ?? '').toString(),
                             isShort: true,
                             category: 'Shorts',
-                            viewCount:
-                                views > 0 ? views : (meta['order'] as int? ?? 0),
+                            viewCount: views,
                             youtubeVideoId: id,
                           ),
                         );
@@ -1076,9 +1118,6 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     if (shorts.isNotEmpty) {
-      if (popularOrder) {
-        shorts.sort((a, b) => b.viewCount.compareTo(a.viewCount));
-      }
       return shorts;
     }
 
@@ -1107,28 +1146,19 @@ class _HomeScreenState extends State<HomeScreen> {
     } catch (_) {}
 
     if (shorts.isNotEmpty) {
-      if (popularOrder) {
-        shorts.sort((a, b) => b.viewCount.compareTo(a.viewCount));
-      }
       return shorts;
     }
 
-    return _scrapeChannelShortsHtml(popularOrder: popularOrder);
+    return _scrapeChannelShortsHtml();
   }
 
-  Future<List<KMTrack>> _scrapeChannelShortsHtml(
-      {required bool popularOrder}) async {
+  Future<List<KMTrack>> _scrapeChannelShortsHtml() async {
     final List<KMTrack> results = [];
     final Set<String> seenIds = {};
-    final urls = popularOrder
-        ? [
-            'https://www.youtube.com/@kmmusichits/shorts?view=0&sort=p',
-            'https://www.youtube.com/@kmmusichits/shorts',
-          ]
-        : [
-            'https://www.youtube.com/@kmmusichits/shorts',
-            'https://www.youtube.com/@kmmusichits',
-          ];
+    final urls = [
+      'https://www.youtube.com/@kmmusichits/shorts',
+      'https://www.youtube.com/@kmmusichits',
+    ];
 
     for (final url in urls) {
       try {
@@ -1476,6 +1506,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _searchController.dispose();
+    _homeScrollController.dispose();
     _searchDebounce?.cancel();
     _controller?.dispose();
     _yt.close();
@@ -1893,7 +1924,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               child: BottomNavigationBar(
                 currentIndex: _selectedTab,
-                onTap: (index) => setState(() => _selectedTab = index),
+                onTap: _onSelectTab,
                 backgroundColor: const Color(0xFF070609),
                 selectedItemColor: kPinkPrimary,
                 unselectedItemColor: Colors.white54,
@@ -1959,8 +1990,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           buildTVTopCapsuleNav(
                             selectedTab: _selectedTab,
-                            onSelectTab: (tab) =>
-                                setState(() => _selectedTab = tab),
+                            onSelectTab: _onSelectTab,
                             onSubscribe: _openSubscribeLink,
                           ),
                         ],
@@ -2030,6 +2060,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   currentAspectRatio: currentAspectRatio,
                                 )
                               : SingleChildScrollView(
+                                  controller: _homeScrollController,
                                   physics: const BouncingScrollPhysics(),
                                   padding:
                                       const EdgeInsets.fromLTRB(24, 12, 24, 28),
@@ -2037,35 +2068,21 @@ class _HomeScreenState extends State<HomeScreen> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      if (_selectedTab == 0) ...[
-                                        buildFeaturedShortsHeroRow(
+                                      if (_selectedTab == 0)
+                                        buildRecentShortsVerticalFeed(
                                           sectionTitle: 'Shorts Mais Recentes',
-                                          items: _recentShorts,
+                                          items: _visibleRecentShorts,
                                           currentTrack: _currentTrack,
                                           emptyMessage:
                                               'Sem Shorts recentes encontrados.',
                                           isTVMode: isTVMode,
+                                          isLoadingMore: _isLoadingMoreShorts,
                                           onSelectIndex: (idx) =>
                                               _playTrackAtIndex(
-                                                  _recentShorts, idx,
+                                                  _visibleRecentShorts, idx,
                                                   listTitle:
                                                       'Shorts Mais Recentes'),
                                         ),
-                                        const SizedBox(height: 26),
-                                        buildFeaturedShortsHeroRow(
-                                          sectionTitle: 'Shorts Mais Populares',
-                                          items: _popularShorts,
-                                          currentTrack: _currentTrack,
-                                          emptyMessage:
-                                              'Sem Shorts populares carregados do canal.',
-                                          isTVMode: isTVMode,
-                                          onSelectIndex: (idx) =>
-                                              _playTrackAtIndex(
-                                                  _popularShorts, idx,
-                                                  listTitle:
-                                                      'Shorts Mais Populares'),
-                                        ),
-                                      ],
                                       if (_selectedTab == 1) ...[
                                         buildSpotifyShelfRow(
                                           sectionTitle: 'Playlists em Destaque',
