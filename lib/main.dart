@@ -272,9 +272,12 @@ class _HomeScreenState extends State<HomeScreen> {
         final res = await http.get(Uri.parse(src['url']!));
         if (res.statusCode == 200) {
           final decoded = json.decode(res.body);
-          final rawList = src['path'] == 'tracks_data'
-              ? decoded['tracks']?['data']
-              : decoded['data'];
+          dynamic rawList;
+          if (src['path'] == 'tracks_data') {
+            rawList = decoded['tracks']?['data'];
+          } else {
+            rawList = decoded['data'];
+          }
           if (rawList is List) {
             final tracks = _parseDeezerTracks(rawList, src['name']!);
             if (tracks.isNotEmpty) {
