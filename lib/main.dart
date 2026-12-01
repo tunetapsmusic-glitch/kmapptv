@@ -54,6 +54,20 @@ class KMCollectionItem {
   });
 }
 
+class _DeezerChartBundle {
+  final List<KMCollectionItem> playlists;
+  final List<KMCollectionItem> artists;
+  final List<KMCollectionItem> albums;
+  final List<KMTrack> topTracks;
+
+  _DeezerChartBundle({
+    required this.playlists,
+    required this.artists,
+    required this.albums,
+    required this.topTracks,
+  });
+}
+
 class _TVFocusableCard extends StatefulWidget {
   final Widget child;
   final VoidCallback onTap;
@@ -111,7 +125,8 @@ class _TVFocusableCardState extends State<_TVFocusableCard> {
                 BoxShadow(
                   color: _hasFocus
                       ? kPinkPrimary.withOpacity(0.55)
-                      : kPinkPrimary.withOpacity(widget.isSelected ? 0.45 : 0.14),
+                      : kPinkPrimary
+                          .withOpacity(widget.isSelected ? 0.45 : 0.14),
                   blurRadius: _hasFocus ? 24 : 14,
                   spreadRadius: _hasFocus ? 2 : 0,
                 ),
@@ -834,18 +849,16 @@ class _HomeScreenState extends State<HomeScreen> {
           for (final item in rawPlaylists) {
             final title = (item['title'] ?? '').toString().trim();
             if (title.isEmpty) continue;
-            final cover = (item['picture_medium'] ??
-                    item['picture_big'] ??
-                    item['picture'] ??
-                    '')
-                .toString();
-            final creator = (item['user']?['name'] ?? 'Deezer').toString();
             playlists.add(
               KMCollectionItem(
                 id: (item['id'] ?? '').toString(),
                 title: title,
-                subtitle: creator,
-                coverUrl: cover,
+                subtitle: (item['user']?['name'] ?? 'Deezer').toString(),
+                coverUrl: (item['picture_medium'] ??
+                        item['picture_big'] ??
+                        item['picture'] ??
+                        '')
+                    .toString(),
                 type: KMCollectionType.playlist,
                 tracklistUrl: item['tracklist']?.toString(),
               ),
@@ -858,17 +871,16 @@ class _HomeScreenState extends State<HomeScreen> {
           for (final item in rawArtists) {
             final name = (item['name'] ?? '').toString().trim();
             if (name.isEmpty) continue;
-            final cover = (item['picture_medium'] ??
-                    item['picture_big'] ??
-                    item['picture'] ??
-                    '')
-                .toString();
             artists.add(
               KMCollectionItem(
                 id: (item['id'] ?? '').toString(),
                 title: name,
                 subtitle: 'Artista',
-                coverUrl: cover,
+                coverUrl: (item['picture_medium'] ??
+                        item['picture_big'] ??
+                        item['picture'] ??
+                        '')
+                    .toString(),
                 type: KMCollectionType.artist,
                 tracklistUrl: item['tracklist']?.toString(),
               ),
@@ -881,19 +893,16 @@ class _HomeScreenState extends State<HomeScreen> {
           for (final item in rawAlbums) {
             final title = (item['title'] ?? '').toString().trim();
             if (title.isEmpty) continue;
-            final cover = (item['cover_medium'] ??
-                    item['cover_big'] ??
-                    item['cover'] ??
-                    '')
-                .toString();
-            final artistName =
-                (item['artist']?['name'] ?? 'Álbum').toString().trim();
             albums.add(
               KMCollectionItem(
                 id: (item['id'] ?? '').toString(),
                 title: title,
-                subtitle: artistName,
-                coverUrl: cover,
+                subtitle: (item['artist']?['name'] ?? 'Álbum').toString().trim(),
+                coverUrl: (item['cover_medium'] ??
+                        item['cover_big'] ??
+                        item['cover'] ??
+                        '')
+                    .toString(),
                 type: KMCollectionType.album,
                 tracklistUrl: item['tracklist']?.toString(),
               ),
@@ -1710,4 +1719,176 @@ class _HomeScreenState extends State<HomeScreen> {
                       boxShadow: [
                         BoxShadow(
                           color: Colors.black.withOpacity(0.6),
-                          blurRadius: 2
+                          blurRadius: 24,
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Image.network(
+                                _currentTrack!.coverUrl,
+                                width: 44,
+                                height: 44,
+                                fit: BoxFit.cover,
+                                errorBuilder: (context, error, stackTrace) {
+                                  return Container(
+                                    width: 44,
+                                    height: 44,
+                                    color: Colors.white12,
+                                  );
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    _currentTrack!.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                  Text(
+                                    _currentTrack!.artist,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white60,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Anterior',
+                              icon: const Icon(Icons.skip_previous_rounded,
+                                  color: Colors.white),
+                              onPressed: _currentTrackIndex > 0
+                                  ? _playPreviousTrack
+                                  : null,
+                            ),
+                            IconButton(
+                              tooltip: hasInitializedVideo &&
+                                      _controller!.value.isPlaying
+                                  ? 'Pausar'
+                                  : 'Reproduzir',
+                              icon: Icon(
+                                hasInitializedVideo &&
+                                        _controller!.value.isPlaying
+                                    ? Icons.pause_circle_filled_rounded
+                                    : Icons.play_circle_filled_rounded,
+                                color: kPinkPrimary,
+                                size: 32,
+                              ),
+                              onPressed:
+                                  hasInitializedVideo ? _togglePlayPause : null,
+                            ),
+                            IconButton(
+                              tooltip: 'Próximo',
+                              icon: const Icon(Icons.skip_next_rounded,
+                                  color: Colors.white),
+                              onPressed: _currentTrackIndex <
+                                      _currentActiveList.length - 1
+                                  ? _playNextTrack
+                                  : null,
+                            ),
+                            IconButton(
+                              tooltip: 'Fechar',
+                              icon: const Icon(Icons.close_rounded,
+                                  color: Colors.white70, size: 20),
+                              onPressed: _closePlayer,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          height: playerHeight,
+                          child: Center(
+                            child: _isLoadingPlayer || !hasInitializedVideo
+                                ? const CircularProgressIndicator(
+                                    color: kPinkPrimary)
+                                : ClipRRect(
+                                    borderRadius: BorderRadius.circular(14),
+                                    child: AspectRatio(
+                                      aspectRatio: currentAspectRatio,
+                                      child: VideoPlayer(_controller!),
+                                    ),
+                                  ),
+                          ),
+                        ),
+                        if (hasInitializedVideo && durationMs > 0) ...[
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              Text(
+                                _formatDuration(Duration(
+                                    milliseconds: sliderValue.round())),
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Expanded(
+                                child: SliderTheme(
+                                  data: SliderTheme.of(context).copyWith(
+                                    activeTrackColor: kPinkPrimary,
+                                    inactiveTrackColor: Colors.white24,
+                                    thumbColor: Colors.white,
+                                    overlayColor:
+                                        kPinkPrimary.withOpacity(0.25),
+                                    trackHeight: 3,
+                                    thumbShape: const RoundSliderThumbShape(
+                                        enabledThumbRadius: 6),
+                                  ),
+                                  child: Slider(
+                                    min: 0,
+                                    max: sliderMax,
+                                    value: sliderValue,
+                                    onChangeStart: (val) {
+                                      setState(() {
+                                        _isDraggingTimeline = true;
+                                        _dragPositionMs = val;
+                                      });
+                                    },
+                                    onChanged: (val) {
+                                      setState(() {
+                                        _dragPositionMs = val;
+                                      });
+                                    },
+                                    onChangeEnd: _seekToMilliseconds,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                _formatDuration(
+                                    Duration(milliseconds: durationMs)),
+                                style: const TextStyle(
+                                  color: Colors.white54,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+}
