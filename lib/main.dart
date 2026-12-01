@@ -78,7 +78,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   String get _activeShortsApiKey {
     if (_kYoutubeShortsApiKey.isNotEmpty &&
-        _kYoutubeShortsApiKey != 'AIzaSyDy_pgvu4aybtQQWJxoPqMXGtaaDaGcr0Y') {
+        _kYoutubeShortsApiKey != 'COLOCA_AQUI_A_TUA_API_KEY') {
       return _kYoutubeShortsApiKey;
     }
     return const String.fromEnvironment('YOUTUBE_API_KEY');
@@ -114,7 +114,6 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  /// Usa a chave configurada apenas para buscar os Shorts do canal @kmmusichits.
   Future<List<KMTrack>> _loadChannelShortsOnly() async {
     final List<KMTrack> shorts = [];
     final apiKey = _activeShortsApiKey;
@@ -223,7 +222,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<List<KMPlaylist>> _loadDeezerPlaylists() async {
     final List<KMPlaylist> result = [];
 
-    final sources = >[
+    final sources = [
       {
         'id': 'top_global',
         'name': 'Top 50 Global',
@@ -811,7 +810,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                                       width: 52,
                                                       height: 52,
                                                       decoration:
-                                                          _coverGlowDecoration(
+                                                          buildKMCoverGlowDecoration(
                                                         active: isPlaying,
                                                         radius: 8,
                                                       ),
