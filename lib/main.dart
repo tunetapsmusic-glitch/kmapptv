@@ -60,6 +60,20 @@ class KMCollectionItem {
       '${type.name}__${id.trim()}__${title.toLowerCase().trim()}';
 }
 
+class _ChannelSyncData {
+  final String channelTitle;
+  final int subscriberCount;
+  final int videoCount;
+  final List<KMTrack> shorts;
+
+  _ChannelSyncData({
+    required this.channelTitle,
+    required this.subscriberCount,
+    required this.videoCount,
+    required this.shorts,
+  });
+}
+
 class _DeezerChartBundle {
   final List<KMCollectionItem> playlists;
   final List<KMCollectionItem> artists;
@@ -72,6 +86,83 @@ class _DeezerChartBundle {
     required this.albums,
     required this.topTracks,
   });
+}
+
+String _formatPortugueseCount(int count, String singular, String plural) {
+  if (count <= 0) return '0 $plural';
+  final label = count == 1 ? singular : plural;
+  if (count >= 1000000) {
+    final m = (count / 1000000).toStringAsFixed(2).replaceAll('.', ',');
+    return '$m M $label';
+  }
+  if (count >= 1000) {
+    final k = (count / 1000).toStringAsFixed(2).replaceAll('.', ',');
+    return '$k mil $label';
+  }
+  return '$count $label';
+}
+
+Widget _buildKMEmblem({double size = 42}) {
+  return Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      gradient: const RadialGradient(
+        center: Alignment(-0.3, -0.35),
+        radius: 0.85,
+        colors: [
+          Color(0xFF5C4B27),
+          Color(0xFF241D11),
+          Color(0xFF0E0B07),
+        ],
+      ),
+      border: Border.all(color: const Color(0xFFD7B36A), width: 1.8),
+      boxShadow: [
+        BoxShadow(
+          color: const Color(0xFFD7B36A).withOpacity(0.28),
+          blurRadius: 12,
+        ),
+      ],
+    ),
+    child: Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        ShaderMask(
+          shaderCallback: (bounds) => const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color(0xFFFFF3C4),
+              Color(0xFFD4AF37),
+              Color(0xFFE5E7EB),
+            ],
+          ).createShader(bounds),
+          child: Text(
+            'KM',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: size * 0.31,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 0.5,
+              height: 1.0,
+            ),
+          ),
+        ),
+        const SizedBox(height: 1),
+        Text(
+          'MUSIC',
+          style: TextStyle(
+            color: const Color(0xFFF3E5AB),
+            fontSize: size * 0.12,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 1.1,
+            height: 1.0,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _TVFocusableCard extends StatefulWidget {
@@ -912,6 +1003,10 @@ class _HomeScreenState extends State<HomeScreen> {
   final ScrollController _homeScrollController = ScrollController();
   Timer? _searchDebounce;
 
+  String _channelTitle = 'Kabana Master Music';
+  int _subscriberCount = 0;
+  int _videoCount = 0;
+
   List<KMTrack> _allRecentShorts = [];
   List<KMTrack> _visibleRecentShorts = [];
   List<KMCollectionItem> _featuredPlaylists = [];
@@ -1017,15 +1112,23 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadAllData() async {
+    setState(() => _isLoading = true);
     try {
-      final recentList = await _loadChannelShorts();
-      final chartBundle = await _loadDeezerChartBundle();
+      final channelFuture = _syncChannelStatsAndShorts();
+      final chartFuture = _loadDeezerChartBundle();
+
+      final channelSync = await channelFuture;
+      final chartBundle = await chartFuture;
 
       if (mounted) {
+        final recentList = channelSync.shorts;
         final initialCount = recentList.length < _shortsBatchSize
             ? recentList.length
             : _shortsBatchSize;
         setState(() {
+          _channelTitle = channelSync.channelTitle;
+          _subscriberCount = channelSync.subscriberCount;
+          _videoCount = channelSync.videoCount;
           _allRecentShorts = recentList;
           _visibleRecentShorts = recentList.sublist(0, initialCount);
           _featuredPlaylists = chartBundle.playlists;
@@ -1196,26 +1299,38 @@ class _HomeScreenState extends State<HomeScreen> {
     await _playTrackAtIndex(tracks, 0, listTitle: item.title);
   }
 
-  Future<List<KMTrack>> _loadChannelShorts() async {
+  Future<_ChannelSyncData> _syncChannelStatsAndShorts() async {
+    String channelTitle = 'Kabana Master Music';
+    int subscribers = 0;
+    int totalVideos = 0;
     final List<KMTrack> shorts = [];
     final apiKey = _youtubeShortsApiKey.trim();
 
     if (apiKey.isNotEmpty) {
       try {
         final channelUri = Uri.parse(
-          'https://www.googleapis.com/youtube/v3/channels?part=contentDetails,snippet&forHandle=kmmusichits&key=$apiKey',
+          'https://www.googleapis.com/youtube/v3/channels?part=contentDetails,snippet,statistics&forHandle=kmmusichits&key=$apiKey',
         );
         final channelRes = await http.get(channelUri);
         if (channelRes.statusCode == 200) {
           final chJson = json.decode(channelRes.body);
           final chItems = chJson['items'] as List<dynamic>? ?? [];
           if (chItems.isNotEmpty) {
-            final uploadsPlaylistId = chItems.first['contentDetails']
+            final first = chItems.first;
+            channelTitle =
+                (first['snippet']?['title'] ?? 'Kabana Master Music')
+                    .toString();
+            subscribers = int.tryParse(
+                    first['statistics']?['subscriberCount']?.toString() ??
+                        '0') ??
+                0;
+            totalVideos = int.tryParse(
+                    first['statistics']?['videoCount']?.toString() ?? '0') ??
+                0;
+
+            final uploadsPlaylistId = first['contentDetails']
                     ?['relatedPlaylists']?['uploads']
                 ?.toString();
-            final channelTitle =
-                (chItems.first['snippet']?['title'] ?? 'Kabana Master Music')
-                    .toString();
 
             if (uploadsPlaylistId != null && uploadsPlaylistId.isNotEmpty) {
               final itemsUri = Uri.parse(
@@ -1292,39 +1407,120 @@ class _HomeScreenState extends State<HomeScreen> {
       } catch (_) {}
     }
 
-    if (shorts.isNotEmpty) {
-      return shorts;
-    }
-
-    try {
-      final channel = await _yt.channels.getByHandle('@kmmusichits');
-      var count = 0;
-      await for (final video in _yt.channels.getUploads(channel.id)) {
-        final dur = video.duration;
-        if (dur == null || dur.inSeconds <= 180) {
-          final cleanTitle = video.title.trim();
-          shorts.add(
-            KMTrack(
-              title: cleanTitle.isNotEmpty ? cleanTitle : video.id.value,
-              artist: channel.title,
-              coverUrl: video.thumbnails.highResUrl,
-              isShort: true,
-              category: 'Shorts',
-              viewCount: video.engagement.viewCount,
-              youtubeVideoId: video.id.value,
-            ),
-          );
+    if (shorts.isEmpty || subscribers == 0 || totalVideos == 0) {
+      try {
+        final channel = await _yt.channels.getByHandle('@kmmusichits');
+        channelTitle = channel.title;
+        if (subscribers == 0) {
+          subscribers = channel.subscribersCount ?? 0;
+        }
+        var count = 0;
+        await for (final video in _yt.channels.getUploads(channel.id)) {
           count++;
+          final dur = video.duration;
+          if (dur == null || dur.inSeconds <= 180) {
+            final cleanTitle = video.title.trim();
+            shorts.add(
+              KMTrack(
+                title: cleanTitle.isNotEmpty ? cleanTitle : video.id.value,
+                artist: channel.title,
+                coverUrl: video.thumbnails.highResUrl,
+                isShort: true,
+                category: 'Shorts',
+                viewCount: video.engagement.viewCount,
+                youtubeVideoId: video.id.value,
+              ),
+            );
+          }
           if (count >= 25) break;
         }
-      }
-    } catch (_) {}
-
-    if (shorts.isNotEmpty) {
-      return shorts;
+        if (totalVideos == 0) {
+          totalVideos = count;
+        }
+      } catch (_) {}
     }
 
-    return _scrapeChannelShortsHtml();
+    if (shorts.isEmpty) {
+      final scraped = await _scrapeChannelShortsHtml();
+      shorts.addAll(scraped);
+    }
+
+    if (subscribers == 0 || totalVideos == 0) {
+      final htmlCounts = await _scrapeChannelCountsFromHtml();
+      if (subscribers == 0 && htmlCounts.$1 != null) {
+        subscribers = htmlCounts.$1!;
+      }
+      if (totalVideos == 0 && htmlCounts.$2 != null) {
+        totalVideos = htmlCounts.$2!;
+      }
+    }
+
+    if (totalVideos == 0 && shorts.isNotEmpty) {
+      totalVideos = shorts.length;
+    }
+
+    return _ChannelSyncData(
+      channelTitle: channelTitle,
+      subscriberCount: subscribers,
+      videoCount: totalVideos,
+      shorts: shorts,
+    );
+  }
+
+  Future<(int?, int?)> _scrapeChannelCountsFromHtml() async {
+    try {
+      final res = await http.get(
+        Uri.parse('https://www.youtube.com/@kmmusichits'),
+        headers: {
+          'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Accept-Language': 'pt-PT,pt;q=0.9,en;q=0.8',
+        },
+      );
+      if (res.statusCode == 200 && res.body.isNotEmpty) {
+        final body = res.body;
+        final subMatch =
+            RegExp(r'"subscriberCountText"\s*:\s*\{\s*"simpleText"\s*:\s*"([^"]+)"')
+                .firstMatch(body) ??
+                RegExp(r'"label"\s*:\s*"([^"]*subscritores[^"]*)"',
+                        caseSensitive: false)
+                    .firstMatch(body);
+        final vidMatch =
+            RegExp(r'"videosCountText"\s*:\s*\{\s*"runs"\s*:\s*\[\s*\{\s*"text"\s*:\s*"([^"]+)"')
+                .firstMatch(body);
+
+        int? parsedSubs;
+        if (subMatch != null) {
+          parsedSubs = _parseCompactNumber(subMatch.group(1) ?? '');
+        }
+        int? parsedVids;
+        if (vidMatch != null) {
+          final digitsOnly =
+              (vidMatch.group(1) ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+          parsedVids = int.tryParse(digitsOnly);
+        }
+        return (parsedSubs, parsedVids);
+      }
+    } catch (_) {}
+    return (null, null);
+  }
+
+  int? _parseCompactNumber(String raw) {
+    final lower = raw.toLowerCase().replaceAll('\u00a0', ' ').trim();
+    final numMatch = RegExp(r'([\d.,]+)').firstMatch(lower);
+    if (numMatch == null) return null;
+    var numStr = numMatch.group(1)!;
+    if (lower.contains('mil') || lower.contains('k')) {
+      numStr = numStr.replaceAll(',', '.');
+      final val = double.tryParse(numStr);
+      if (val != null) return (val * 1000).round();
+    }
+    if (lower.contains('m')) {
+      numStr = numStr.replaceAll(',', '.');
+      final val = double.tryParse(numStr);
+      if (val != null) return (val * 1000000).round();
+    }
+    return int.tryParse(numStr.replaceAll(RegExp(r'[^0-9]'), ''));
   }
 
   Future<List<KMTrack>> _scrapeChannelShortsHtml() async {
@@ -1358,7 +1554,7 @@ class _HomeScreenState extends State<HomeScreen> {
               results.add(
                 KMTrack(
                   title: extractedTitle.isNotEmpty ? extractedTitle : id,
-                  artist: 'Kabana Master Music',
+                  artist: _channelTitle,
                   coverUrl: 'https://i.ytimg.com/vi/$id/hqdefault.jpg',
                   isShort: true,
                   category: 'Shorts',
@@ -1381,7 +1577,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 results.add(
                   KMTrack(
                     title: extractedTitle.isNotEmpty ? extractedTitle : id,
-                    artist: 'Kabana Master Music',
+                    artist: _channelTitle,
                     coverUrl: 'https://i.ytimg.com/vi/$id/hqdefault.jpg',
                     isShort: true,
                     category: 'Shorts',
@@ -1724,6 +1920,75 @@ class _HomeScreenState extends State<HomeScreen> {
     _controller?.dispose();
     _yt.close();
     super.dispose();
+  }
+
+  Widget _buildChannelHeaderIdentity({required bool isTVMode}) {
+    final subsText = _formatPortugueseCount(
+        _subscriberCount, 'subscritor', 'subscritores');
+    final vidsText = _formatPortugueseCount(_videoCount, 'vídeo', 'vídeos');
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _buildKMEmblem(size: isTVMode ? 46 : 40),
+        const SizedBox(width: 10),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'KM',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: isTVMode ? 24 : 20,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 2.0,
+                    shadows: [
+                      Shadow(
+                        color: kPinkPrimary.withOpacity(0.55),
+                        blurRadius: 14,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 7),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: kPinkPrimary.withOpacity(0.16),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: kPinkSoft.withOpacity(0.32)),
+                  ),
+                  child: const Text(
+                    '@kmmusichits',
+                    style: TextStyle(
+                      color: kPinkSoft,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Text(
+              '$subsText · $vidsText',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white60,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
   }
 
   Widget _buildFloatingSpotifyMiniPlayer({
@@ -2489,21 +2754,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         children: [
                           Align(
                             alignment: Alignment.centerLeft,
-                            child: Text(
-                              'KM',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 28,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 2.5,
-                                shadows: [
-                                  Shadow(
-                                    color: kPinkPrimary.withOpacity(0.55),
-                                    blurRadius: 14,
-                                  ),
-                                ],
-                              ),
-                            ),
+                            child: _buildChannelHeaderIdentity(isTVMode: true),
                           ),
                           buildTVTopCapsuleNav(
                             selectedTab: _selectedTab,
@@ -2514,22 +2765,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       )
                     : Row(
                         children: [
-                          Text(
-                            'KM',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 25,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 2.5,
-                              shadows: [
-                                Shadow(
-                                  color: kPinkPrimary.withOpacity(0.55),
-                                  blurRadius: 14,
-                                ),
-                              ],
-                            ),
+                          Expanded(
+                            child: _buildChannelHeaderIdentity(isTVMode: false),
                           ),
-                          const Spacer(),
+                          const SizedBox(width: 8),
                           _buildChannelSubscribeButton(
                             onTap: _openSubscribeLink,
                             compact: true,
