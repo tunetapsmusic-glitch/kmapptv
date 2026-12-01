@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -112,14 +113,10 @@ class KMCollectionItem {
 
 class _ChannelSyncData {
   final String channelTitle;
-  final int subscriberCount;
-  final int videoCount;
   final List<KMTrack> shorts;
 
   _ChannelSyncData({
     required this.channelTitle,
-    required this.subscriberCount,
-    required this.videoCount,
     required this.shorts,
   });
 }
@@ -186,18 +183,21 @@ class _AppCacheStorage {
   }
 }
 
-String _formatPortugueseCount(int count, String singular, String plural) {
-  if (count <= 0) return '0 $plural';
-  final label = count == 1 ? singular : plural;
-  if (count >= 1000000) {
-    final m = (count / 1000000).toStringAsFixed(2).replaceAll('.', ',');
-    return '$m M $label';
+List<Color> _paletteForSeed(String seed) {
+  const palettes = <List<Color>>[
+    [Color(0xFFFF2E93), Color(0xFF5B185C), Color(0xFF1D0C24)],
+    [Color(0xFF8A2387), Color(0xFFE94057), Color(0xFF2B122C)],
+    [Color(0xFF3A1C71), Color(0xFFD76D77), Color(0xFF1A112B)],
+    [Color(0xFF5614B0), Color(0xFFFF2E93), Color(0xFF180D29)],
+    [Color(0xFFB91D73), Color(0xFF6A1B9A), Color(0xFF1F0D24)],
+    [Color(0xFF0F2027), Color(0xFFFF2E93), Color(0xFF121521)],
+  ];
+  if (seed.trim().isEmpty) return palettes.first;
+  var hash = 0;
+  for (final code in seed.codeUnits) {
+    hash = (hash * 31 + code) & 0x7fffffff;
   }
-  if (count >= 1000) {
-    final k = (count / 1000).toStringAsFixed(2).replaceAll('.', ',');
-    return '$k mil $label';
-  }
-  return '$count $label';
+  return palettes[hash % palettes.length];
 }
 
 Widget _buildKMEmblem({double size = 42}) {
@@ -261,6 +261,109 @@ Widget _buildKMEmblem({double size = 42}) {
       ],
     ),
   );
+}
+
+class _DynamicMotionFadeBackground extends StatelessWidget {
+  final List<Color> palette;
+  final Animation<double> motionAnimation;
+  final Widget child;
+
+  const _DynamicMotionFadeBackground({
+    Key? key,
+    required this.palette,
+    required this.motionAnimation,
+    required this.child,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final c1 = palette.isNotEmpty ? palette[0] : kPinkPrimary;
+    final c2 = palette.length > 1 ? palette[1] : const Color(0xFF5B185C);
+    final c3 = palette.length > 2 ? palette[2] : const Color(0xFF1A0A14);
+
+    return AnimatedBuilder(
+      animation: motionAnimation,
+      builder: (context, _) {
+        final t = motionAnimation.value;
+        final angle = t * 2 * math.pi;
+        final dx1 = 0.45 * math.cos(angle);
+        final dy1 = -0.55 + 0.25 * math.sin(angle);
+        final dx2 = -0.45 * math.sin(angle * 0.8);
+        final dy2 = 0.25 * math.cos(angle * 0.8);
+
+        return Container(
+          decoration: const BoxDecoration(color: kBgBlack),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned.fill(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 900),
+                  curve: Curves.easeInOutCubic,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        c3.withOpacity(0.75),
+                        kBgBlack,
+                      ],
+                      stops: const [0.0, 0.72],
+                    ),
+                  ),
+                ),
+              ),
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Align(
+                    alignment: Alignment(dx1, dy1),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 900),
+                      curve: Curves.easeInOutCubic,
+                      width: 520,
+                      height: 520,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            c1.withOpacity(0.28),
+                            c1.withOpacity(0.0),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Align(
+                    alignment: Alignment(dx2, dy2),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 900),
+                      curve: Curves.easeInOutCubic,
+                      width: 580,
+                      height: 580,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            c2.withOpacity(0.26),
+                            c2.withOpacity(0.0),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              child,
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
 
 class _TVFocusableCard extends StatefulWidget {
@@ -1090,7 +1193,8 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen>
+    with SingleTickerProviderStateMixin {
   static const String _subscribeUrl =
       'https://www.youtube.com/@kmmusichits?sub_confirmation=1';
   static const String _youtubeShortsApiKey = String.fromEnvironment('YT_KEY');
@@ -1100,11 +1204,10 @@ class _HomeScreenState extends State<HomeScreen> {
   final _cacheStorage = _AppCacheStorage();
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _homeScrollController = ScrollController();
+  late final AnimationController _bgMotionController;
   Timer? _searchDebounce;
 
   String _channelTitle = 'Kabana Master Music';
-  int _subscriberCount = 0;
-  int _videoCount = 0;
 
   List<KMTrack> _allRecentShorts = [];
   List<KMTrack> _visibleRecentShorts = [];
@@ -1138,8 +1241,28 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _bgMotionController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 12),
+    )..repeat();
     _homeScrollController.addListener(_onHomeScroll);
     _initFromCacheAndRefresh();
+  }
+
+  List<Color> _currentDynamicPalette() {
+    if (_currentTrack != null) {
+      return _paletteForSeed(
+          '${_currentTrack!.title}__${_currentTrack!.artist}');
+    }
+    if (_selectedTab == 0 && _visibleRecentShorts.isNotEmpty) {
+      final first = _visibleRecentShorts.first;
+      return _paletteForSeed('${first.title}__${first.artist}');
+    }
+    if (_selectedTab == 1 && _topMostListened.isNotEmpty) {
+      final top = _topMostListened.first;
+      return _paletteForSeed('${top.title}__${top.artist}');
+    }
+    return _paletteForSeed('km_music_default_tab_$_selectedTab');
   }
 
   Future<void> _initFromCacheAndRefresh() async {
@@ -1226,10 +1349,6 @@ class _HomeScreenState extends State<HomeScreen> {
           stored['channelTitle'].toString().isNotEmpty) {
         _channelTitle = stored['channelTitle'].toString();
       }
-      _subscriberCount =
-          int.tryParse(stored['subscriberCount']?.toString() ?? '0') ?? 0;
-      _videoCount = int.tryParse(stored['videoCount']?.toString() ?? '0') ?? 0;
-
       if (parsedShorts.isNotEmpty) {
         _allRecentShorts = parsedShorts;
         final initialCount = parsedShorts.length < _shortsBatchSize
@@ -1255,11 +1374,9 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  Future<void> _persistCatalogAndStatsToCache() async {
+  Future<void> _persistCatalogToCache() async {
     await _cacheStorage.writePatch({
       'channelTitle': _channelTitle,
-      'subscriberCount': _subscriberCount,
-      'videoCount': _videoCount,
       'recentShorts': _allRecentShorts.map((t) => t.toJson()).toList(),
       'featuredPlaylists':
           _featuredPlaylists.map((c) => c.toJson()).toList(),
@@ -1342,7 +1459,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _loadAllData() async {
     setState(() => _isLoading = true);
     try {
-      final channelFuture = _syncChannelStatsAndShorts();
+      final channelFuture = _syncChannelShorts();
       final chartFuture = _loadDeezerChartBundle();
 
       final channelSync = await channelFuture;
@@ -1357,12 +1474,6 @@ class _HomeScreenState extends State<HomeScreen> {
             : _shortsBatchSize;
         setState(() {
           _channelTitle = channelSync.channelTitle;
-          if (channelSync.subscriberCount > 0) {
-            _subscriberCount = channelSync.subscriberCount;
-          }
-          if (channelSync.videoCount > 0) {
-            _videoCount = channelSync.videoCount;
-          }
           _allRecentShorts = recentList;
           _visibleRecentShorts = recentList.sublist(0, initialCount);
           if (chartBundle.playlists.isNotEmpty) {
@@ -1379,7 +1490,7 @@ class _HomeScreenState extends State<HomeScreen> {
           }
           _isLoading = false;
         });
-        await _persistCatalogAndStatsToCache();
+        await _persistCatalogToCache();
       }
     } catch (_) {
       if (mounted) setState(() => _isLoading = false);
@@ -1542,17 +1653,15 @@ class _HomeScreenState extends State<HomeScreen> {
     await _playTrackAtIndex(tracks, 0, listTitle: item.title);
   }
 
-  Future<_ChannelSyncData> _syncChannelStatsAndShorts() async {
+  Future<_ChannelSyncData> _syncChannelShorts() async {
     String channelTitle = 'Kabana Master Music';
-    int subscribers = 0;
-    int totalVideos = 0;
     final List<KMTrack> shorts = [];
     final apiKey = _youtubeShortsApiKey.trim();
 
     if (apiKey.isNotEmpty) {
       try {
         final channelUri = Uri.parse(
-          'https://www.googleapis.com/youtube/v3/channels?part=contentDetails,snippet,statistics&forHandle=kmmusichits&key=$apiKey',
+          'https://www.googleapis.com/youtube/v3/channels?part=contentDetails,snippet&forHandle=kmmusichits&key=$apiKey',
         );
         final channelRes = await http.get(channelUri);
         if (channelRes.statusCode == 200) {
@@ -1563,13 +1672,6 @@ class _HomeScreenState extends State<HomeScreen> {
             channelTitle =
                 (first['snippet']?['title'] ?? 'Kabana Master Music')
                     .toString();
-            subscribers = int.tryParse(
-                    first['statistics']?['subscriberCount']?.toString() ??
-                        '0') ??
-                0;
-            totalVideos = int.tryParse(
-                    first['statistics']?['videoCount']?.toString() ?? '0') ??
-                0;
 
             final uploadsPlaylistId = first['contentDetails']
                     ?['relatedPlaylists']?['uploads']
@@ -1650,13 +1752,10 @@ class _HomeScreenState extends State<HomeScreen> {
       } catch (_) {}
     }
 
-    if (shorts.isEmpty || subscribers == 0 || totalVideos == 0) {
+    if (shorts.isEmpty) {
       try {
         final channel = await _yt.channels.getByHandle('@kmmusichits');
         channelTitle = channel.title;
-        if (subscribers == 0) {
-          subscribers = channel.subscribersCount ?? 0;
-        }
         var count = 0;
         await for (final video in _yt.channels.getUploads(channel.id)) {
           count++;
@@ -1677,9 +1776,6 @@ class _HomeScreenState extends State<HomeScreen> {
           }
           if (count >= 25) break;
         }
-        if (totalVideos == 0) {
-          totalVideos = count;
-        }
       } catch (_) {}
     }
 
@@ -1688,82 +1784,10 @@ class _HomeScreenState extends State<HomeScreen> {
       shorts.addAll(scraped);
     }
 
-    if (subscribers == 0 || totalVideos == 0) {
-      final htmlCounts = await _scrapeChannelCountsFromHtml();
-      if (subscribers == 0 && htmlCounts.$1 != null) {
-        subscribers = htmlCounts.$1!;
-      }
-      if (totalVideos == 0 && htmlCounts.$2 != null) {
-        totalVideos = htmlCounts.$2!;
-      }
-    }
-
-    if (totalVideos == 0 && shorts.isNotEmpty) {
-      totalVideos = shorts.length;
-    }
-
     return _ChannelSyncData(
       channelTitle: channelTitle,
-      subscriberCount: subscribers,
-      videoCount: totalVideos,
       shorts: shorts,
     );
-  }
-
-  Future<(int?, int?)> _scrapeChannelCountsFromHtml() async {
-    try {
-      final res = await http.get(
-        Uri.parse('https://www.youtube.com/@kmmusichits'),
-        headers: {
-          'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-          'Accept-Language': 'pt-PT,pt;q=0.9,en;q=0.8',
-        },
-      );
-      if (res.statusCode == 200 && res.body.isNotEmpty) {
-        final body = res.body;
-        final subMatch = RegExp(
-                    r'"subscriberCountText"\s*:\s*\{\s*"simpleText"\s*:\s*"([^"]+)"')
-                .firstMatch(body) ??
-            RegExp(r'"label"\s*:\s*"([^"]*subscritores[^"]*)"',
-                    caseSensitive: false)
-                .firstMatch(body);
-        final vidMatch = RegExp(
-                r'"videosCountText"\s*:\s*\{\s*"runs"\s*:\s*\[\s*\{\s*"text"\s*:\s*"([^"]+)"')
-            .firstMatch(body);
-
-        int? parsedSubs;
-        if (subMatch != null) {
-          parsedSubs = _parseCompactNumber(subMatch.group(1) ?? '');
-        }
-        int? parsedVids;
-        if (vidMatch != null) {
-          final digitsOnly =
-              (vidMatch.group(1) ?? '').replaceAll(RegExp(r'[^0-9]'), '');
-          parsedVids = int.tryParse(digitsOnly);
-        }
-        return (parsedSubs, parsedVids);
-      }
-    } catch (_) {}
-    return (null, null);
-  }
-
-  int? _parseCompactNumber(String raw) {
-    final lower = raw.toLowerCase().replaceAll('\u00a0', ' ').trim();
-    final numMatch = RegExp(r'([\d.,]+)').firstMatch(lower);
-    if (numMatch == null) return null;
-    var numStr = numMatch.group(1)!;
-    if (lower.contains('mil') || lower.contains('k')) {
-      numStr = numStr.replaceAll(',', '.');
-      final val = double.tryParse(numStr);
-      if (val != null) return (val * 1000).round();
-    }
-    if (lower.contains('m')) {
-      numStr = numStr.replaceAll(',', '.');
-      final val = double.tryParse(numStr);
-      if (val != null) return (val * 1000000).round();
-    }
-    return int.tryParse(numStr.replaceAll(RegExp(r'[^0-9]'), ''));
   }
 
   Future<List<KMTrack>> _scrapeChannelShortsHtml() async {
@@ -2157,6 +2181,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _bgMotionController.dispose();
     _searchController.dispose();
     _homeScrollController.dispose();
     _searchDebounce?.cancel();
@@ -2166,69 +2191,21 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildChannelHeaderIdentity({required bool isTVMode}) {
-    final subsText = _formatPortugueseCount(
-        _subscriberCount, 'subscritor', 'subscritores');
-    final vidsText = _formatPortugueseCount(_videoCount, 'vídeo', 'vídeos');
-
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         _buildKMEmblem(size: isTVMode ? 46 : 40),
         const SizedBox(width: 10),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'KM',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: isTVMode ? 24 : 20,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 2.0,
-                    shadows: [
-                      Shadow(
-                        color: kPinkPrimary.withOpacity(0.55),
-                        blurRadius: 14,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 7),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: kPinkPrimary.withOpacity(0.16),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: kPinkSoft.withOpacity(0.32)),
-                  ),
-                  child: const Text(
-                    '@kmmusichits',
-                    style: TextStyle(
-                      color: kPinkSoft,
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 2),
-            Text(
-              '$subsText · $vidsText',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white60,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
+        Text(
+          'MUSIC · SHORTS · LYRICS',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: kPinkSoft.withOpacity(0.76),
+            fontSize: isTVMode ? 11.5 : 10.5,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.5,
+          ),
         ),
       ],
     );
@@ -2977,14 +2954,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
             ),
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFF1A0A14), kBgBlack],
-          ),
-        ),
+      body: _DynamicMotionFadeBackground(
+        palette: _currentDynamicPalette(),
+        motionAnimation: _bgMotionController,
         child: SafeArea(
           child: Column(
             children: [
