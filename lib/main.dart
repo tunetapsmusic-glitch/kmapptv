@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
 import 'package:video_player/video_player.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -37,6 +39,26 @@ class KMTrack {
 
   String get favoriteKey =>
       '${title.toLowerCase().trim()}__${artist.toLowerCase().trim()}';
+
+  Map<String, dynamic> toJson() => {
+        'title': title,
+        'artist': artist,
+        'coverUrl': coverUrl,
+        'isShort': isShort,
+        'category': category,
+        'viewCount': viewCount,
+        'youtubeVideoId': youtubeVideoId,
+      };
+
+  factory KMTrack.fromJson(Map<String, dynamic> json) => KMTrack(
+        title: (json['title'] ?? '').toString(),
+        artist: (json['artist'] ?? '').toString(),
+        coverUrl: (json['coverUrl'] ?? '').toString(),
+        isShort: json['isShort'] == true,
+        category: (json['category'] ?? 'Chart').toString(),
+        viewCount: int.tryParse(json['viewCount']?.toString() ?? '0') ?? 0,
+        youtubeVideoId: json['youtubeVideoId']?.toString(),
+      );
 }
 
 class KMCollectionItem {
@@ -58,6 +80,34 @@ class KMCollectionItem {
 
   String get favoriteKey =>
       '${type.name}__${id.trim()}__${title.toLowerCase().trim()}';
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'subtitle': subtitle,
+        'coverUrl': coverUrl,
+        'type': type.name,
+        'tracklistUrl': tracklistUrl,
+      };
+
+  factory KMCollectionItem.fromJson(Map<String, dynamic> json) {
+    final rawType = (json['type'] ?? 'playlist').toString();
+    KMCollectionType parsedType = KMCollectionType.playlist;
+    for (final t in KMCollectionType.values) {
+      if (t.name == rawType) {
+        parsedType = t;
+        break;
+      }
+    }
+    return KMCollectionItem(
+      id: (json['id'] ?? '').toString(),
+      title: (json['title'] ?? '').toString(),
+      subtitle: (json['subtitle'] ?? '').toString(),
+      coverUrl: (json['coverUrl'] ?? '').toString(),
+      type: parsedType,
+      tracklistUrl: json['tracklistUrl']?.toString(),
+    );
+  }
 }
 
 class _ChannelSyncData {
@@ -86,6 +136,54 @@ class _DeezerChartBundle {
     required this.albums,
     required this.topTracks,
   });
+}
+
+class _AppCacheStorage {
+  static const String _fileName = 'km_cache_store.json';
+  static Map<String, dynamic>? _memoryFallback;
+
+  Future<File?> _getCacheFile() async {
+    try {
+      final dir = await getApplicationSupportDirectory();
+      if (!await dir.exists()) {
+        await dir.create(recursive: true);
+      }
+      return File('${dir.path}/$_fileName');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future> readAll() async {
+    try {
+      final file = await _getCacheFile();
+      if (file != null && await file.exists()) {
+        final content = await file.readAsString();
+        if (content.trim().isNotEmpty) {
+          final decoded = json.decode(content);
+          if (decoded is Map<String, dynamic>) {
+            _memoryFallback = Map<String, dynamic>.from(decoded);
+            return decoded;
+          }
+        }
+      }
+    } catch (_) {}
+    return _memoryFallback != null
+        ? Map<String, dynamic>.from(_memoryFallback!)
+        : {};
+  }
+
+  Future<void> writePatch(Map<String, dynamic> patch) async {
+    final current = await readAll();
+    current.addAll(patch);
+    _memoryFallback = Map<String, dynamic>.from(current);
+    try {
+      final file = await _getCacheFile();
+      if (file != null) {
+        await file.writeAsString(json.encode(current), flush: true);
+      }
+    } catch (_) {}
+  }
 }
 
 String _formatPortugueseCount(int count, String singular, String plural) {
@@ -999,6 +1097,7 @@ class _HomeScreenState extends State<HomeScreen> {
   static const int _shortsBatchSize = 8;
 
   final yt.YoutubeExplode _yt = yt.YoutubeExplode();
+  final _cacheStorage = _AppCacheStorage();
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _homeScrollController = ScrollController();
   Timer? _searchDebounce;
@@ -1040,7 +1139,134 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _homeScrollController.addListener(_onHomeScroll);
-    _loadAllData();
+    _initFromCacheAndRefresh();
+  }
+
+  Future<void> _initFromCacheAndRefresh() async {
+    await _restoreCachedData();
+    await _loadAllData();
+  }
+
+  Future<void> _restoreCachedData() async {
+    final stored = await _cacheStorage.readAll();
+    if (stored.isEmpty || !mounted) return;
+
+    final rawFavTracks = stored['favoriteTracks'];
+    final rawFavAlbums = stored['favoriteAlbums'];
+    final rawShorts = stored['recentShorts'];
+    final rawPlaylists = stored['featuredPlaylists'];
+    final rawArtists = stored['featuredArtists'];
+    final rawAlbums = stored['featuredAlbums'];
+    final rawTopTracks = stored['topMostListened'];
+
+    final parsedFavTracks = <KMTrack>[];
+    if (rawFavTracks is List) {
+      for (final item in rawFavTracks) {
+        if (item is Map<String, dynamic>) {
+          final t = KMTrack.fromJson(item);
+          if (t.title.isNotEmpty) parsedFavTracks.add(t);
+        }
+      }
+    }
+
+    final parsedFavAlbums = <KMCollectionItem>[];
+    if (rawFavAlbums is List) {
+      for (final item in rawFavAlbums) {
+        if (item is Map<String, dynamic>) {
+          final a = KMCollectionItem.fromJson(item);
+          if (a.title.isNotEmpty) parsedFavAlbums.add(a);
+        }
+      }
+    }
+
+    final parsedShorts = <KMTrack>[];
+    if (rawShorts is List) {
+      for (final item in rawShorts) {
+        if (item is Map<String, dynamic>) {
+          final t = KMTrack.fromJson(item);
+          if (t.title.isNotEmpty) parsedShorts.add(t);
+        }
+      }
+    }
+
+    List<KMCollectionItem> parseColList(dynamic raw) {
+      final list = <KMCollectionItem>[];
+      if (raw is List) {
+        for (final item in raw) {
+          if (item is Map<String, dynamic>) {
+            final c = KMCollectionItem.fromJson(item);
+            if (c.title.isNotEmpty) list.add(c);
+          }
+        }
+      }
+      return list;
+    }
+
+    List<KMTrack> parseTrackList(dynamic raw) {
+      final list = <KMTrack>[];
+      if (raw is List) {
+        for (final item in raw) {
+          if (item is Map<String, dynamic>) {
+            final t = KMTrack.fromJson(item);
+            if (t.title.isNotEmpty) list.add(t);
+          }
+        }
+      }
+      return list;
+    }
+
+    setState(() {
+      _favoriteTracks
+        ..clear()
+        ..addAll(parsedFavTracks);
+      _favoriteAlbums
+        ..clear()
+        ..addAll(parsedFavAlbums);
+      if (stored['channelTitle'] != null &&
+          stored['channelTitle'].toString().isNotEmpty) {
+        _channelTitle = stored['channelTitle'].toString();
+      }
+      _subscriberCount =
+          int.tryParse(stored['subscriberCount']?.toString() ?? '0') ?? 0;
+      _videoCount = int.tryParse(stored['videoCount']?.toString() ?? '0') ?? 0;
+
+      if (parsedShorts.isNotEmpty) {
+        _allRecentShorts = parsedShorts;
+        final initialCount = parsedShorts.length < _shortsBatchSize
+            ? parsedShorts.length
+            : _shortsBatchSize;
+        _visibleRecentShorts = parsedShorts.sublist(0, initialCount);
+      }
+      final cachedPlaylists = parseColList(rawPlaylists);
+      if (cachedPlaylists.isNotEmpty) _featuredPlaylists = cachedPlaylists;
+      final cachedArtists = parseColList(rawArtists);
+      if (cachedArtists.isNotEmpty) _featuredArtists = cachedArtists;
+      final cachedAlbums = parseColList(rawAlbums);
+      if (cachedAlbums.isNotEmpty) _featuredAlbums = cachedAlbums;
+      final cachedTop = parseTrackList(rawTopTracks);
+      if (cachedTop.isNotEmpty) _topMostListened = cachedTop;
+    });
+  }
+
+  Future<void> _persistFavoritesToCache() async {
+    await _cacheStorage.writePatch({
+      'favoriteTracks': _favoriteTracks.map((t) => t.toJson()).toList(),
+      'favoriteAlbums': _favoriteAlbums.map((a) => a.toJson()).toList(),
+    });
+  }
+
+  Future<void> _persistCatalogAndStatsToCache() async {
+    await _cacheStorage.writePatch({
+      'channelTitle': _channelTitle,
+      'subscriberCount': _subscriberCount,
+      'videoCount': _videoCount,
+      'recentShorts': _allRecentShorts.map((t) => t.toJson()).toList(),
+      'featuredPlaylists':
+          _featuredPlaylists.map((c) => c.toJson()).toList(),
+      'featuredArtists': _featuredArtists.map((c) => c.toJson()).toList(),
+      'featuredAlbums': _featuredAlbums.map((c) => c.toJson()).toList(),
+      'topMostListened': _topMostListened.map((t) => t.toJson()).toList(),
+    });
   }
 
   bool _isTrackFavorite(KMTrack track) {
@@ -1057,6 +1283,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _favoriteTracks.insert(0, track);
       }
     });
+    _persistFavoritesToCache();
   }
 
   bool _isAlbumFavorite(KMCollectionItem album) {
@@ -1073,6 +1300,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _favoriteAlbums.insert(0, album);
       }
     });
+    _persistFavoritesToCache();
   }
 
   void _onHomeScroll() {
@@ -1121,22 +1349,37 @@ class _HomeScreenState extends State<HomeScreen> {
       final chartBundle = await chartFuture;
 
       if (mounted) {
-        final recentList = channelSync.shorts;
+        final recentList = channelSync.shorts.isNotEmpty
+            ? channelSync.shorts
+            : _allRecentShorts;
         final initialCount = recentList.length < _shortsBatchSize
             ? recentList.length
             : _shortsBatchSize;
         setState(() {
           _channelTitle = channelSync.channelTitle;
-          _subscriberCount = channelSync.subscriberCount;
-          _videoCount = channelSync.videoCount;
+          if (channelSync.subscriberCount > 0) {
+            _subscriberCount = channelSync.subscriberCount;
+          }
+          if (channelSync.videoCount > 0) {
+            _videoCount = channelSync.videoCount;
+          }
           _allRecentShorts = recentList;
           _visibleRecentShorts = recentList.sublist(0, initialCount);
-          _featuredPlaylists = chartBundle.playlists;
-          _featuredArtists = chartBundle.artists;
-          _featuredAlbums = chartBundle.albums;
-          _topMostListened = chartBundle.topTracks;
+          if (chartBundle.playlists.isNotEmpty) {
+            _featuredPlaylists = chartBundle.playlists;
+          }
+          if (chartBundle.artists.isNotEmpty) {
+            _featuredArtists = chartBundle.artists;
+          }
+          if (chartBundle.albums.isNotEmpty) {
+            _featuredAlbums = chartBundle.albums;
+          }
+          if (chartBundle.topTracks.isNotEmpty) {
+            _topMostListened = chartBundle.topTracks;
+          }
           _isLoading = false;
         });
+        await _persistCatalogAndStatsToCache();
       }
     } catch (_) {
       if (mounted) setState(() => _isLoading = false);
@@ -1479,15 +1722,15 @@ class _HomeScreenState extends State<HomeScreen> {
       );
       if (res.statusCode == 200 && res.body.isNotEmpty) {
         final body = res.body;
-        final subMatch =
-            RegExp(r'"subscriberCountText"\s*:\s*\{\s*"simpleText"\s*:\s*"([^"]+)"')
+        final subMatch = RegExp(
+                    r'"subscriberCountText"\s*:\s*\{\s*"simpleText"\s*:\s*"([^"]+)"')
                 .firstMatch(body) ??
-                RegExp(r'"label"\s*:\s*"([^"]*subscritores[^"]*)"',
-                        caseSensitive: false)
-                    .firstMatch(body);
-        final vidMatch =
-            RegExp(r'"videosCountText"\s*:\s*\{\s*"runs"\s*:\s*\[\s*\{\s*"text"\s*:\s*"([^"]+)"')
+            RegExp(r'"label"\s*:\s*"([^"]*subscritores[^"]*)"',
+                    caseSensitive: false)
                 .firstMatch(body);
+        final vidMatch = RegExp(
+                r'"videosCountText"\s*:\s*\{\s*"runs"\s*:\s*\[\s*\{\s*"text"\s*:\s*"([^"]+)"')
+            .firstMatch(body);
 
         int? parsedSubs;
         if (subMatch != null) {
