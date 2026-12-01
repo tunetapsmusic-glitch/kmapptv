@@ -1,10 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
 import 'package:video_player/video_player.dart';
-import 'package0:url_launcher/url_launcher.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,10 +26,11 @@ class KMApp extends StatelessWidget {
       title: 'KM',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
-        scaffoldBackgroundColor: const Color(0xFF0A0A0C),
+        scaffoldBackgroundColor: const Color(0xFF121212), // Preto Spotify
         colorScheme: const ColorScheme.dark(
           primary: Colors.white,
-          surface: Color(0xFF1C1C1E),
+          secondary: Color(0xFF1DB954), // Accent Verde Spotify discreto
+          surface: Color(0xFF181818),
         ),
       ),
       home: const HomeScreen(),
@@ -41,7 +43,7 @@ class KMTrack {
   final String artist;
   final String coverUrl;
   final bool isShort;
-  final String playlistCategory;
+  final String category;
   final int viewCount;
   String? youtubeVideoId;
 
@@ -50,14 +52,14 @@ class KMTrack {
     required this.artist,
     required this.coverUrl,
     required this.isShort,
-    this.playlistCategory = 'Chart',
+    this.category = 'KM',
     this.viewCount = 0,
     this.youtubeVideoId,
   });
 }
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({Key? key}) : super(Key: key);
+  const HomeScreen({Key? key}) : super(key: key);
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -69,17 +71,21 @@ class _HomeScreenState extends State<HomeScreen> {
       'https://www.youtube.com/@kmmusichits?sub_confirmation=1';
 
   final yt.YoutubeExplode _yt = yt.YoutubeExplode();
+  final TextEditingController _searchController = TextEditingController();
+  Timer? _searchDebounce;
 
   List<KMTrack> _recentShorts = [];
   List<KMTrack> _popularShorts = [];
   Map<String, List<KMTrack>> _deezerPlaylists = {};
+  List<KMTrack> _searchResults = [];
 
   List<KMTrack> _currentActiveList = [];
   int _currentTrackIndex = -1;
 
   bool _isLoading = true;
+  bool _isSearching = false;
   bool _isLoadingPlayer = false;
-  int _selectedTab = 0; // 0: Início (Apenas Shorts), 1: Charts
+  int _selectedTab = 0; // 0: Início, 1: Charts, 2: Pesquisa
 
   VideoPlayerController? _controller;
   KMTrack? _currentTrack;
@@ -92,7 +98,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadAllData() async {
     try {
-      // 1. Carregar Shorts do teu canal (@kmmusichits) e separar por Mais Recentes e Mais Populares
+      // 1. Shorts do canal @kmmusichits
       List<KMTrack> channelShorts = [];
       try {
         final channel = await _yt.channels.getByHandle(_channelHandle);
@@ -114,12 +120,11 @@ class _HomeScreenState extends State<HomeScreen> {
         }
       } catch (_) {}
 
-      // Ordenar por recentes e populares
       final recentList = List<KMTrack>.from(channelShorts);
       final popularList = List<KMTrack>.from(channelShorts)
         ..sort((a, b) => b.viewCount.compareTo(a.viewCount));
 
-      // 2. Carregar várias playlists da API do Deezer sem menções ao nome da app
+      // 2. Playlists do Deezer em formato vídeo
       final Map<String, List<KMTrack>> playlistsMap = {};
       try {
         final chartResponse =
@@ -127,7 +132,6 @@ class _HomeScreenState extends State<HomeScreen> {
         if (chartResponse.statusCode == 200) {
           final data = json.decode(chartResponse.body);
           
-          // Playlist 1: Top Faixas Globais
           final topTracksData = data['tracks']?['data'] as List<dynamic>? ?? [];
           final List<KMTrack> topTracks = [];
           for (var item in topTracksData) {
@@ -136,12 +140,11 @@ class _HomeScreenState extends State<HomeScreen> {
               artist: (item['artist']?['name'] ?? 'Artista').toString(),
               coverUrl: (item['album']?['cover_medium'] ?? '').toString(),
               isShort: false,
-              playlistCategory: 'Top 50 Global',
+              category: 'Top 50 Global',
             ));
           }
           if (topTracks.isNotEmpty) playlistsMap['Top 50 Global'] = topTracks;
 
-          // Playlist 2: Mais Tocadas em Portugal / Populares
           final popResponse = await http
               .get(Uri.parse('https://api.deezer.com/chart/0/tracks?limit=20'));
           if (popResponse.statusCode == 200) {
@@ -154,7 +157,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 artist: (item['artist']?['name'] ?? 'Artista').toString(),
                 coverUrl: (item['album']?['cover_medium'] ?? '').toString(),
                 isShort: false,
-                playlistCategory: 'As Mais Tocadas',
+                category: 'As Mais Tocadas',
               ));
             }
             if (portugalTracks.isNotEmpty) {
@@ -176,6 +179,45 @@ class _HomeScreenState extends State<HomeScreen> {
       if (mounted) {
         setState(() => _isLoading = false);
       }
+    }
+  }
+
+  void _onSearchChanged(String query) {
+    if (_searchDebounce?.isActive ?? false) _searchDebounce!.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 600), () {
+      if (query.trim().isNotEmpty) {
+        _performSearch(query.trim());
+      }
+    });
+  }
+
+  Future<void> _performSearch(String query) async {
+    setState(() => _isSearching = true);
+    try {
+      final results = await _yt.search.search(query);
+      final List<KMTrack> searchList = [];
+
+      for (var v in results.take(15)) {
+        searchList.add(
+          KMTrack(
+            title: v.title,
+            artist: v.author,
+            coverUrl: v.thumbnails.mediumResUrl,
+            isShort: false,
+            category: 'Pesquisa',
+            youtubeVideoId: v.id.value,
+          ),
+        );
+      }
+
+      if (mounted) {
+        setState(() {
+          _searchResults = searchList;
+          _isSearching = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isSearching = false);
     }
   }
 
@@ -257,6 +299,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _searchController.dispose();
+    _searchDebounce?.cancel();
     _controller?.dispose();
     _yt.close();
     super.dispose();
@@ -273,26 +317,15 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFF1C1C28), Color(0xFF0A0A0C)],
-          ),
-        ),
+        color: const Color(0xFF121212),
         child: SafeArea(
           child: Column(
             children: [
-              // --- BARRA SUPERIOR ESTILO APPLE TV ---
+              // --- NAVEGAÇÃO SUPERIOR ESTILO SPOTIFY / APPLE TV ---
               Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                decoration: BoxDecoration(
-                  color: Colors.black.withOpacity(0.8),
-                  border: const Border(
-                    bottom: BorderSide(color: Colors.white12, width: 1),
-                  ),
-                ),
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                color: Colors.black,
                 child: Row(
                   children: [
                     const Text(
@@ -301,19 +334,20 @@ class _HomeScreenState extends State<HomeScreen> {
                         color: Colors.white,
                         fontSize: 26,
                         fontWeight: FontWeight.w900,
-                        letterSpacing: 3.0,
+                        letterSpacing: 2.5,
                       ),
                     ),
-                    const SizedBox(width: 24),
+                    const SizedBox(width: 20),
                     _navButton('Início', 0),
                     _navButton('Charts', 1),
+                    _navButton('Pesquisa', 2),
                     const Spacer(),
                     Focus(
                       child: ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF2C2C2E),
+                          backgroundColor: const Color(0xFF282828),
                           foregroundColor: Colors.white,
-                          elevation: 2,
+                          elevation: 0,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(20),
                             side: const BorderSide(
@@ -338,36 +372,56 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
 
-              // --- LEITOR DE VÍDEO COM CONTROLO ANTERIOR / PRÓXIMO ---
+              // --- LEITOR EM REPRODUÇÃO (SPOTIFY NOW PLAYING) ---
               if (_currentTrack != null)
                 Container(
                   width: double.infinity,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF121216),
-                    border: Border(
-                      bottom: BorderSide(color: Colors.white12, width: 1),
-                    ),
-                  ),
+                  color: const Color(0xFF181818),
                   child: Column(
                     children: [
                       Padding(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 8),
+                            horizontal: 16, vertical: 6),
                         child: Row(
                           children: [
-                            Expanded(
-                              child: Text(
-                                '${_currentTrack!.title} • ${_currentTrack!.artist}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 13,
-                                ),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: Image.network(
+                                _currentTrack!.coverUrl,
+                                width: 36,
+                                height: 36,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) =>
+                                    Container(color: Colors.white10),
                               ),
                             ),
-                            // Botão Anterior
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    _currentTrack!.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                  Text(
+                                    _currentTrack!.artist,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white54,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                             IconButton(
                               icon: const Icon(Icons.skip_previous,
                                   color: Colors.white),
@@ -375,7 +429,6 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ? _playPreviousTrack
                                   : null,
                             ),
-                            // Botão Próximo
                             IconButton(
                               icon: const Icon(Icons.skip_next,
                                   color: Colors.white),
@@ -385,7 +438,6 @@ class _HomeScreenState extends State<HomeScreen> {
                                   : null,
                             ),
                             IconButton(
-                              visualDensity: VisualDensity.compact,
                               icon: const Icon(Icons.close,
                                   color: Colors.white70, size: 20),
                               onPressed: _closePlayer,
@@ -407,19 +459,19 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
                     ],
                   ),
                 ),
 
-              // --- CONTEÚDO PRINCIPAL ---
+              // --- CONTEÚDO DAS ABAS ---
               Expanded(
                 child: _isLoading
                     ? const Center(
                         child: CircularProgressIndicator(color: Colors.white))
                     : SingleChildScrollView(
                         physics: const BouncingScrollPhysics(),
-                        padding: const EdgeInsets.symmetric(vertical: 18),
+                        padding: const EdgeInsets.symmetric(vertical: 16),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -432,7 +484,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   'Shorts Mais Populares', _popularShorts),
                             ],
 
-                            // ABA 1: CHARTS (PLAYLISTS DEEZER SEM MENÇÕES À APP)
+                            // ABA 1: CHARTS (PLAYLISTS DEEZER SEM REFERÊNCIAS À APP)
                             if (_selectedTab == 1) ...[
                               ..._deezerPlaylists.entries.map((entry) {
                                 return Column(
@@ -440,12 +492,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                   children: [
                                     Padding(
                                       padding: const EdgeInsets.symmetric(
-                                          horizontal: 20, vertical: 10),
+                                          horizontal: 20, vertical: 8),
                                       child: Text(
                                         entry.key,
                                         style: const TextStyle(
                                           color: Colors.white,
-                                          fontSize: 19,
+                                          fontSize: 18,
                                           fontWeight: FontWeight.bold,
                                         ),
                                       ),
@@ -467,21 +519,17 @@ class _HomeScreenState extends State<HomeScreen> {
                                                 vertical: 4),
                                             decoration: BoxDecoration(
                                               color: isPlaying
-                                                  ? const Color(0xFF2C2C3E)
-                                                  : const Color(0xFF1C1C1E)
-                                                      .withOpacity(0.9),
+                                                  ? const Color(0xFF282828)
+                                                  : const Color(0xFF181818),
                                               borderRadius:
-                                                  BorderRadius.circular(12),
-                                              border: Border.all(
-                                                  color: Colors.white12,
-                                                  width: 1),
+                                                  BorderRadius.circular(8),
                                             ),
                                             child: ListTile(
                                               contentPadding:
                                                   const EdgeInsets.all(8),
                                               leading: ClipRRect(
                                                 borderRadius:
-                                                    BorderRadius.circular(8),
+                                                    BorderRadius.circular(6),
                                                 child: AspectRatio(
                                                   aspectRatio: 16 / 9,
                                                   child: Image.network(
@@ -518,7 +566,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                                 isPlaying
                                                     ? Icons.equalizer
                                                     : Icons.play_circle_outline,
-                                                color: Colors.white70,
+                                                color: isPlaying
+                                                    ? const Color(0xFF1DB954)
+                                                    : Colors.white70,
                                               ),
                                               onTap: () => _playTrackAtIndex(
                                                   entry.value, index),
@@ -527,10 +577,118 @@ class _HomeScreenState extends State<HomeScreen> {
                                         );
                                       },
                                     ),
-                                    const SizedBox(height: 20),
+                                    const SizedBox(height: 18),
                                   ],
                                 );
                               }).toList(),
+                            ],
+
+                            // ABA 2: PESQUISA INSTANTÂNEA
+                            if (_selectedTab == 2) ...[
+                              Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 20),
+                                child: TextField(
+                                  controller: _searchController,
+                                  style: const TextStyle(color: Colors.white),
+                                  onChanged: _onSearchChanged,
+                                  decoration: InputDecoration(
+                                    hintText: 'O que queres ouvir?',
+                                    hintStyle: const TextStyle(
+                                        color: Colors.white38),
+                                    prefixIcon: const Icon(Icons.search,
+                                        color: Colors.white70),
+                                    filled: true,
+                                    fillColor: const Color(0xFF282828),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(30),
+                                      borderSide: BorderSide.none,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              if (_isSearching)
+                                const Center(
+                                  child: Padding(
+                                    padding: EdgeInsets.all(20),
+                                    child: CircularProgressIndicator(
+                                        color: Colors.white),
+                                  ),
+                                )
+                              else if (_searchResults.isNotEmpty)
+                                ListView.builder(
+                                  shrinkWrap: true,
+                                  physics:
+                                      const NeverScrollableScrollPhysics(),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 14),
+                                  itemCount: _searchResults.length,
+                                  itemBuilder: (context, index) {
+                                    final item = _searchResults[index];
+                                    final isPlaying = _currentTrack == item;
+                                    return Focus(
+                                      child: Container(
+                                        margin: const EdgeInsets.symmetric(
+                                            vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: isPlaying
+                                              ? const Color(0xFF282828)
+                                              : const Color(0xFF181818),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                        child: ListTile(
+                                          contentPadding:
+                                              const EdgeInsets.all(8),
+                                          leading: ClipRRect(
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                            child: AspectRatio(
+                                              aspectRatio: 16 / 9,
+                                              child: Image.network(
+                                                item.coverUrl,
+                                                fit: BoxFit.cover,
+                                                errorBuilder: (_, __, ___) =>
+                                                    Container(
+                                                        color: Colors.white10),
+                                              ),
+                                            ),
+                                          ),
+                                          title: Text(
+                                            item.title,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 14,
+                                            ),
+                                          ),
+                                          subtitle: Text(
+                                            item.artist,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: Colors.white54,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                          trailing: Icon(
+                                            isPlaying
+                                                ? Icons.equalizer
+                                                : Icons.play_circle_outline,
+                                            color: isPlaying
+                                                ? const Color(0xFF1DB954)
+                                                : Colors.white70,
+                                          ),
+                                          onTap: () => _playTrackAtIndex(
+                                              _searchResults, index),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
                             ],
                           ],
                         ),
@@ -553,14 +711,13 @@ class _HomeScreenState extends State<HomeScreen> {
             sectionTitle,
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 19,
+              fontSize: 18,
               fontWeight: FontWeight.bold,
-              letterSpacing: 0.4,
             ),
           ),
         ),
         SizedBox(
-          height: 225,
+          height: 220,
           child: ListView.builder(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
@@ -570,7 +727,7 @@ class _HomeScreenState extends State<HomeScreen> {
               final item = items[index];
               return Focus(
                 child: Container(
-                  width: 118,
+                  width: 115,
                   margin: const EdgeInsets.symmetric(horizontal: 6),
                   child: GestureDetector(
                     onTap: () => _playTrackAtIndex(items, index),
@@ -579,27 +736,13 @@ class _HomeScreenState extends State<HomeScreen> {
                       children: [
                         AspectRatio(
                           aspectRatio: 9 / 16,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(12),
-                              border:
-                                  Border.all(color: Colors.white24, width: 1),
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: Colors.black54,
-                                  blurRadius: 8,
-                                  offset: Offset(0, 4),
-                                ),
-                              ],
-                            ),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(11),
-                              child: Image.network(
-                                item.coverUrl,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) =>
-                                    Container(color: Colors.white12),
-                              ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.network(
+                              item.coverUrl,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) =>
+                                  Container(color: Colors.white12),
                             ),
                           ),
                         ),
@@ -638,7 +781,7 @@ class _HomeScreenState extends State<HomeScreen> {
           label,
           style: TextStyle(
             color: isSelected ? Colors.white : Colors.white38,
-            fontSize: 16,
+            fontSize: 15,
             fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
           ),
         ),
