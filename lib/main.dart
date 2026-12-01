@@ -9,9 +9,6 @@ import 'package:url_launcher/url_launcher.dart';
 import 'models/km_track.dart';
 import 'widgets/km_cards.dart';
 
-/// Coloca aqui diretamente a tua chave da YouTube Data API v3 (usada apenas para os Shorts do canal).
-const String _kYoutubeShortsApiKey = 'COLOCA_AQUI_A_TUA_API_KEY';
-
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations([
@@ -55,6 +52,9 @@ class _HomeScreenState extends State<HomeScreen> {
   static const String _subscribeUrl =
       'https://www.youtube.com/@kmmusichits?sub_confirmation=1';
 
+  /// Vem do GitHub Secret via: --dart-define=YT_KEY=${{ secrets.YT_KEY }}
+  static const String _youtubeShortsApiKey = String.fromEnvironment('YT_KEY');
+
   final yt.YoutubeExplode _yt = yt.YoutubeExplode();
   final TextEditingController _searchController = TextEditingController();
   Timer? _searchDebounce;
@@ -75,14 +75,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   VideoPlayerController? _controller;
   KMTrack? _currentTrack;
-
-  String get _activeShortsApiKey {
-    if (_kYoutubeShortsApiKey.isNotEmpty &&
-        _kYoutubeShortsApiKey != 'COLOCA_AQUI_A_TUA_API_KEY') {
-      return _kYoutubeShortsApiKey;
-    }
-    return const String.fromEnvironment('YOUTUBE_API_KEY');
-  }
 
   @override
   void initState() {
@@ -114,9 +106,10 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// Usa a chave do secret YT_KEY apenas para buscar os Shorts do canal @kmmusichits.
   Future<List<KMTrack>> _loadChannelShortsOnly() async {
     final List<KMTrack> shorts = [];
-    final apiKey = _activeShortsApiKey;
+    final apiKey = _youtubeShortsApiKey.trim();
 
     if (apiKey.isEmpty) {
       return shorts;
@@ -447,6 +440,48 @@ class _HomeScreenState extends State<HomeScreen> {
         : (isShortPlayer ? 300.0 : 200.0);
 
     return Scaffold(
+      bottomNavigationBar: isTVMode
+          ? null
+          : Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFF070609),
+                border: Border(
+                  top: BorderSide(
+                    color: kPinkPrimary.withOpacity(0.25),
+                    width: 1,
+                  ),
+                ),
+              ),
+              child: BottomNavigationBar(
+                currentIndex: _selectedTab,
+                onTap: (index) => setState(() => _selectedTab = index),
+                backgroundColor: const Color(0xFF070609),
+                selectedItemColor: kPinkPrimary,
+                unselectedItemColor: Colors.white54,
+                selectedLabelStyle: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                ),
+                unselectedLabelStyle: const TextStyle(
+                  fontWeight: FontWeight.w500,
+                  fontSize: 12,
+                ),
+                items: const [
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.home_rounded),
+                    label: 'Início',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.queue_music_rounded),
+                    label: 'Charts',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.search_rounded),
+                    label: 'Pesquisa',
+                  ),
+                ],
+              ),
+            ),
       body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
@@ -460,7 +495,7 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
                 decoration: BoxDecoration(
                   color: const Color(0xFF070609),
                   border: Border(
@@ -485,25 +520,27 @@ class _HomeScreenState extends State<HomeScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(width: 24),
-                    buildKMNavButton(
-                      label: 'Início',
-                      isSelected: _selectedTab == 0,
-                      onPressed: () => setState(() => _selectedTab = 0),
-                    ),
-                    buildKMNavButton(
-                      label: 'Charts',
-                      isSelected: _selectedTab == 1,
-                      onPressed: () => setState(() => _selectedTab = 1),
-                    ),
-                    buildKMNavButton(
-                      label: 'Pesquisa',
-                      isSelected: _selectedTab == 2,
-                      onPressed: () => setState(() => _selectedTab = 2),
-                    ),
+                    if (isTVMode) ...[
+                      const SizedBox(width: 24),
+                      buildKMNavButton(
+                        label: 'Início',
+                        isSelected: _selectedTab == 0,
+                        onPressed: () => setState(() => _selectedTab = 0),
+                      ),
+                      buildKMNavButton(
+                        label: 'Charts',
+                        isSelected: _selectedTab == 1,
+                        onPressed: () => setState(() => _selectedTab = 1),
+                      ),
+                      buildKMNavButton(
+                        label: 'Pesquisa',
+                        isSelected: _selectedTab == 2,
+                        onPressed: () => setState(() => _selectedTab = 2),
+                      ),
+                    ],
                     const Spacer(),
                     Padding(
-                      padding: const EdgeInsets.only(right: 6),
+                      padding: const EdgeInsets.only(right: 4),
                       child: Focus(
                         child: ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
@@ -517,7 +554,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   width: 1),
                             ),
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 16, vertical: 10),
+                                horizontal: 14, vertical: 9),
                           ),
                           onPressed: _openSubscribeLink,
                           icon: const Icon(Icons.notifications_active_outlined,
@@ -688,7 +725,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     items: _recentShorts,
                                     currentTrack: _currentTrack,
                                     emptyMessage:
-                                        'Adiciona a tua chave da API em _kYoutubeShortsApiKey para carregar os Shorts de $_channelHandle.',
+                                        'Sem Shorts carregados. Verifica o secret YT_KEY no workflow.',
                                     onSelectIndex: (idx) =>
                                         _playTrackAtIndex(_recentShorts, idx),
                                   ),
