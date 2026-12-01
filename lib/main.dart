@@ -361,8 +361,8 @@ Widget buildFeaturedShortsHeroRow({
   required bool isTVMode,
   required void Function(int index) onSelectIndex,
 }) {
-  final cardWidth = isTVMode ? 210.0 : 154.0;
-  final cardHeight = isTVMode ? 265.0 : 210.0;
+  final cardWidth = isTVMode ? 216.0 : 158.0;
+  final cardHeight = isTVMode ? 276.0 : 218.0;
 
   return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -375,7 +375,7 @@ Widget buildFeaturedShortsHeroRow({
               sectionTitle,
               style: TextStyle(
                 color: Colors.white,
-                fontSize: isTVMode ? 21 : 18,
+                fontSize: isTVMode ? 22 : 18,
                 fontWeight: FontWeight.w800,
                 letterSpacing: -0.3,
               ),
@@ -575,7 +575,7 @@ Widget buildTopMostListenedSection({
                 'Top Mais Ouvidas',
                 style: TextStyle(
                   color: Colors.white,
-                  fontSize: isTVMode ? 24 : 20,
+                  fontSize: isTVMode ? 22 : 19,
                   fontWeight: FontWeight.w800,
                 ),
               ),
@@ -617,7 +617,7 @@ Widget buildTopMostListenedSection({
             ),
         ],
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: 14),
       if (tracks.isEmpty)
         Container(
           width: double.infinity,
@@ -785,6 +785,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   List<KMTrack> _currentActiveList = [];
   int _currentTrackIndex = -1;
+  String _activeCollectionTitle = '';
 
   bool _isLoading = true;
   bool _isSearching = false;
@@ -980,7 +981,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ];
     }
 
-    await _playTrackAtIndex(tracks, 0);
+    await _playTrackAtIndex(tracks, 0, listTitle: item.title);
   }
 
   Future<List<KMTrack>> _loadChannelShorts() async {
@@ -1025,7 +1026,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       'title': (snip['title'] ?? 'Short').toString(),
                       'thumb': (snip['thumbnails']?['high']?['url'] ??
                               snip['thumbnails']?['medium']?['url'] ??
-                              '')
+                              'https://i.ytimg.com/vi/$vidId/hqdefault.jpg')
                           .toString(),
                       'order': rawItems.length - i,
                     };
@@ -1101,7 +1102,86 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     } catch (_) {}
 
+    if (shorts.isNotEmpty) {
+      return shorts;
+    }
+
+    final scraped = await _scrapeChannelShortsHtml();
+    if (scraped.isNotEmpty) {
+      return scraped;
+    }
+
     return shorts;
+  }
+
+  Future<List<KMTrack>> _scrapeChannelShortsHtml() async {
+    final List<KMTrack> results = [];
+    final Set<String> seenIds = {};
+    final urls = [
+      'https://www.youtube.com/@kmmusichits/shorts',
+      'https://www.youtube.com/@kmmusichits',
+    ];
+
+    for (final url in urls) {
+      try {
+        final res = await http.get(
+          Uri.parse(url),
+          headers: {
+            'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            'Accept-Language': 'pt-PT,pt;q=0.9,en;q=0.8',
+          },
+        );
+        if (res.statusCode == 200 && res.body.isNotEmpty) {
+          final body = res.body;
+
+          final shortMatches = RegExp(r'/shorts/([A-Za-z0-9_-]{11})')
+              .allMatches(body);
+          for (final m in shortMatches) {
+            final id = m.group(1) ?? '';
+            if (id.length == 11 && seenIds.add(id)) {
+              results.add(
+                KMTrack(
+                  title: 'KM Short #${results.length + 1}',
+                  artist: 'Kabana Master Music',
+                  coverUrl: 'https://i.ytimg.com/vi/$id/hqdefault.jpg',
+                  isShort: true,
+                  category: 'Shorts',
+                  viewCount: 1000 - results.length,
+                  youtubeVideoId: id,
+                ),
+              );
+              if (results.length >= 25) break;
+            }
+          }
+
+          if (results.isEmpty) {
+            final vidMatches = RegExp(r'"videoId"\s*:\s*"([A-Za-z0-9_-]{11})"')
+                .allMatches(body);
+            for (final m in vidMatches) {
+              final id = m.group(1) ?? '';
+              if (id.length == 11 && seenIds.add(id)) {
+                results.add(
+                  KMTrack(
+                    title: 'Kabana Master Music #${results.length + 1}',
+                    artist: 'Kabana Master Music',
+                    coverUrl: 'https://i.ytimg.com/vi/$id/hqdefault.jpg',
+                    isShort: true,
+                    category: 'Shorts',
+                    viewCount: 1000 - results.length,
+                    youtubeVideoId: id,
+                  ),
+                );
+                if (results.length >= 20) break;
+              }
+            }
+          }
+        }
+      } catch (_) {}
+      if (results.isNotEmpty) break;
+    }
+
+    return results;
   }
 
   bool _isShortIsoDuration(String iso) {
@@ -1184,13 +1264,22 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  Future<void> _playTrackAtIndex(List<KMTrack> trackList, int index) async {
+  Future<void> _playTrackAtIndex(
+    List<KMTrack> trackList,
+    int index, {
+    String? listTitle,
+  }) async {
     if (index < 0 || index >= trackList.length) return;
     final track = trackList[index];
     setState(() {
       _currentActiveList = trackList;
       _currentTrackIndex = index;
       _currentTrack = track;
+      if (listTitle != null && listTitle.isNotEmpty) {
+        _activeCollectionTitle = listTitle;
+      } else if (_activeCollectionTitle.isEmpty) {
+        _activeCollectionTitle = track.category;
+      }
       _isLoadingPlayer = true;
       _isDraggingTimeline = false;
       _dragPositionMs = 0;
@@ -1273,6 +1362,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _currentTrack = null;
         _currentActiveList = [];
         _currentTrackIndex = -1;
+        _activeCollectionTitle = '';
         _isLoadingPlayer = false;
         _isDraggingTimeline = false;
       });
@@ -1293,14 +1383,342 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
+  Widget _buildTopPlayerAndQueueView({
+    required bool isTVMode,
+    required bool hasInitializedVideo,
+    required int durationMs,
+    required double sliderMax,
+    required double sliderValue,
+    required double playerHeight,
+    required double currentAspectRatio,
+  }) {
+    final track = _currentTrack!;
+    return SingleChildScrollView(
+      physics: const BouncingScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _TVFocusableCard(
+                borderRadius: 20,
+                onTap: _closePlayer,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: kCardDark,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.arrow_back_rounded,
+                          color: Colors.white, size: 18),
+                      SizedBox(width: 6),
+                      Text(
+                        'Voltar',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Text(
+                  _activeCollectionTitle.isNotEmpty
+                      ? _activeCollectionTitle
+                      : track.category,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: kCardDark,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: kPinkPrimary.withOpacity(0.35)),
+            ),
+            child: Column(
+              children: [
+                SizedBox(
+                  height: playerHeight,
+                  child: Center(
+                    child: _isLoadingPlayer || !hasInitializedVideo
+                        ? const CircularProgressIndicator(color: kPinkPrimary)
+                        : ClipRRect(
+                            borderRadius: BorderRadius.circular(14),
+                            child: AspectRatio(
+                              aspectRatio: currentAspectRatio,
+                              child: VideoPlayer(_controller!),
+                            ),
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.network(
+                        track.coverUrl,
+                        width: 48,
+                        height: 48,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) {
+                          return Container(
+                            width: 48,
+                            height: 48,
+                            color: Colors.white12,
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            track.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15,
+                            ),
+                          ),
+                          Text(
+                            track.artist,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white60,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Anterior',
+                      icon: const Icon(Icons.skip_previous_rounded,
+                          color: Colors.white),
+                      onPressed: _currentTrackIndex > 0
+                          ? _playPreviousTrack
+                          : null,
+                    ),
+                    IconButton(
+                      tooltip: hasInitializedVideo &&
+                              _controller!.value.isPlaying
+                          ? 'Pausar'
+                          : 'Reproduzir',
+                      icon: Icon(
+                        hasInitializedVideo && _controller!.value.isPlaying
+                            ? Icons.pause_circle_filled_rounded
+                            : Icons.play_circle_filled_rounded,
+                        color: kPinkPrimary,
+                        size: 36,
+                      ),
+                      onPressed: hasInitializedVideo ? _togglePlayPause : null,
+                    ),
+                    IconButton(
+                      tooltip: 'Próximo',
+                      icon: const Icon(Icons.skip_next_rounded,
+                          color: Colors.white),
+                      onPressed:
+                          _currentTrackIndex < _currentActiveList.length - 1
+                              ? _playNextTrack
+                              : null,
+                    ),
+                  ],
+                ),
+                if (hasInitializedVideo && durationMs > 0) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Text(
+                        _formatDuration(
+                            Duration(milliseconds: sliderValue.round())),
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Expanded(
+                        child: SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            activeTrackColor: kPinkPrimary,
+                            inactiveTrackColor: Colors.white24,
+                            thumbColor: Colors.white,
+                            overlayColor: kPinkPrimary.withOpacity(0.25),
+                            trackHeight: 3,
+                            thumbShape: const RoundSliderThumbShape(
+                                enabledThumbRadius: 6),
+                          ),
+                          child: Slider(
+                            min: 0,
+                            max: sliderMax,
+                            value: sliderValue,
+                            onChangeStart: (val) {
+                              setState(() {
+                                _isDraggingTimeline = true;
+                                _dragPositionMs = val;
+                              });
+                            },
+                            onChanged: (val) {
+                              setState(() {
+                                _dragPositionMs = val;
+                              });
+                            },
+                            onChangeEnd: _seekToMilliseconds,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        _formatDuration(Duration(milliseconds: durationMs)),
+                        style: const TextStyle(
+                          color: Colors.white54,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 22),
+          Text(
+            'Músicas (${_currentActiveList.length})',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: isTVMode ? 20 : 17,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: _currentActiveList.length,
+            itemBuilder: (context, index) {
+              final item = _currentActiveList[index];
+              final isPlaying = index == _currentTrackIndex;
+              return Container(
+                margin: const EdgeInsets.symmetric(vertical: 5),
+                child: _TVFocusableCard(
+                  borderRadius: 14,
+                  isSelected: isPlaying,
+                  onTap: () => _playTrackAtIndex(_currentActiveList, index),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: isPlaying ? const Color(0xFF241420) : kCardDark,
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 26,
+                          child: Text(
+                            '${index + 1}',
+                            style: TextStyle(
+                              color: isPlaying ? kPinkPrimary : Colors.white38,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.network(
+                            item.coverUrl,
+                            width: 48,
+                            height: 48,
+                            fit: BoxFit.cover,
+                            errorBuilder: (context, error, stackTrace) {
+                              return Container(
+                                width: 48,
+                                height: 48,
+                                color: Colors.white12,
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: isPlaying ? kPinkSoft : Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14,
+                                ),
+                              ),
+                              Text(
+                                item.artist,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white54,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          isPlaying
+                              ? Icons.equalizer_rounded
+                              : Icons.play_circle_fill_rounded,
+                          size: 26,
+                          color: isPlaying ? kPinkPrimary : kPinkSoft,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool isTVMode = MediaQuery.of(context).size.width > 700;
     final bool isShortPlayer = _currentTrack?.isShort ?? false;
     final double currentAspectRatio = isShortPlayer ? (9 / 16) : (16 / 9);
     final double playerHeight = isTVMode
-        ? (isShortPlayer ? 320.0 : 250.0)
-        : (isShortPlayer ? 250.0 : 185.0);
+        ? (isShortPlayer ? 340.0 : 270.0)
+        : (isShortPlayer ? 250.0 : 195.0);
 
     final bool hasInitializedVideo =
         _controller != null && _controller!.value.isInitialized;
@@ -1454,244 +1872,297 @@ class _HomeScreenState extends State<HomeScreen> {
                     : Center(
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 1280),
-                          child: SingleChildScrollView(
-                            physics: const BouncingScrollPhysics(),
-                            padding: EdgeInsets.fromLTRB(
-                                24, 12, 24, _currentTrack != null ? 190 : 28),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (_selectedTab == 0) ...[
-                                  buildSpotifyShelfRow(
-                                    sectionTitle: 'Playlists em Destaque',
-                                    items: _featuredPlaylists,
-                                    isTVMode: isTVMode,
-                                    isCircleItems: false,
-                                    onSelectItem: _onSelectDeezerCollection,
-                                  ),
-                                  const SizedBox(height: 24),
-                                  buildSpotifyShelfRow(
-                                    sectionTitle: 'Artistas Populares',
-                                    items: _featuredArtists,
-                                    isTVMode: isTVMode,
-                                    isCircleItems: true,
-                                    onSelectItem: _onSelectDeezerCollection,
-                                  ),
-                                  const SizedBox(height: 24),
-                                  buildSpotifyShelfRow(
-                                    sectionTitle: 'Álbuns em Destaque',
-                                    items: _featuredAlbums,
-                                    isTVMode: isTVMode,
-                                    isCircleItems: false,
-                                    onSelectItem: _onSelectDeezerCollection,
-                                  ),
-                                  const SizedBox(height: 24),
-                                  buildFeaturedShortsHeroRow(
-                                    sectionTitle: 'Shorts do Canal',
-                                    items: _popularShorts,
-                                    currentTrack: _currentTrack,
-                                    emptyMessage:
-                                        'Sem Shorts carregados no momento.',
-                                    isTVMode: isTVMode,
-                                    onSelectIndex: (idx) =>
-                                        _playTrackAtIndex(_popularShorts, idx),
-                                  ),
-                                  const SizedBox(height: 24),
-                                  buildFeaturedShortsHeroRow(
-                                    sectionTitle: 'Shorts Mais Recentes',
-                                    items: _recentShorts,
-                                    currentTrack: _currentTrack,
-                                    emptyMessage:
-                                        'Sem Shorts recentes encontrados.',
-                                    isTVMode: isTVMode,
-                                    onSelectIndex: (idx) =>
-                                        _playTrackAtIndex(_recentShorts, idx),
-                                  ),
-                                ],
-                                if (_selectedTab == 1) ...[
-                                  buildTopMostListenedSection(
-                                    tracks: _topMostListened,
-                                    currentTrack: _currentTrack,
-                                    isTVMode: isTVMode,
-                                    onSelectTrack: (idx) => _playTrackAtIndex(
-                                        _topMostListened, idx),
-                                  ),
-                                ],
-                                if (_selectedTab == 2) ...[
-                                  Container(
-                                    width: double.infinity,
-                                    padding: const EdgeInsets.all(20),
-                                    decoration: BoxDecoration(
-                                      color: kCardDark,
-                                      borderRadius: BorderRadius.circular(18),
-                                      border: Border.all(
-                                          color: kPinkPrimary.withOpacity(0.18)),
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        SizedBox(
-                                          width:
-                                              isTVMode ? 520 : double.infinity,
-                                          child: TextField(
-                                            controller: _searchController,
-                                            style: const TextStyle(
-                                                color: Colors.white),
-                                            onChanged: _onSearchChanged,
-                                            decoration: InputDecoration(
-                                              hintText:
-                                                  'Pesquisar música ou artista',
-                                              hintStyle: const TextStyle(
-                                                  color: Colors.white38),
-                                              prefixIcon: const Icon(
-                                                  Icons.search,
-                                                  color: kPinkSoft),
-                                              filled: true,
-                                              fillColor: const Color(0xFF1F1C29),
-                                              focusedBorder: OutlineInputBorder(
-                                                borderRadius:
-                                                    BorderRadius.circular(30),
-                                                borderSide: const BorderSide(
-                                                    color: kPinkPrimary),
-                                              ),
-                                              enabledBorder: OutlineInputBorder(
-                                                borderRadius:
-                                                    BorderRadius.circular(30),
-                                                borderSide: BorderSide(
-                                                    color: kPinkPrimary
-                                                        .withOpacity(0.25)),
-                                              ),
-                                            ),
-                                          ),
+                          child: _currentTrack != null
+                              ? _buildTopPlayerAndQueueView(
+                                  isTVMode: isTVMode,
+                                  hasInitializedVideo: hasInitializedVideo,
+                                  durationMs: durationMs,
+                                  sliderMax: sliderMax,
+                                  sliderValue: sliderValue,
+                                  playerHeight: playerHeight,
+                                  currentAspectRatio: currentAspectRatio,
+                                )
+                              : SingleChildScrollView(
+                                  physics: const BouncingScrollPhysics(),
+                                  padding:
+                                      const EdgeInsets.fromLTRB(24, 12, 24, 28),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      if (_selectedTab == 0) ...[
+                                        buildFeaturedShortsHeroRow(
+                                          sectionTitle: 'Top Shorts do Canal',
+                                          items: _popularShorts,
+                                          currentTrack: _currentTrack,
+                                          emptyMessage:
+                                              'Sem Shorts carregados para @kmmusichits.',
+                                          isTVMode: isTVMode,
+                                          onSelectIndex: (idx) =>
+                                              _playTrackAtIndex(
+                                                  _popularShorts, idx,
+                                                  listTitle:
+                                                      'Top Shorts do Canal'),
                                         ),
-                                        const SizedBox(height: 18),
-                                        if (_isSearching)
-                                          const Padding(
-                                            padding: EdgeInsets.all(20),
-                                            child: CircularProgressIndicator(
-                                                color: kPinkPrimary),
-                                          )
-                                        else if (_searchResults.isNotEmpty)
-                                          ListView.builder(
-                                            shrinkWrap: true,
-                                            physics:
-                                                const NeverScrollableScrollPhysics(),
-                                            itemCount: _searchResults.length,
-                                            itemBuilder: (context, index) {
-                                              final item = _searchResults[index];
-                                              final isPlaying =
-                                                  _currentTrack == item;
-                                              return Container(
-                                                margin:
-                                                    const EdgeInsets.symmetric(
-                                                        vertical: 5),
-                                                child: _TVFocusableCard(
-                                                  borderRadius: 12,
-                                                  isSelected: isPlaying,
-                                                  onTap: () => _playTrackAtIndex(
-                                                      _searchResults, index),
-                                                  child: Container(
-                                                    padding: const EdgeInsets
-                                                        .symmetric(
-                                                        horizontal: 12,
-                                                        vertical: 8),
-                                                    decoration: BoxDecoration(
-                                                      color: isPlaying
-                                                          ? const Color(
-                                                              0xFF241420)
-                                                          : const Color(
-                                                              0xFF1A1822),
+                                        const SizedBox(height: 26),
+                                        buildFeaturedShortsHeroRow(
+                                          sectionTitle: 'Shorts Mais Recentes',
+                                          items: _recentShorts,
+                                          currentTrack: _currentTrack,
+                                          emptyMessage:
+                                              'Sem Shorts recentes encontrados.',
+                                          isTVMode: isTVMode,
+                                          onSelectIndex: (idx) =>
+                                              _playTrackAtIndex(
+                                                  _recentShorts, idx,
+                                                  listTitle:
+                                                      'Shorts Mais Recentes'),
+                                        ),
+                                      ],
+                                      if (_selectedTab == 1) ...[
+                                        buildSpotifyShelfRow(
+                                          sectionTitle: 'Playlists em Destaque',
+                                          items: _featuredPlaylists,
+                                          isTVMode: isTVMode,
+                                          isCircleItems: false,
+                                          onSelectItem:
+                                              _onSelectDeezerCollection,
+                                        ),
+                                        const SizedBox(height: 24),
+                                        buildSpotifyShelfRow(
+                                          sectionTitle: 'Artistas Populares',
+                                          items: _featuredArtists,
+                                          isTVMode: isTVMode,
+                                          isCircleItems: true,
+                                          onSelectItem:
+                                              _onSelectDeezerCollection,
+                                        ),
+                                        const SizedBox(height: 24),
+                                        buildSpotifyShelfRow(
+                                          sectionTitle: 'Álbuns em Destaque',
+                                          items: _featuredAlbums,
+                                          isTVMode: isTVMode,
+                                          isCircleItems: false,
+                                          onSelectItem:
+                                              _onSelectDeezerCollection,
+                                        ),
+                                        const SizedBox(height: 26),
+                                        buildTopMostListenedSection(
+                                          tracks: _topMostListened,
+                                          currentTrack: _currentTrack,
+                                          isTVMode: isTVMode,
+                                          onSelectTrack: (idx) =>
+                                              _playTrackAtIndex(
+                                                  _topMostListened, idx,
+                                                  listTitle: 'Top Mais Ouvidas'),
+                                        ),
+                                      ],
+                                      if (_selectedTab == 2) ...[
+                                        Container(
+                                          width: double.infinity,
+                                          padding: const EdgeInsets.all(20),
+                                          decoration: BoxDecoration(
+                                            color: kCardDark,
+                                            borderRadius:
+                                                BorderRadius.circular(18),
+                                            border: Border.all(
+                                                color: kPinkPrimary
+                                                    .withOpacity(0.18)),
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              SizedBox(
+                                                width: isTVMode
+                                                    ? 520
+                                                    : double.infinity,
+                                                child: TextField(
+                                                  controller: _searchController,
+                                                  style: const TextStyle(
+                                                      color: Colors.white),
+                                                  onChanged: _onSearchChanged,
+                                                  decoration: InputDecoration(
+                                                    hintText:
+                                                        'Pesquisar música ou artista',
+                                                    hintStyle: const TextStyle(
+                                                        color: Colors.white38),
+                                                    prefixIcon: const Icon(
+                                                        Icons.search,
+                                                        color: kPinkSoft),
+                                                    filled: true,
+                                                    fillColor:
+                                                        const Color(0xFF1F1C29),
+                                                    focusedBorder:
+                                                        OutlineInputBorder(
                                                       borderRadius:
                                                           BorderRadius.circular(
-                                                              11),
+                                                              30),
+                                                      borderSide:
+                                                          const BorderSide(
+                                                              color:
+                                                                  kPinkPrimary),
                                                     ),
-                                                    child: Row(
-                                                      children: [
-                                                        ClipRRect(
-                                                          borderRadius:
-                                                              BorderRadius
-                                                                  .circular(8),
-                                                          child: Image.network(
-                                                            item.coverUrl,
-                                                            width: 50,
-                                                            height: 50,
-                                                            fit: BoxFit.cover,
-                                                            errorBuilder:
-                                                                (context, error,
-                                                                    stackTrace) {
-                                                              return Container(
+                                                    enabledBorder:
+                                                        OutlineInputBorder(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              30),
+                                                      borderSide: BorderSide(
+                                                          color: kPinkPrimary
+                                                              .withOpacity(
+                                                                  0.25)),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(height: 18),
+                                              if (_isSearching)
+                                                const Padding(
+                                                  padding: EdgeInsets.all(20),
+                                                  child: CircularProgressIndicator(
+                                                      color: kPinkPrimary),
+                                                )
+                                              else if (_searchResults.isNotEmpty)
+                                                ListView.builder(
+                                                  shrinkWrap: true,
+                                                  physics:
+                                                      const NeverScrollableScrollPhysics(),
+                                                  itemCount:
+                                                      _searchResults.length,
+                                                  itemBuilder: (context, index) {
+                                                    final item =
+                                                        _searchResults[index];
+                                                    final isPlaying =
+                                                        _currentTrack == item;
+                                                    return Container(
+                                                      margin: const EdgeInsets
+                                                          .symmetric(
+                                                          vertical: 5),
+                                                      child: _TVFocusableCard(
+                                                        borderRadius: 12,
+                                                        isSelected: isPlaying,
+                                                        onTap: () =>
+                                                            _playTrackAtIndex(
+                                                                _searchResults,
+                                                                index,
+                                                                listTitle:
+                                                                    'Pesquisa'),
+                                                        child: Container(
+                                                          padding:
+                                                              const EdgeInsets
+                                                                  .symmetric(
+                                                                  horizontal:
+                                                                      12,
+                                                                  vertical: 8),
+                                                          decoration:
+                                                              BoxDecoration(
+                                                            color: isPlaying
+                                                                ? const Color(
+                                                                    0xFF241420)
+                                                                : const Color(
+                                                                    0xFF1A1822),
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                                        11),
+                                                          ),
+                                                          child: Row(
+                                                            children: [
+                                                              ClipRRect(
+                                                                borderRadius:
+                                                                    BorderRadius
+                                                                        .circular(
+                                                                            8),
+                                                                child: Image
+                                                                    .network(
+                                                                  item.coverUrl,
                                                                   width: 50,
                                                                   height: 50,
-                                                                  color: Colors
-                                                                      .white10);
-                                                            },
-                                                          ),
-                                                        ),
-                                                        const SizedBox(
-                                                            width: 12),
-                                                        Expanded(
-                                                          child: Column(
-                                                            crossAxisAlignment:
-                                                                CrossAxisAlignment
-                                                                    .start,
-                                                            children: [
-                                                              Text(
-                                                                item.title,
-                                                                maxLines: 1,
-                                                                overflow:
-                                                                    TextOverflow
-                                                                        .ellipsis,
-                                                                style:
-                                                                    const TextStyle(
-                                                                  color: Colors
-                                                                      .white,
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .bold,
-                                                                  fontSize: 14,
+                                                                  fit: BoxFit
+                                                                      .cover,
+                                                                  errorBuilder:
+                                                                      (context,
+                                                                          error,
+                                                                          stackTrace) {
+                                                                    return Container(
+                                                                        width:
+                                                                            50,
+                                                                        height:
+                                                                            50,
+                                                                        color: Colors
+                                                                            .white10);
+                                                                  },
                                                                 ),
                                                               ),
-                                                              Text(
-                                                                item.artist,
-                                                                maxLines: 1,
-                                                                overflow:
-                                                                    TextOverflow
-                                                                        .ellipsis,
-                                                                style:
-                                                                    const TextStyle(
-                                                                  color: Colors
-                                                                      .white54,
-                                                                  fontSize: 12,
+                                                              const SizedBox(
+                                                                  width: 12),
+                                                              Expanded(
+                                                                child: Column(
+                                                                  crossAxisAlignment:
+                                                                      CrossAxisAlignment
+                                                                          .start,
+                                                                  children: [
+                                                                    Text(
+                                                                      item.title,
+                                                                      maxLines:
+                                                                          1,
+                                                                      overflow:
+                                                                          TextOverflow
+                                                                              .ellipsis,
+                                                                      style:
+                                                                          const TextStyle(
+                                                                        color: Colors
+                                                                            .white,
+                                                                        fontWeight:
+                                                                            FontWeight.bold,
+                                                                        fontSize:
+                                                                            14,
+                                                                      ),
+                                                                    ),
+                                                                    Text(
+                                                                      item.artist,
+                                                                      maxLines:
+                                                                          1,
+                                                                      overflow:
+                                                                          TextOverflow
+                                                                              .ellipsis,
+                                                                      style:
+                                                                          const TextStyle(
+                                                                        color: Colors
+                                                                            .white54,
+                                                                        fontSize:
+                                                                            12,
+                                                                      ),
+                                                                    ),
+                                                                  ],
                                                                 ),
+                                                              ),
+                                                              Icon(
+                                                                isPlaying
+                                                                    ? Icons
+                                                                        .equalizer
+                                                                    : Icons
+                                                                        .play_circle_fill,
+                                                                size: 26,
+                                                                color: isPlaying
+                                                                    ? kPinkPrimary
+                                                                    : kPinkSoft,
                                                               ),
                                                             ],
                                                           ),
                                                         ),
-                                                        Icon(
-                                                          isPlaying
-                                                              ? Icons.equalizer
-                                                              : Icons
-                                                                  .play_circle_fill,
-                                                          size: 26,
-                                                          color: isPlaying
-                                                              ? kPinkPrimary
-                                                              : kPinkSoft,
-                                                        ),
-                                                      ],
-                                                    ),
-                                                  ),
+                                                      ),
+                                                    );
+                                                  },
                                                 ),
-                                              );
-                                            },
+                                            ],
                                           ),
+                                        ),
                                       ],
-                                    ),
+                                    ],
                                   ),
-                                ],
-                              ],
-                            ),
-                          ),
+                                ),
                         ),
                       ),
               ),
@@ -1699,196 +2170,6 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ),
-      bottomSheet: _currentTrack == null
-          ? null
-          : Padding(
-              padding: EdgeInsets.fromLTRB(20, 0, 20, isTVMode ? 18 : 10),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(22),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: kGlassPill,
-                      borderRadius: BorderRadius.circular(22),
-                      border: Border.all(
-                        color: kPinkPrimary.withOpacity(0.45),
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.6),
-                          blurRadius: 24,
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(10),
-                              child: Image.network(
-                                _currentTrack!.coverUrl,
-                                width: 44,
-                                height: 44,
-                                fit: BoxFit.cover,
-                                errorBuilder: (context, error, stackTrace) {
-                                  return Container(
-                                    width: 44,
-                                    height: 44,
-                                    color: Colors.white12,
-                                  );
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _currentTrack!.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                  Text(
-                                    _currentTrack!.artist,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Colors.white60,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: 'Anterior',
-                              icon: const Icon(Icons.skip_previous_rounded,
-                                  color: Colors.white),
-                              onPressed: _currentTrackIndex > 0
-                                  ? _playPreviousTrack
-                                  : null,
-                            ),
-                            IconButton(
-                              tooltip: hasInitializedVideo &&
-                                      _controller!.value.isPlaying
-                                  ? 'Pausar'
-                                  : 'Reproduzir',
-                              icon: Icon(
-                                hasInitializedVideo &&
-                                        _controller!.value.isPlaying
-                                    ? Icons.pause_circle_filled_rounded
-                                    : Icons.play_circle_filled_rounded,
-                                color: kPinkPrimary,
-                                size: 32,
-                              ),
-                              onPressed:
-                                  hasInitializedVideo ? _togglePlayPause : null,
-                            ),
-                            IconButton(
-                              tooltip: 'Próximo',
-                              icon: const Icon(Icons.skip_next_rounded,
-                                  color: Colors.white),
-                              onPressed: _currentTrackIndex <
-                                      _currentActiveList.length - 1
-                                  ? _playNextTrack
-                                  : null,
-                            ),
-                            IconButton(
-                              tooltip: 'Fechar',
-                              icon: const Icon(Icons.close_rounded,
-                                  color: Colors.white70, size: 20),
-                              onPressed: _closePlayer,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          height: playerHeight,
-                          child: Center(
-                            child: _isLoadingPlayer || !hasInitializedVideo
-                                ? const CircularProgressIndicator(
-                                    color: kPinkPrimary)
-                                : ClipRRect(
-                                    borderRadius: BorderRadius.circular(14),
-                                    child: AspectRatio(
-                                      aspectRatio: currentAspectRatio,
-                                      child: VideoPlayer(_controller!),
-                                    ),
-                                  ),
-                          ),
-                        ),
-                        if (hasInitializedVideo && durationMs > 0) ...[
-                          const SizedBox(height: 4),
-                          Row(
-                            children: [
-                              Text(
-                                _formatDuration(Duration(
-                                    milliseconds: sliderValue.round())),
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              Expanded(
-                                child: SliderTheme(
-                                  data: SliderTheme.of(context).copyWith(
-                                    activeTrackColor: kPinkPrimary,
-                                    inactiveTrackColor: Colors.white24,
-                                    thumbColor: Colors.white,
-                                    overlayColor:
-                                        kPinkPrimary.withOpacity(0.25),
-                                    trackHeight: 3,
-                                    thumbShape: const RoundSliderThumbShape(
-                                        enabledThumbRadius: 6),
-                                  ),
-                                  child: Slider(
-                                    min: 0,
-                                    max: sliderMax,
-                                    value: sliderValue,
-                                    onChangeStart: (val) {
-                                      setState(() {
-                                        _isDraggingTimeline = true;
-                                        _dragPositionMs = val;
-                                      });
-                                    },
-                                    onChanged: (val) {
-                                      setState(() {
-                                        _dragPositionMs = val;
-                                      });
-                                    },
-                                    onChangeEnd: _seekToMilliseconds,
-                                  ),
-                                ),
-                              ),
-                              Text(
-                                _formatDuration(
-                                    Duration(milliseconds: durationMs)),
-                                style: const TextStyle(
-                                  color: Colors.white54,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
     );
   }
 }
