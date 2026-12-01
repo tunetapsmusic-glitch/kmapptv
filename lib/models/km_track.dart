@@ -18,4 +18,18 @@ class KMTrack {
   });
 }
 
-typedef DeezerPlaylistsMap = Map<String, List<KMTrack>>;
+class KMPlaylist {
+  final String id;
+  final String name;
+  final String subtitle;
+  final String coverUrl;
+  final List<KMTrack> tracks;
+
+  KMPlaylist({
+    required this.id,
+    required this.name,
+    required this.subtitle,
+    required this.coverUrl,
+    required this.tracks,
+  });
+}
