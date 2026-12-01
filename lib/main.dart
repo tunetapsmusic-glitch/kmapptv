@@ -309,8 +309,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
       if (videoId == null || videoId.isEmpty) {
         final query = track.isShort
-            ? '${track.title} ${track.artist} short'
-            : '${track.title} ${track.artist} official video';
+            ? '${track.title}${track.artist} short'
+            : '${track.title}${track.artist} official video';
         final results = await _yt.search.search(query);
         if (results.isNotEmpty) {
           videoId = results.first.id.value;
@@ -876,47 +876,4 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ),
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                          child: Text(
-                            item.artist,
-                            maxLines: 1,
-                            textAlign: TextAlign.center,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white54,
-                              fontSize: 11,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _navButton(String label, int index) {
-    final bool isSelected = _selectedTab == index;
-    return Focus(
-      child: TextButton(
-        style: TextButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        ),
-        onPressed: () => setState(() => _selectedTab = index),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: isSelected ? Colors.white : Colors.white38,
-            fontSize: 15,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-          ),
-        ),
-      ),
-    );
-  }
-}
+                          padding: const EdgeInsets.fromLTRB(8
