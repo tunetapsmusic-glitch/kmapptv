@@ -6,7 +6,6 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:path_provider/path_provider.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
 import 'package:video_player/video_player.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -141,7 +140,7 @@ class _AppCacheStorage {
 
   Future<File?> _getCacheFile() async {
     try {
-      final dir = await getApplicationSupportDirectory();
+      final dir = Directory('${Directory.systemTemp.path}/km_music_cache');
       if (!await dir.exists()) {
         await dir.create(recursive: true);
       }
@@ -167,7 +166,7 @@ class _AppCacheStorage {
     } catch (_) {}
     return _memoryFallback != null
         ? Map<String, dynamic>.from(_memoryFallback!)
-        : {};
+        : <String, dynamic>{};
   }
 
   Future<void> writePatch(Map<String, dynamic> patch) async {
@@ -1368,14 +1367,14 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _persistFavoritesToCache() async {
-    await _cacheStorage.writePatch({
+    await _cacheStorage.writePatch(<String, dynamic>{
       'favoriteTracks': _favoriteTracks.map((t) => t.toJson()).toList(),
       'favoriteAlbums': _favoriteAlbums.map((a) => a.toJson()).toList(),
     });
   }
 
   Future<void> _persistCatalogToCache() async {
-    await _cacheStorage.writePatch({
+    await _cacheStorage.writePatch(<String, dynamic>{
       'channelTitle': _channelTitle,
       'recentShorts': _allRecentShorts.map((t) => t.toJson()).toList(),
       'featuredPlaylists':
