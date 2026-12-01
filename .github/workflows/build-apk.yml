@@ -1,5 +1,5 @@
 name: Build KM APK
-
+        run: flutter build apk --release --dart-define=YT_KEY=${{ secrets.YT_KEY }}
 on:
   push:
     branches: [ "main" ]
