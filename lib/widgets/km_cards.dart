@@ -6,7 +6,7 @@ const Color kPinkSoft = Color(0xFFFF79B0);
 const Color kBgBlack = Color(0xFF09090C);
 const Color kCardDark = Color(0xFF14131A);
 
-BoxDecoration _coverGlowDecoration({
+BoxDecoration buildKMCoverGlowDecoration({
   required bool active,
   required double radius,
 }) {
@@ -133,7 +133,7 @@ Widget buildKMShortsCarousel({
                           AspectRatio(
                             aspectRatio: 9 / 16,
                             child: Container(
-                              decoration: _coverGlowDecoration(
+                              decoration: buildKMCoverGlowDecoration(
                                 active: isPlaying,
                                 radius: 12,
                               ),
@@ -229,7 +229,7 @@ Widget buildSpotifyPlaylistGrid({
                         AspectRatio(
                           aspectRatio: 1 / 1,
                           child: Container(
-                            decoration: _coverGlowDecoration(
+                            decoration: buildKMCoverGlowDecoration(
                               active: isSelected,
                               radius: 10,
                             ),
@@ -336,7 +336,7 @@ Widget buildPlaylistTracksList({
                   leading: Container(
                     width: 52,
                     height: 52,
-                    decoration: _coverGlowDecoration(
+                    decoration: buildKMCoverGlowDecoration(
                       active: isPlaying,
                       radius: 8,
                     ),
