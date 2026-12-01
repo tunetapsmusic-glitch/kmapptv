@@ -73,6 +73,7 @@ class _TVFocusableCard extends StatefulWidget {
   final VoidCallback onTap;
   final bool isSelected;
   final double borderRadius;
+  final bool autofocus;
 
   const _TVFocusableCard({
     Key? key,
@@ -80,6 +81,7 @@ class _TVFocusableCard extends StatefulWidget {
     required this.onTap,
     this.isSelected = false,
     this.borderRadius = 18,
+    this.autofocus = false,
   }) : super(key: key);
 
   @override
@@ -89,21 +91,45 @@ class _TVFocusableCard extends StatefulWidget {
 class _TVFocusableCardState extends State<_TVFocusableCard> {
   bool _hasFocus = false;
 
+  void _handleFocusChange(bool focused) {
+    setState(() => _hasFocus = focused);
+    if (focused && mounted) {
+      Scrollable.ensureVisible(
+        context,
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOutCubic,
+        alignment: 0.35,
+      );
+    }
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent) {
+      final key = event.logicalKey;
+      if (key == LogicalKeyboardKey.select ||
+          key == LogicalKeyboardKey.enter ||
+          key == LogicalKeyboardKey.gameButtonA) {
+        widget.onTap();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowLeft ||
+          key == LogicalKeyboardKey.arrowRight ||
+          key == LogicalKeyboardKey.arrowUp ||
+          key == LogicalKeyboardKey.arrowDown) {
+        return KeyEventResult.ignored;
+      }
+    }
+    return KeyEventResult.ignored;
+  }
+
   @override
   Widget build(BuildContext context) {
     return Focus(
-      onFocusChange: (focused) => setState(() => _hasFocus = focused),
-      onKeyEvent: (node, event) {
-        if (event is KeyDownEvent &&
-            (event.logicalKey == LogicalKeyboardKey.select ||
-                event.logicalKey == LogicalKeyboardKey.enter)) {
-          widget.onTap();
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
+      autofocus: widget.autofocus,
+      onFocusChange: _handleFocusChange,
+      onKeyEvent: _handleKeyEvent,
       child: AnimatedScale(
-        scale: _hasFocus ? 1.04 : 1.0,
+        scale: _hasFocus ? 1.05 : 1.0,
         duration: const Duration(milliseconds: 140),
         curve: Curves.easeOutCubic,
         child: InkWell(
@@ -115,18 +141,18 @@ class _TVFocusableCardState extends State<_TVFocusableCard> {
               borderRadius: BorderRadius.circular(widget.borderRadius),
               border: Border.all(
                 color: _hasFocus
-                    ? Colors.white
+                    ? kPinkSoft
                     : (widget.isSelected
                         ? kPinkPrimary
-                        : kPinkSoft.withOpacity(0.26)),
+                        : kPinkSoft.withOpacity(0.24)),
                 width: _hasFocus ? 2.5 : (widget.isSelected ? 2.0 : 1.0),
               ),
               boxShadow: [
                 BoxShadow(
                   color: _hasFocus
-                      ? kPinkPrimary.withOpacity(0.55)
+                      ? kPinkPrimary.withOpacity(0.58)
                       : kPinkPrimary
-                          .withOpacity(widget.isSelected ? 0.45 : 0.14),
+                          .withOpacity(widget.isSelected ? 0.42 : 0.12),
                   blurRadius: _hasFocus ? 24 : 14,
                   spreadRadius: _hasFocus ? 2 : 0,
                 ),
@@ -140,7 +166,7 @@ class _TVFocusableCardState extends State<_TVFocusableCard> {
   }
 }
 
-Widget _buildYouTubeSubscribeButton({
+Widget _buildChannelSubscribeButton({
   required VoidCallback onTap,
   required bool compact,
 }) {
@@ -151,21 +177,27 @@ Widget _buildYouTubeSubscribeButton({
       onTap: onTap,
       child: Ink(
         padding: EdgeInsets.symmetric(
-          horizontal: compact ? 12 : 14,
+          horizontal: compact ? 12 : 15,
           vertical: compact ? 7 : 8,
         ),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFFFF0033), Color(0xFFB80024)],
+          gradient: LinearGradient(
+            colors: [
+              kPinkPrimary.withOpacity(0.32),
+              const Color(0xFF281024),
+            ],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
           borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: Colors.white.withOpacity(0.22)),
+          border: Border.all(
+            color: kPinkSoft.withOpacity(0.65),
+            width: 1.1,
+          ),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFFFF0033).withOpacity(0.35),
-              blurRadius: 12,
+              color: kPinkPrimary.withOpacity(0.28),
+              blurRadius: 14,
               offset: const Offset(0, 4),
             ),
           ],
@@ -177,14 +209,18 @@ Widget _buildYouTubeSubscribeButton({
               width: compact ? 20 : 22,
               height: compact ? 15 : 16,
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(4),
+                gradient: const LinearGradient(
+                  colors: [kPinkPrimary, kPinkSoft],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(5),
               ),
               child: const Center(
                 child: Icon(
                   Icons.play_arrow_rounded,
                   size: 13,
-                  color: Color(0xFFFF0033),
+                  color: Colors.white,
                 ),
               ),
             ),
@@ -194,7 +230,8 @@ Widget _buildYouTubeSubscribeButton({
               style: TextStyle(
                 color: Colors.white,
                 fontSize: compact ? 12.5 : 13,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.2,
               ),
             ),
           ],
@@ -219,7 +256,7 @@ Widget buildTVTopCapsuleNav({
         decoration: BoxDecoration(
           color: kGlassPill,
           borderRadius: BorderRadius.circular(32),
-          border: Border.all(color: Colors.white12),
+          border: Border.all(color: kPinkSoft.withOpacity(0.22)),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withOpacity(0.45),
@@ -244,7 +281,7 @@ Widget buildTVTopCapsuleNav({
                         horizontal: 18, vertical: 8),
                     decoration: BoxDecoration(
                       color: active
-                          ? Colors.white.withOpacity(0.14)
+                          ? kPinkPrimary.withOpacity(0.24)
                           : Colors.transparent,
                       borderRadius: BorderRadius.circular(24),
                     ),
@@ -264,7 +301,7 @@ Widget buildTVTopCapsuleNav({
             _TVFocusableCard(
               borderRadius: 24,
               onTap: onSubscribe,
-              child: _buildYouTubeSubscribeButton(
+              child: _buildChannelSubscribeButton(
                 onTap: onSubscribe,
                 compact: false,
               ),
@@ -282,6 +319,7 @@ Widget buildSpotifyShelfRow({
   required bool isTVMode,
   required bool isCircleItems,
   required void Function(KMCollectionItem item) onSelectItem,
+  bool autofocusFirst = false,
 }) {
   final double cardWidth = isTVMode ? 196.0 : 148.0;
   final double artSize = isTVMode ? 176.0 : 132.0;
@@ -343,6 +381,7 @@ Widget buildSpotifyShelfRow({
                       width: artSize,
                       height: artSize,
                       child: _TVFocusableCard(
+                        autofocus: autofocusFirst && index == 0,
                         borderRadius: isCircleItems ? artSize / 2 : 16,
                         onTap: () => onSelectItem(item),
                         child: ClipRRect(
@@ -405,6 +444,7 @@ Widget buildRecentShortsVerticalFeed({
   required bool isTVMode,
   required bool isLoadingMore,
   required void Function(int index) onSelectIndex,
+  bool autofocusFirst = false,
 }) {
   final int crossAxisCount = isTVMode ? 4 : 2;
   final double childAspectRatio = isTVMode ? 0.72 : 0.68;
@@ -466,6 +506,7 @@ Widget buildRecentShortsVerticalFeed({
             final item = items[index];
             final isPlaying = currentTrack == item;
             return _TVFocusableCard(
+              autofocus: autofocusFirst && index == 0,
               borderRadius: 18,
               isSelected: isPlaying,
               onTap: () => onSelectIndex(index),
@@ -828,7 +869,8 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isSearching = false;
   bool _isLoadingPlayer = false;
   bool _isDraggingTimeline = false;
-  bool _isShortExpanded = false;
+  bool _isPlayerMinimized = false;
+  bool _isPlayerExpanded = false;
   double _dragPositionMs = 0;
   int _selectedTab = 0;
 
@@ -843,7 +885,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _onHomeScroll() {
-    if (_selectedTab != 0 || _currentTrack != null) return;
+    if (_selectedTab != 0) return;
     if (!_homeScrollController.hasClients) return;
     final pos = _homeScrollController.position;
     if (pos.pixels >= pos.maxScrollExtent - 240) {
@@ -867,23 +909,15 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  Future<void> _onSelectTab(int tabIndex) async {
-    if (_currentTrack != null) {
-      await _controller?.dispose();
-      _controller = null;
-    }
-    if (mounted) {
-      setState(() {
-        _selectedTab = tabIndex;
-        _currentTrack = null;
-        _currentActiveList = [];
-        _currentTrackIndex = -1;
-        _activeCollectionTitle = '';
-        _isLoadingPlayer = false;
-        _isDraggingTimeline = false;
-        _isShortExpanded = false;
-      });
-    }
+  void _onSelectTab(int tabIndex) {
+    if (!mounted) return;
+    setState(() {
+      _selectedTab = tabIndex;
+      if (_currentTrack != null) {
+        _isPlayerMinimized = true;
+        _isPlayerExpanded = false;
+      }
+    });
   }
 
   Future<void> _loadAllData() async {
@@ -1454,7 +1488,8 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       _isLoadingPlayer = true;
       _isDraggingTimeline = false;
-      _isShortExpanded = false;
+      _isPlayerMinimized = false;
+      _isPlayerExpanded = false;
       _dragPositionMs = 0;
     });
 
@@ -1538,7 +1573,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _activeCollectionTitle = '';
         _isLoadingPlayer = false;
         _isDraggingTimeline = false;
-        _isShortExpanded = false;
+        _isPlayerMinimized = false;
+        _isPlayerExpanded = false;
       });
     }
   }
@@ -1558,6 +1594,191 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
+  Widget _buildFloatingSpotifyMiniPlayer({
+    required bool hasInitializedVideo,
+    required int durationMs,
+    required double sliderMax,
+    required double sliderValue,
+    required double currentAspectRatio,
+    required bool isTVMode,
+  }) {
+    final track = _currentTrack!;
+    final bool isPlaying = hasInitializedVideo && _controller!.value.isPlaying;
+    final double progressFraction =
+        durationMs > 0 ? (sliderValue / sliderMax).clamp(0.0, 1.0) : 0.0;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(isTVMode ? 28 : 14, 4, isTVMode ? 28 : 14, 10),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  const Color(0xFF231322).withOpacity(0.95),
+                  const Color(0xFF14111C).withOpacity(0.96),
+                ],
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+              ),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: kPinkPrimary.withOpacity(0.42)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.72),
+                  blurRadius: 22,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 8, 8, 6),
+                  child: Row(
+                    children: [
+                      _TVFocusableCard(
+                        borderRadius: 12,
+                        onTap: () => setState(() => _isPlayerMinimized = false),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(11),
+                          child: SizedBox(
+                            width: track.isShort ? 44 : 70,
+                            height: 48,
+                            child: _isLoadingPlayer || !hasInitializedVideo
+                                ? Image.network(
+                                    track.coverUrl,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) =>
+                                        Container(color: Colors.white12),
+                                  )
+                                : FittedBox(
+                                    fit: BoxFit.cover,
+                                    child: SizedBox(
+                                      width: currentAspectRatio * 48,
+                                      height: 48,
+                                      child: VideoPlayer(_controller!),
+                                    ),
+                                  ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: InkWell(
+                          onTap: () =>
+                              setState(() => _isPlayerMinimized = false),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                track.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                track.artist,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white60,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      _TVFocusableCard(
+                        borderRadius: 24,
+                        onTap: hasInitializedVideo ? _togglePlayPause : () {},
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: kPinkPrimary.withOpacity(0.18),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            isPlaying
+                                ? Icons.pause_rounded
+                                : Icons.play_arrow_rounded,
+                            color: kPinkSoft,
+                            size: 26,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      _TVFocusableCard(
+                        borderRadius: 20,
+                        onTap: () => setState(() {
+                          _isPlayerMinimized = false;
+                          _isPlayerExpanded = true;
+                        }),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.07),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: const Icon(
+                            Icons.open_in_full_rounded,
+                            color: Colors.white,
+                            size: 18,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      _TVFocusableCard(
+                        borderRadius: 20,
+                        onTap: _closePlayer,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.04),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: const Icon(
+                            Icons.close_rounded,
+                            color: Colors.white60,
+                            size: 18,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                ClipRRect(
+                  borderRadius: const BorderRadius.vertical(
+                      bottom: Radius.circular(18)),
+                  child: LinearProgressIndicator(
+                    value: progressFraction,
+                    minHeight: 3,
+                    backgroundColor: Colors.white12,
+                    valueColor:
+                        const AlwaysStoppedAnimation<Color>(kPinkPrimary),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildTopPlayerAndQueueView({
     required BuildContext context,
     required bool isTVMode,
@@ -1569,8 +1790,7 @@ class _HomeScreenState extends State<HomeScreen> {
     required double currentAspectRatio,
   }) {
     final track = _currentTrack!;
-    final bool showExpandButton = track.isShort;
-    final double effectivePlayerHeight = (track.isShort && _isShortExpanded)
+    final double effectivePlayerHeight = _isPlayerExpanded
         ? (MediaQuery.of(context).size.height * 0.56).clamp(280.0, 560.0)
         : playerHeight;
 
@@ -1582,8 +1802,9 @@ class _HomeScreenState extends State<HomeScreen> {
           Row(
             children: [
               _TVFocusableCard(
+                autofocus: isTVMode,
                 borderRadius: 20,
-                onTap: _closePlayer,
+                onTap: () => setState(() => _isPlayerMinimized = true),
                 child: Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -1594,11 +1815,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.arrow_back_rounded,
+                      Icon(Icons.minimize_rounded,
                           color: Colors.white, size: 18),
                       SizedBox(width: 6),
                       Text(
-                        'Voltar',
+                        'Diminuir',
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 13,
@@ -1624,43 +1845,42 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ),
-              if (showExpandButton)
-                _TVFocusableCard(
-                  borderRadius: 20,
-                  onTap: () =>
-                      setState(() => _isShortExpanded = !_isShortExpanded),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: _isShortExpanded
-                          ? kPinkPrimary.withOpacity(0.28)
-                          : kCardDark,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          _isShortExpanded
-                              ? Icons.close_fullscreen_rounded
-                              : Icons.open_in_full_rounded,
+              _TVFocusableCard(
+                borderRadius: 20,
+                onTap: () =>
+                    setState(() => _isPlayerExpanded = !_isPlayerExpanded),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: _isPlayerExpanded
+                        ? kPinkPrimary.withOpacity(0.28)
+                        : kCardDark,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _isPlayerExpanded
+                            ? Icons.close_fullscreen_rounded
+                            : Icons.open_in_full_rounded,
+                        color: Colors.white,
+                        size: 16,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        _isPlayerExpanded ? 'Normal' : 'Expandir',
+                        style: const TextStyle(
                           color: Colors.white,
-                          size: 16,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
                         ),
-                        const SizedBox(width: 6),
-                        Text(
-                          _isShortExpanded ? 'Reduzir' : 'Expandir',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
+              ),
             ],
           ),
           const SizedBox(height: 14),
@@ -2055,7 +2275,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                           ),
                           const Spacer(),
-                          _buildYouTubeSubscribeButton(
+                          _buildChannelSubscribeButton(
                             onTap: _openSubscribeLink,
                             compact: true,
                           ),
@@ -2069,7 +2289,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     : Center(
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 1280),
-                          child: _currentTrack != null
+                          child: (_currentTrack != null && !_isPlayerMinimized)
                               ? _buildTopPlayerAndQueueView(
                                   context: context,
                                   isTVMode: isTVMode,
@@ -2091,6 +2311,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     children: [
                                       if (_selectedTab == 0)
                                         buildRecentShortsVerticalFeed(
+                                          autofocusFirst: isTVMode,
                                           sectionTitle: 'Shorts Mais Recentes',
                                           items: _visibleRecentShorts,
                                           currentTrack: _currentTrack,
@@ -2106,6 +2327,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                         ),
                                       if (_selectedTab == 1) ...[
                                         buildSpotifyShelfRow(
+                                          autofocusFirst: isTVMode,
                                           sectionTitle: 'Playlists em Destaque',
                                           items: _featuredPlaylists,
                                           isTVMode: isTVMode,
@@ -2163,6 +2385,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                                     ? 520
                                                     : double.infinity,
                                                 child: TextField(
+                                                  autofocus: isTVMode,
                                                   controller: _searchController,
                                                   style: const TextStyle(
                                                       color: Colors.white),
@@ -2351,6 +2574,18 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
               ),
+              if (_currentTrack != null && _isPlayerMinimized)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1280),
+                  child: _buildFloatingSpotifyMiniPlayer(
+                    hasInitializedVideo: hasInitializedVideo,
+                    durationMs: durationMs,
+                    sliderMax: sliderMax,
+                    sliderValue: sliderValue,
+                    currentAspectRatio: currentAspectRatio,
+                    isTVMode: isTVMode,
+                  ),
+                ),
             ],
           ),
         ),
