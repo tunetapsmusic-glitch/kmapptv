@@ -6,6 +6,8 @@ import 'package:http/http.dart' as http;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
 import 'package:video_player/video_player.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'models/km_track.dart';
+import 'widgets/km_cards.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -37,28 +39,6 @@ class KMApp extends StatelessWidget {
     );
   }
 }
-
-class KMTrack {
-  final String title;
-  final String artist;
-  final String coverUrl;
-  final bool isShort;
-  final String category;
-  final int viewCount;
-  String? youtubeVideoId;
-
-  KMTrack({
-    required this.title,
-    required this.artist,
-    required this.coverUrl,
-    required this.isShort,
-    this.category = 'Chart',
-    this.viewCount = 0,
-    this.youtubeVideoId,
-  });
-}
-
-typedef DeezerPlaylistsMap = Map<String, List<KMTrack>>;
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({Key? key}) : super(key: key);
@@ -101,11 +81,9 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _loadAllData() async {
     try {
       final channelShorts = await _loadChannelShorts();
-
       final recentList = List<KMTrack>.from(channelShorts);
       final popularList = List<KMTrack>.from(channelShorts)
         ..sort((a, b) => b.viewCount.compareTo(a.viewCount));
-
       final playlistsMap = await _loadDeezerPlaylists();
 
       if (mounted) {
@@ -117,9 +95,7 @@ class _HomeScreenState extends State<HomeScreen> {
         });
       }
     } catch (_) {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -194,9 +170,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final rawTop = data['tracks']?['data'];
         if (rawTop is List) {
           final topTracks = _parseDeezerTracks(rawTop, 'Top 50 Global');
-          if (topTracks.isNotEmpty) {
-            playlists['Top 50 Global'] = topTracks;
-          }
+          if (topTracks.isNotEmpty) playlists['Top 50 Global'] = topTracks;
         }
       }
     } catch (_) {}
@@ -218,9 +192,7 @@ class _HomeScreenState extends State<HomeScreen> {
           final rawData = decoded['data'];
           if (rawData is List) {
             final parsed = _parseDeezerTracks(rawData, entry.key);
-            if (parsed.isNotEmpty) {
-              playlists[entry.key] = parsed;
-            }
+            if (parsed.isNotEmpty) playlists[entry.key] = parsed;
           }
         }
       } catch (_) {}
@@ -271,7 +243,6 @@ class _HomeScreenState extends State<HomeScreen> {
       final encoded = Uri.encodeComponent(query);
       final res = await http
           .get(Uri.parse('https://api.deezer.com/search?q=$encoded&limit=20'));
-
       List<KMTrack> searchList = [];
       if (res.statusCode == 200) {
         final decoded = json.decode(res.body);
@@ -280,7 +251,6 @@ class _HomeScreenState extends State<HomeScreen> {
           searchList = _parseDeezerTracks(rawData, 'Pesquisa');
         }
       }
-
       if (mounted) {
         setState(() {
           _searchResults = searchList;
@@ -294,7 +264,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _playTrackAtIndex(List<KMTrack> trackList, int index) async {
     if (index < 0 || index >= trackList.length) return;
-
     final track = trackList[index];
     setState(() {
       _currentActiveList = trackList;
@@ -308,11 +277,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
     try {
       String? videoId = track.youtubeVideoId;
-
       if (videoId == null || videoId.isEmpty) {
         final query = track.isShort
-            ? '${track.title}${track.artist} short'
-            : '${track.title}${track.artist} official video';
+            ? '${track.title} ${track.artist} short'
+            : '${track.title} ${track.artist} official video';
         final results = await _yt.search.search(query);
         if (results.isNotEmpty) {
           videoId = results.first.id.value;
@@ -323,7 +291,6 @@ class _HomeScreenState extends State<HomeScreen> {
       if (videoId != null && videoId.isNotEmpty) {
         final manifest = await _yt.videos.streamsClient.getManifest(videoId);
         final streamUrl = manifest.muxed.withHighestBitrate().url.toString();
-
         _controller = VideoPlayerController.networkUrl(Uri.parse(streamUrl));
         await _controller!.initialize();
         await _controller!.play();
@@ -331,9 +298,7 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     } catch (_) {}
 
-    if (mounted) {
-      setState(() => _isLoadingPlayer = false);
-    }
+    if (mounted) setState(() => _isLoadingPlayer = false);
   }
 
   void _playNextTrack() {
@@ -363,8 +328,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _openSubscribeLink() async {
-    final Uri url = Uri.parse(_subscribeUrl);
-    await launchUrl(url, mode: LaunchMode.externalApplication);
+    await launchUrl(Uri.parse(_subscribeUrl),
+        mode: LaunchMode.externalApplication);
   }
 
   @override
@@ -407,9 +372,21 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                     const SizedBox(width: 24),
-                    _navButton('Início', 0),
-                    _navButton('Charts', 1),
-                    _navButton('Pesquisa', 2),
+                    buildKMNavButton(
+                      label: 'Início',
+                      isSelected: _selectedTab == 0,
+                      onPressed: () => setState(() => _selectedTab = 0),
+                    ),
+                    buildKMNavButton(
+                      label: 'Charts',
+                      isSelected: _selectedTab == 1,
+                      onPressed: () => setState(() => _selectedTab = 1),
+                    ),
+                    buildKMNavButton(
+                      label: 'Pesquisa',
+                      isSelected: _selectedTab == 2,
+                      onPressed: () => setState(() => _selectedTab = 2),
+                    ),
                     const Spacer(),
                     Padding(
                       padding: const EdgeInsets.only(right: 6),
@@ -456,17 +433,14 @@ class _HomeScreenState extends State<HomeScreen> {
                           children: [
                             ClipRRect(
                               borderRadius: BorderRadius.circular(6),
-                              child: AspectRatio(
-                                aspectRatio: 1 / 1,
-                                child: SizedBox(
-                                  width: 36,
-                                  height: 36,
-                                  child: Image.network(
-                                    _currentTrack!.coverUrl,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) =>
-                                        Container(color: Colors.white10),
-                                  ),
+                              child: SizedBox(
+                                width: 36,
+                                height: 36,
+                                child: Image.network(
+                                  _currentTrack!.coverUrl,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) =>
+                                      Container(color: Colors.white10),
                                 ),
                               ),
                             ),
@@ -553,25 +527,36 @@ class _HomeScreenState extends State<HomeScreen> {
                               crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
                                 if (_selectedTab == 0) ...[
-                                  _buildShortsCarousel(
-                                      'Shorts Mais Recentes', _recentShorts),
+                                  buildKMShortsCarousel(
+                                    sectionTitle: 'Shorts Mais Recentes',
+                                    items: _recentShorts,
+                                    currentTrack: _currentTrack,
+                                    onSelectIndex: (idx) =>
+                                        _playTrackAtIndex(_recentShorts, idx),
+                                  ),
                                   const SizedBox(height: 28),
-                                  _buildShortsCarousel(
-                                      'Shorts Mais Populares', _popularShorts),
+                                  buildKMShortsCarousel(
+                                    sectionTitle: 'Shorts Mais Populares',
+                                    items: _popularShorts,
+                                    currentTrack: _currentTrack,
+                                    onSelectIndex: (idx) =>
+                                        _playTrackAtIndex(_popularShorts, idx),
+                                  ),
                                 ],
-                                if (_selectedTab == 1) ...[
-                                  ..._deezerPlaylists.entries.map((entry) {
-                                    return Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.center,
-                                      children: [
-                                        _buildSquareChartCarousel(
-                                            entry.key, entry.value),
-                                        const SizedBox(height: 26),
-                                      ],
-                                    );
-                                  }).toList(),
-                                ],
+                                if (_selectedTab == 1)
+                                  ..._deezerPlaylists.entries.map(
+                                    (entry) => Padding(
+                                      padding:
+                                          const EdgeInsets.only(bottom: 26),
+                                      child: buildKMSquareChartCarousel(
+                                        playlistTitle: entry.key,
+                                        items: entry.value,
+                                        currentTrack: _currentTrack,
+                                        onSelectIndex: (idx) =>
+                                            _playTrackAtIndex(entry.value, idx),
+                                      ),
+                                    ),
+                                  ),
                                 if (_selectedTab == 2) ...[
                                   SizedBox(
                                     width: isTVMode ? 520 : double.infinity,
@@ -639,21 +624,17 @@ class _HomeScreenState extends State<HomeScreen> {
                                               leading: SizedBox(
                                                 width: 56,
                                                 height: 56,
-                                                child: AspectRatio(
-                                                  aspectRatio: 1 / 1,
-                                                  child: ClipRRect(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            8),
-                                                    child: Image.network(
-                                                      item.coverUrl,
-                                                      fit: BoxFit.cover,
-                                                      errorBuilder:
-                                                          (_, __, ___) =>
-                                                              Container(
-                                                                  color: Colors
-                                                                      .white10),
-                                                    ),
+                                                child: ClipRRect(
+                                                  borderRadius:
+                                                      BorderRadius.circular(8),
+                                                  child: Image.network(
+                                                    item.coverUrl,
+                                                    fit: BoxFit.cover,
+                                                    errorBuilder:
+                                                        (_, __, ___) =>
+                                                            Container(
+                                                                color: Colors
+                                                                    .white10),
                                                   ),
                                                 ),
                                               ),
@@ -704,56 +685,4 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
-
-  Widget _buildShortsCarousel(String sectionTitle, List<KMTrack> items) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Text(
-          sectionTitle,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 19,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 12),
-        if (items.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
-            child: Text(
-              'A carregar Shorts do canal...',
-              style: TextStyle(color: Colors.white54, fontSize: 13),
-            ),
-          )
-        else
-          SizedBox(
-            height: 225,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              itemCount: items.length,
-              itemBuilder: (context, index) {
-                final item = items[index];
-                final isPlaying = _currentTrack == item;
-                return Focus(
-                  child: Container(
-                    width: 118,
-                    margin: const EdgeInsets.symmetric(horizontal: 7),
-                    child: GestureDetector(
-                      onTap: () => _playTrackAtIndex(items, index),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          AspectRatio(
-                            aspectRatio: 9 / 16,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: isPlaying
-                                      ? const Color(0xFF1DB954)
-                                      : Colors.white24,
-                                  width: isPlaying ? 2 : 1,
-                                ),
+}
