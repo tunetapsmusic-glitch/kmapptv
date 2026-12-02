@@ -1560,22 +1560,31 @@ class _HomeScreenState extends State<HomeScreen>
       }
     }
     // Corrige títulos vazios/IDs devolvidos por alguns uploads na API.
-    final missingTitles = out.where((t) =>
-        t.title.trim().isEmpty ||
-        RegExp(r'^Kabana Master Music · Short #\d+').hasMatch(t.title));
-    for (final track in missingTitles.toList()) {
+    final missingTitles = out
+        .where((t) =>
+            t.title.trim().isEmpty ||
+            RegExp(r' · Short #\d+$').hasMatch(t.title))
+        .take(16)
+        .toList();
+    // Pedidos em paralelo para não atrasar o carregamento inicial dos Shorts.
+    final repairedTitles = await Future.wait(missingTitles.map((track) async {
       final id = track.youtubeVideoId;
-      if (id == null || id.isEmpty) continue;
-      final resolvedTitle = await _fetchShortTitleFromOEmbed(id);
-      if (resolvedTitle.isNotEmpty) {
-        final index = out.indexOf(track);
+      if (id == null || id.isEmpty) return '';
+      return _fetchShortTitleFromOEmbed(id);
+    }));
+    for (var i = 0; i < missingTitles.length; i++) {
+      final resolvedTitle = repairedTitles[i];
+      if (resolvedTitle.isEmpty) continue;
+      final track = missingTitles[i];
+      final index = out.indexOf(track);
+      if (index >= 0) {
         out[index] = KMTrack(
           title: resolvedTitle,
           artist: track.artist,
           coverUrl: track.coverUrl,
           isShort: true,
           category: track.category,
-          youtubeVideoId: id,
+          youtubeVideoId: track.youtubeVideoId,
         );
       }
     }
