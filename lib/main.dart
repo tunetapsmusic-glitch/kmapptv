@@ -2191,15 +2191,6 @@ class _HomeScreenState extends State<HomeScreen>
       if (seq != _playSeq || !mounted || _ytPlayer != player) return;
       await player.loadVideoById(videoId: videoId);
 
-      // Desativa explicitamente a faixa de legendas do módulo Captions do IFrame.
-      // enableCaption:false esconde/impede a opção de legendas na interface,
-      // enquanto setOption com uma faixa vazia pede ao YouTube para não selecionar
-      // uma faixa de legendas automática para este vídeo.
-      try {
-        await player.setOption('captions', 'track', <String, String>{});
-      } catch (captionError) {
-        debugPrint('[KM captions] Could not disable YouTube captions: $captionError');
-      }
 
       // O YouTube IFrame seleciona a melhor qualidade disponível automaticamente.
       // youtube_player_iframe 5.2.1 não expõe uma API pública para forçar a resolução.
