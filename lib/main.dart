@@ -25,6 +25,7 @@ class KMTrack {
   final String title;
   final String artist;
   final String coverUrl;
+  final String? previewUrl;
   final bool isShort;
   final String category;
   String? youtubeVideoId;
@@ -33,6 +34,7 @@ class KMTrack {
     required this.title,
     required this.artist,
     required this.coverUrl,
+    this.previewUrl,
     required this.isShort,
     this.category = 'Chart',
     this.youtubeVideoId,
@@ -45,6 +47,7 @@ class KMTrack {
         'title': title,
         'artist': artist,
         'coverUrl': coverUrl,
+        'previewUrl': previewUrl,
         'isShort': isShort,
         'category': category,
         'youtubeVideoId': youtubeVideoId,
@@ -54,6 +57,7 @@ class KMTrack {
         title: (j['title'] ?? '').toString(),
         artist: (j['artist'] ?? '').toString(),
         coverUrl: (j['coverUrl'] ?? '').toString(),
+        previewUrl: j['previewUrl']?.toString(),
         isShort: j['isShort'] == true,
         category: (j['category'] ?? 'Chart').toString(),
         youtubeVideoId: j['youtubeVideoId']?.toString(),
@@ -1127,6 +1131,7 @@ class _HomeScreenState extends State<HomeScreen>
             artist: '${e['artist']?['name'] ?? 'Artista'}'.trim(),
             coverUrl:
                 '${e['album']?['cover_medium'] ?? e['album']?['cover_big'] ?? ''}',
+            previewUrl: e['preview']?.toString(),
             isShort: false,
             category: cat,
           ))
@@ -1156,6 +1161,7 @@ class _HomeScreenState extends State<HomeScreen>
                             .trim(),
                     coverUrl:
                         '${x['album']?['cover_medium'] ?? x['album']?['cover_big'] ?? item.coverUrl}',
+                    previewUrl: x['preview']?.toString(),
                     isShort: false,
                     category: item.title,
                   ))
@@ -1254,56 +1260,164 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<String?> _resolveStreamUrl(KMTrack t) async {
-    var vid = t.youtubeVideoId;
+    // Shorts mantêm o fluxo original intacto
+    if (t.isShort) {
+      var vid = t.youtubeVideoId;
+      final queryKey =
+          '${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}';
+      if (vid == null || vid.isEmpty) {
+        vid = _idCache[queryKey];
+      }
+      if (vid == null || vid.isEmpty) {
+        try {
+          final cleanTitle = _cleanQuery(t.title);
+          final cleanArtist = _cleanQuery(t.artist);
+          final res = await _yt.search
+              .search('$cleanTitle $cleanArtist short')
+              .timeout(const Duration(seconds: 4));
+          if (res.isNotEmpty) {
+            vid = res.first.id.value;
+            _idCache[queryKey] = vid;
+            t.youtubeVideoId = vid;
+          }
+        } catch (_) {}
+      }
+      if (vid == null || vid.isEmpty) return null;
+      t.youtubeVideoId = vid;
+
+      final cachedUrl = _streamCache[vid];
+      if (cachedUrl != null && cachedUrl.isNotEmpty) {
+        return cachedUrl;
+      }
+
+      try {
+        final man = await _yt.videos.streamsClient
+            .getManifest(vid)
+            .timeout(const Duration(seconds: 5));
+
+        final muxedStreams = man.muxed.sortByVideoQuality();
+        String? url;
+        if (muxedStreams.isNotEmpty) {
+          url = muxedStreams.first.url.toString();
+        } else if (man.audioOnly.isNotEmpty) {
+          url = man.audioOnly.withHighestBitrate().url.toString();
+        }
+
+        if (url != null && url.isNotEmpty) {
+          _streamCache[vid] = url;
+          unawaited(_savePlaybackCache());
+          return url;
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    // Para músicas vindas da Deezer: tenta stream direto rápido (Piped / Invidious / YT)
+    // e garante fallback imediato para o preview MP3 direto da Deezer sem ficar em buffering.
     final queryKey =
         '${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}';
-    if (vid == null || vid.isEmpty) {
-      vid = _idCache[queryKey];
-    }
-    if (vid == null || vid.isEmpty) {
+    final cleanTitle = _cleanQuery(t.title);
+    final cleanArtist = _cleanQuery(t.artist);
+    final searchTerm = '$cleanArtist $cleanTitle';
+
+    // 1) Tenta endpoints alternativos leves (Piped / Invidious) com timeout curto
+    final altMirrors = [
+      'https://pipedapi.kavin.rocks',
+      'https://pipedapi.adminforge.de',
+      'https://inv.nadeko.net',
+    ];
+
+    for (final base in altMirrors) {
       try {
-        final cleanTitle = _cleanQuery(t.title);
-        final cleanArtist = _cleanQuery(t.artist);
-        final query = t.isShort
-            ? '$cleanTitle $cleanArtist short'
-            : '$cleanArtist $cleanTitle official video';
-        final res = await _yt.search
-            .search(query)
-            .timeout(const Duration(seconds: 4));
-        if (res.isNotEmpty) {
-          vid = res.first.id.value;
-          _idCache[queryKey] = vid;
-          t.youtubeVideoId = vid;
+        if (base.contains('pipedapi')) {
+          final r = await http
+              .get(Uri.parse(
+                  '$base/search?q=${Uri.encodeComponent(searchTerm)}&filter=videos'))
+              .timeout(const Duration(seconds: 3));
+          if (r.statusCode == 200) {
+            final data = json.decode(r.body);
+            final items = (data['items'] as List?) ?? [];
+            for (final it in items) {
+              final rawUrl = (it['url'] ?? '').toString();
+              final match = RegExp(r'v=([A-Za-z0-9_-]{11})').firstMatch(rawUrl);
+              final vid = match?.group(1) ?? '';
+              if (vid.length == 11) {
+                t.youtubeVideoId = vid;
+                _idCache[queryKey] = vid;
+                final wr = await http
+                    .get(Uri.parse('$base/streams/$vid'))
+                    .timeout(const Duration(seconds: 3));
+                if (wr.statusCode == 200) {
+                  final wData = json.decode(wr.body);
+                  final vidStreams = (wData['videoStreams'] as List?) ?? [];
+                  for (final vs in vidStreams) {
+                    final vUrl = (vs['url'] ?? '').toString();
+                    final mime = (vs['mimeType'] ?? '').toString();
+                    if (vUrl.startsWith('http') &&
+                        (mime.contains('mp4') || vUrl.contains('mp4'))) {
+                      _streamCache[vid] = vUrl;
+                      unawaited(_savePlaybackCache());
+                      return vUrl;
+                    }
+                  }
+                }
+                break;
+              }
+            }
+          }
+        } else {
+          final r = await http
+              .get(Uri.parse(
+                  '$base/api/v1/search?q=${Uri.encodeComponent(searchTerm)}&type=video'))
+              .timeout(const Duration(seconds: 3));
+          if (r.statusCode == 200) {
+            final items = json.decode(r.body);
+            if (items is List && items.isNotEmpty) {
+              final vid = (items.first['videoId'] ?? '').toString();
+              if (vid.length == 11) {
+                t.youtubeVideoId = vid;
+                _idCache[queryKey] = vid;
+                final vr = await http
+                    .get(Uri.parse('$base/api/v1/videos/$vid'))
+                    .timeout(const Duration(seconds: 3));
+                if (vr.statusCode == 200) {
+                  final vData = json.decode(vr.body);
+                  final fmtStreams = (vData['formatStreams'] as List?) ?? [];
+                  for (final fs in fmtStreams) {
+                    final fUrl = (fs['url'] ?? '').toString();
+                    if (fUrl.startsWith('http')) {
+                      _streamCache[vid] = fUrl;
+                      unawaited(_savePlaybackCache());
+                      return fUrl;
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       } catch (_) {}
     }
-    if (vid == null || vid.isEmpty) return null;
-    t.youtubeVideoId = vid;
 
-    final cachedUrl = _streamCache[vid];
-    if (cachedUrl != null && cachedUrl.isNotEmpty) {
-      return cachedUrl;
+    // 2) Fallback direto para o áudio MP3 da Deezer (abre rápido sem travar em buffering)
+    if (t.previewUrl != null && t.previewUrl!.trim().isNotEmpty) {
+      return t.previewUrl!.trim();
     }
 
     try {
-      final man = await _yt.videos.streamsClient
-          .getManifest(vid)
-          .timeout(const Duration(seconds: 5));
-
-      final muxedStreams = man.muxed.sortByVideoQuality();
-      String? url;
-      if (muxedStreams.isNotEmpty) {
-        url = muxedStreams.first.url.toString();
-      } else if (man.audioOnly.isNotEmpty) {
-        url = man.audioOnly.withHighestBitrate().url.toString();
-      }
-
-      if (url != null && url.isNotEmpty) {
-        _streamCache[vid] = url;
-        unawaited(_savePlaybackCache());
-        return url;
+      final dr = await http
+          .get(Uri.parse(
+              'https://api.deezer.com/search?q=${Uri.encodeComponent(searchTerm)}&limit=1'))
+          .timeout(const Duration(seconds: 4));
+      if (dr.statusCode == 200) {
+        final list = json.decode(dr.body)['data'] as List?;
+        if (list != null && list.isNotEmpty) {
+          final pUrl = list.first['preview']?.toString() ?? '';
+          if (pUrl.isNotEmpty) return pUrl;
+        }
       }
     } catch (_) {}
+
     return null;
   }
 
