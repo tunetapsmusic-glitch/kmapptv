@@ -1928,6 +1928,12 @@ class _HomeScreenState extends State<HomeScreen>
     _recordHeardTrack(track);
     _prefetchNext(list, idx);
 
+    await _ytStateSub?.cancel();
+    await _ytPositionSub?.cancel();
+    final oldYoutubePlayer = _ytPlayer;
+    _ytPlayer = null;
+    if (oldYoutubePlayer != null) await oldYoutubePlayer.close();
+
     final oldVc = _vc;
     _vc = null;
     if (oldVc != null) unawaited(oldVc.dispose());
@@ -2025,6 +2031,9 @@ class _HomeScreenState extends State<HomeScreen>
 
     _recordHeardTrack(track);
     _prefetchNext(list, idx);
+    final oldVideo = _vc;
+    _vc = null;
+    if (oldVideo != null) await oldVideo.dispose();
     await _ytStateSub?.cancel();
     await _ytPositionSub?.cancel();
     final oldPlayer = _ytPlayer;
@@ -2862,7 +2871,7 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                   Expanded(
                     child: Center(
-                      child: _ytPlayer == null
+                      child: (_ytPlayer == null && !t.isShort)
                           ? const CircularProgressIndicator(color: kBluePrimary)
                           : ClipRRect(
                               borderRadius: BorderRadius.circular(14),
@@ -2963,7 +2972,7 @@ class _HomeScreenState extends State<HomeScreen>
         children: [
           Expanded(
             child: Center(
-              child: _ytPlayer == null
+              child: (_ytPlayer == null && !t.isShort)
                   ? const CircularProgressIndicator(color: kBluePrimary)
                   : ClipRRect(
                       borderRadius: BorderRadius.circular(12),
