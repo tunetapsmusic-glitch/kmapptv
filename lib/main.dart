@@ -1803,17 +1803,18 @@ class _HomeScreenState extends State<HomeScreen>
     try {
       final manifest = await _yt.videos.streamsClient.getManifest(vid)
           .timeout(const Duration(seconds: 18));
-      // Preferir HLS muxed a 720p ou superior: os streams muxed DASH
-      // tradicionais do YouTube ficam frequentemente limitados a 360p.
-      // O ExoPlayer (Android/Android TV) reproduz HLS diretamente.
-      final hls720 = manifest.streams
+      // O YouTube pode disponibilizar HLS muxed em várias resoluções.
+      // Não descartar HLS abaixo de 720p: pode ser melhor que o muxed
+      // convencional, frequentemente limitado a 360p.
+      // Prioridade: HLS muxed com maior qualidade; fallback para o melhor
+      // stream muxed com áudio e vídeo.
+      final hlsStreams = manifest.streams
           .whereType<yt.HlsMuxedStreamInfo>()
-          .where((stream) => stream.videoResolution.height >= 720)
           .toList()
         ..sortByVideoQuality();
       final muxed = manifest.muxed.sortByVideoQuality();
-      final url = hls720.isNotEmpty
-          ? hls720.first.url.toString()
+      final url = hlsStreams.isNotEmpty
+          ? hlsStreams.first.url.toString()
           : (muxed.isNotEmpty ? muxed.first.url.toString() : '');
       if (url.isEmpty) return null;
       _streamCache[vid] = url;
