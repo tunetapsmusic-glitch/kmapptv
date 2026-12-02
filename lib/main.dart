@@ -2144,6 +2144,9 @@ class _HomeScreenState extends State<HomeScreen>
     final oldPlayer = _ytPlayer;
     _ytPlayer = null;
     if (oldPlayer != null) unawaited(oldPlayer.close());
+    final oldVideo = _vc;
+    _vc = null;
+    if (oldVideo != null) unawaited(oldVideo.dispose());
     if (mounted) {
       setState(() {
         _cur = null;
