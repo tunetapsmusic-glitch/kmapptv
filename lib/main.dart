@@ -287,6 +287,21 @@ Widget _logoBadge({double size = 42}) {
   );
 }
 
+Widget _brandHeaderTitle({required bool tv}) {
+  return Text(
+    'MUSIC - SHORTS LYRICS',
+    textAlign: TextAlign.center,
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    style: TextStyle(
+      color: kBlueSoft,
+      fontSize: tv ? 12.5 : 11.5,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 1.6,
+    ),
+  );
+}
+
 class _AmoledBlueBg extends StatelessWidget {
   final List<Color> colors;
   final Animation<double> anim;
@@ -584,8 +599,18 @@ class _HomeScreenState extends State<HomeScreen>
     _boot();
   }
 
+  String _decodeHtmlEntities(String input) {
+    return input
+        .replaceAll('&amp;', '&')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAll('&apos;', "'")
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>');
+  }
+
   String _cleanShortTitle(String rawTitle, String fallbackArtist, int index) {
-    final t = rawTitle.trim();
+    final t = _decodeHtmlEntities(rawTitle).trim();
     final looksLikeId = RegExp(r'^[A-Za-z0-9_-]{10,12}$').hasMatch(t);
     if (t.isEmpty || looksLikeId) {
       return '$fallbackArtist · Short #${index + 1}';
@@ -821,6 +846,39 @@ class _HomeScreenState extends State<HomeScreen>
     if (idx == 1) _fetchCharts();
   }
 
+  Future<String> _fetchShortTitleFromWatch(String videoId) async {
+    try {
+      final res = await http.get(
+        Uri.parse('https://www.youtube.com/watch?v=$videoId'),
+        headers: const {'Accept-Language': 'pt-PT,pt;q=0.9,en;q=0.8'},
+      );
+      if (res.statusCode == 200) {
+        final ogMatch = RegExp(
+          r'''<meta\s+property=["']og:title["']\s+content=["']([^"']+)["']''',
+          caseSensitive: false,
+        ).firstMatch(res.body);
+        if (ogMatch != null) {
+          final cand = _decodeHtmlEntities(ogMatch.group(1) ?? '').trim();
+          if (cand.isNotEmpty && cand.toLowerCase() != 'youtube') {
+            return cand;
+          }
+        }
+        final titleMatch = RegExp(
+          r'<title>([^<]+)</title>',
+          caseSensitive: false,
+        ).firstMatch(res.body);
+        if (titleMatch != null) {
+          var cand = _decodeHtmlEntities(titleMatch.group(1) ?? '').trim();
+          cand = cand.replaceAll(RegExp(r'\s*-\s*YouTube$', caseSensitive: false), '');
+          if (cand.isNotEmpty && cand.toLowerCase() != 'youtube') {
+            return cand;
+          }
+        }
+      }
+    } catch (_) {}
+    return '';
+  }
+
   Future<List<KMTrack>> _fetchShorts() async {
     final out = <KMTrack>[];
     if (_ytKey.trim().isNotEmpty) {
@@ -885,6 +943,7 @@ class _HomeScreenState extends State<HomeScreen>
 
     if (out.isEmpty) {
       final seen = <String>{};
+      final ids = <String>[];
       try {
         final r = await http.get(
           Uri.parse('https://www.youtube.com/@kmmusichits/shorts'),
@@ -895,20 +954,32 @@ class _HomeScreenState extends State<HomeScreen>
               in RegExp(r'/shorts/([A-Za-z0-9_-]{11})').allMatches(r.body)) {
             final id = m.group(1) ?? '';
             if (id.length == 11 && seen.add(id)) {
-              const artist = 'Kabana Master Music';
-              out.add(KMTrack(
-                title: _cleanShortTitle('', artist, out.length),
-                artist: artist,
-                coverUrl: 'https://i.ytimg.com/vi/$id/hqdefault.jpg',
-                isShort: true,
-                category: 'Shorts',
-                youtubeVideoId: id,
-              ));
-              if (out.length >= 20) break;
+              ids.add(id);
+              if (ids.length >= 20) break;
             }
           }
         }
       } catch (_) {}
+
+      const artist = 'Kabana Master Music';
+      for (final id in ids) {
+        var resolvedTitle = '';
+        try {
+          final meta = await _yt.videos.get(id);
+          resolvedTitle = meta.title.trim();
+        } catch (_) {}
+        if (resolvedTitle.isEmpty) {
+          resolvedTitle = await _fetchShortTitleFromWatch(id);
+        }
+        out.add(KMTrack(
+          title: _cleanShortTitle(resolvedTitle, artist, out.length),
+          artist: artist,
+          coverUrl: 'https://i.ytimg.com/vi/$id/hqdefault.jpg',
+          isShort: true,
+          category: 'Shorts',
+          youtubeVideoId: id,
+        ));
+      }
     }
     return out;
   }
@@ -986,31 +1057,39 @@ class _HomeScreenState extends State<HomeScreen>
       try {
         final enc = Uri.encodeComponent(clean);
         final r = await Future.wait([
-          http.get(Uri.parse('https://api.deezer.com/search?q=$enc&limit=20')),
-          http.get(
-              Uri.parse('https://api.deezer.com/search/album?q=$enc&limit=15')),
+          http.get(Uri.parse('https://api.deezer.com/search?q=$enc&limit=25')),
+          http.get(Uri.parse(
+              'https://api.deezer.com/search/album?q=$enc&index=0&limit=40')),
         ]);
         if (!mounted) return;
+        final seenAlbums = <String>{};
+        final albums = <KMCollectionItem>[];
+        if (r[1].statusCode == 200 && json.decode(r[1].body)['data'] is List) {
+          for (final e in (json.decode(r[1].body)['data'] as List)) {
+            final title = '${e['title'] ?? ''}'.trim();
+            final subtitle = '${e['artist']?['name'] ?? 'Álbum'}'.trim();
+            final id = '${e['id'] ?? ''}'.trim();
+            if (title.isEmpty) continue;
+            final key =
+                '${id}__${title.toLowerCase()}__${subtitle.toLowerCase()}';
+            if (seenAlbums.add(key)) {
+              albums.add(KMCollectionItem(
+                id: id,
+                title: title,
+                subtitle: subtitle,
+                coverUrl: '${e['cover_medium'] ?? e['cover_big'] ?? ''}',
+                type: KMCollectionType.album,
+                tracklistUrl: e['tracklist']?.toString(),
+              ));
+            }
+          }
+        }
         setState(() {
           _searchTracks = r[0].statusCode == 200 &&
                   json.decode(r[0].body)['data'] is List
               ? _tracks(json.decode(r[0].body)['data'], 'Pesquisa')
               : [];
-          _searchAlbums = r[1].statusCode == 200 &&
-                  json.decode(r[1].body)['data'] is List
-              ? (json.decode(r[1].body)['data'] as List)
-                  .where((e) => '${e['title'] ?? ''}'.trim().isNotEmpty)
-                  .map((e) => KMCollectionItem(
-                        id: '${e['id'] ?? ''}',
-                        title: '${e['title']}'.trim(),
-                        subtitle: '${e['artist']?['name'] ?? 'Álbum'}'.trim(),
-                        coverUrl:
-                            '${e['cover_medium'] ?? e['cover_big'] ?? ''}',
-                        type: KMCollectionType.album,
-                        tracklistUrl: e['tracklist']?.toString(),
-                      ))
-                  .toList()
-              : [];
+          _searchAlbums = albums;
           _searching = false;
         });
       } catch (_) {
@@ -1973,85 +2052,83 @@ class _HomeScreenState extends State<HomeScreen>
               Padding(
                 padding: EdgeInsets.fromLTRB(20, tv ? 16 : 12, 20, 10),
                 child: tv
-                    ? Stack(
-                        alignment: Alignment.center,
+                    ? Column(
                         children: [
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _logoBadge(size: 46),
-                                const SizedBox(width: 10),
-                                Text('MUSIC - SHORTS LYRICS',
-                                    style: TextStyle(
-                                        color: kBlueSoft.withOpacity(0.9),
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 1.2)),
-                              ],
-                            ),
-                          ),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(30),
-                            child: BackdropFilter(
-                              filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: kGlassPill,
-                                  borderRadius: BorderRadius.circular(30),
-                                  border: Border.all(
-                                      color: kBlueSoft.withOpacity(0.24)),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    for (final e in [
-                                      'Início',
-                                      'Charts',
-                                      'Pesquisa',
-                                      'Favoritos'
-                                    ].asMap().entries)
-                                      Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 3),
-                                        child: _CardBtn(
-                                          radius: 22,
-                                          active: _tab == e.key,
-                                          onTap: () => _selectTab(e.key),
-                                          child: Container(
+                          _brandHeaderTitle(tv: true),
+                          const SizedBox(height: 10),
+                          Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: _logoBadge(size: 46),
+                              ),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(30),
+                                child: BackdropFilter(
+                                  filter:
+                                      ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: kGlassPill,
+                                      borderRadius: BorderRadius.circular(30),
+                                      border: Border.all(
+                                          color: kBlueSoft.withOpacity(0.24)),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        for (final e in [
+                                          'Início',
+                                          'Charts',
+                                          'Pesquisa',
+                                          'Favoritos'
+                                        ].asMap().entries)
+                                          Padding(
                                             padding: const EdgeInsets.symmetric(
-                                                horizontal: 15, vertical: 7),
-                                            decoration: BoxDecoration(
-                                              color: _tab == e.key
-                                                  ? kBluePrimary
-                                                      .withOpacity(0.25)
-                                                  : Colors.transparent,
-                                              borderRadius:
-                                                  BorderRadius.circular(22),
+                                                horizontal: 3),
+                                            child: _CardBtn(
+                                              radius: 22,
+                                              active: _tab == e.key,
+                                              onTap: () => _selectTab(e.key),
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 15,
+                                                        vertical: 7),
+                                                decoration: BoxDecoration(
+                                                  color: _tab == e.key
+                                                      ? kBluePrimary
+                                                          .withOpacity(0.25)
+                                                      : Colors.transparent,
+                                                  borderRadius:
+                                                      BorderRadius.circular(22),
+                                                ),
+                                                child: Text(e.value,
+                                                    style: TextStyle(
+                                                        color: _tab == e.key
+                                                            ? Colors.white
+                                                            : Colors.white70,
+                                                        fontSize: 13,
+                                                        fontWeight: _tab == e.key
+                                                            ? FontWeight.w700
+                                                            : FontWeight.w500)),
+                                              ),
                                             ),
-                                            child: Text(e.value,
-                                                style: TextStyle(
-                                                    color: _tab == e.key
-                                                        ? Colors.white
-                                                        : Colors.white70,
-                                                    fontSize: 13,
-                                                    fontWeight: _tab == e.key
-                                                        ? FontWeight.w700
-                                                        : FontWeight.w500)),
                                           ),
-                                        ),
-                                      ),
-                                    const SizedBox(width: 6),
-                                    _subBtn(() => launchUrl(
-                                        Uri.parse(kSubscribeUrl),
-                                        mode: LaunchMode.externalApplication)),
-                                  ],
+                                        const SizedBox(width: 6),
+                                        _subBtn(() => launchUrl(
+                                            Uri.parse(kSubscribeUrl),
+                                            mode: LaunchMode
+                                                .externalApplication)),
+                                      ],
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
+                            ],
                           ),
                         ],
                       )
@@ -2059,15 +2136,7 @@ class _HomeScreenState extends State<HomeScreen>
                         children: [
                           _logoBadge(size: 40),
                           const SizedBox(width: 10),
-                          const Expanded(
-                            child: Text('MUSIC - SHORTS LYRICS',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 14.5,
-                                    fontWeight: FontWeight.w800)),
-                          ),
+                          Expanded(child: _brandHeaderTitle(tv: false)),
                           const SizedBox(width: 8),
                           _subBtn(
                               () => launchUrl(Uri.parse(kSubscribeUrl),
