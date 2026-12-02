@@ -605,43 +605,16 @@ class _HomeScreenState extends State<HomeScreen>
   static const _officialTrendingPlaylistId =
       'RDCLAK5uy_lBNUteBRencHzKelu5iDHwLF6mYqjL-JU';
 
-  // Aba Charts: playlists fixas do YouTube Music
+  // Spotify public playlist references; KM finds playable matching videos on YouTube.
   static const _chartSections = [
-    {
-      'id': 'released',
-      'name': 'RELEASED',
-      'playlistId': 'RDCLAK5uy_k5n4srrEB1wgvIjPNTXS9G1ufE9WQxhnA',
-    },
-    {
-      'id': 'pophits',
-      'name': 'Êxitos Pop',
-      'playlistId': 'RDCLAK5uy_nhWPsiJmKTuV7R_p1N3I9Xzs82i4GHTpY',
-    },
-    {
-      'id': '90s',
-      'name': "'90s Sing-Alongs",
-      'playlistId': 'RDCLAK5uy_nMMt9DKMWp-4hsENTRx4ziH6Z9ESmkgsw',
-    },
-    {
-      'id': '80s',
-      'name': "The Hits: '80s",
-      'playlistId': 'RDCLAK5uy_lMzHW51iFg1Kx0d_2EHpzbOgCrwtu8cgI',
-    },
-    {
-      'id': 'popcert',
-      'name': 'Pop Certified',
-      'playlistId': 'RDCLAK5uy_lBNUteBRencHzKelu5iDHwLF6mYqjL-JU',
-    },
-    {
-      'id': 'acoustic',
-      'name': 'Êxitos acústicos',
-      'playlistId': 'RDCLAK5uy_mdwsZFtQhJyGQPuQA612VoRPXp-OJfzx8',
-    },
-    {
-      'id': '2000s',
-      'name': 'Os êxitos: década de 2000',
-      'playlistId': 'RDCLAK5uy_mVQsicmiGWIirrcMMQO4g7QL3BQKuKCSM',
-    },
+    {'id':'global50','name':'Top 50 Global','query':'Spotify Top 50 Global playlist current chart','spotifyId':'37i9dQZEVXbMDoHDwVN2tF'},
+    {'id':'portugal50','name':'Top 50 Portugal','query':'Spotify Top 50 Portugal playlist current chart','spotifyId':'37i9dQZEVXbK8BKKM3R4zK'},
+    {'id':'viralglobal','name':'Viral 50 Global','query':'Spotify Viral 50 Global playlist','spotifyId':'37i9dQZEVXbLiRSasKsNU9'},
+    {'id':'todayhits','name':"Today's Top Hits",'query':"Spotify Today's Top Hits playlist",'spotifyId':'37i9dQZF1DXcBWIGoYBM5M'},
+    {'id':'newmusic','name':'New Music Friday','query':'Spotify New Music Friday playlist','spotifyId':'37i9dQZF1DX4JAvHpjipBk'},
+    {'id':'pop','name':'Pop Hits','query':'Spotify Pop Hits playlist','spotifyId':'37i9dQZF1DX0XUsuxWHRQd'},
+    {'id':'dance','name':'Dance & Electronic','query':'Spotify Dance Electronic Hits playlist','spotifyId':'37i9dQZF1DX4dyzvuaRJ0n'},
+    {'id':'hiphop','name':'Hip-Hop','query':'Spotify RapCaviar playlist','spotifyId':'37i9dQZF1DX0XUsuxWHRQd'},
   ];
 
   // Aba Início: playlists do YouTube Music por pesquisa
@@ -837,29 +810,22 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _loadAll({bool showSpin = false}) async {
     if (showSpin && mounted) setState(() => _loading = true);
     try {
-      // Home is the user's own YouTube Shorts feed, not music discovery rows.
-      final shorts = await _fetchShorts()
-          .timeout(const Duration(seconds: 12), onTimeout: () => <KMTrack>[]);
-      await _fetchCharts(save: false)
-          .timeout(const Duration(seconds: 15), onTimeout: () {});
+      final shorts = await _fetchShorts().timeout(
+        const Duration(seconds: 15), onTimeout: () => <KMTrack>[]);
+      await _fetchCharts(save: false).timeout(
+        const Duration(seconds: 25), onTimeout: () {});
       if (!mounted) return;
       setState(() {
         if (shorts.isNotEmpty) {
           _allShorts = shorts;
-          _shorts = shorts.sublist(
-              0, shorts.length < _batch ? shorts.length : _batch);
+          _shorts = shorts.sublist(0, shorts.length < _batch ? shorts.length : _batch);
         }
         _loading = false;
         _refreshing = false;
       });
       await _saveCatalog();
     } catch (_) {
-      if (mounted) {
-        setState(() {
-          _loading = false;
-          _refreshing = false;
-        });
-      }
+      if (mounted) setState(() { _loading = false; _refreshing = false; });
     }
   }
 
@@ -1036,57 +1002,28 @@ class _HomeScreenState extends State<HomeScreen>
             if (flexCols is List && flexCols.isNotEmpty && browseId.isNotEmpty) {
               String title = '';
               String subtitle = '';
-              // Read YouTube Music's nested JSON defensively. Keeping each
-              // map lookup separate avoids ambiguous null-aware indexing in
-              // a conditional expression and tolerates missing API fields.
               final firstCol = flexCols[0];
-              final firstRenderer = firstCol is Map
-                  ? firstCol['musicResponsiveListItemRenderer']
-                  : null;
-              final firstFlex = firstRenderer is Map
-                  ? firstRenderer['flexColumnOne']
-                  : null;
+              final firstRenderer = firstCol is Map ? firstCol['musicResponsiveListItemRenderer'] : null;
+              final firstFlex = firstRenderer is Map ? firstRenderer['flexColumnOne'] : null;
               final firstText = firstFlex is Map ? firstFlex['text'] : null;
-              final firstRun =
-                  firstText is Map ? firstText['runs'] : null;
-
+              final firstRun = firstText is Map ? firstText['runs'] : null;
               if (firstRun is List && firstRun.isNotEmpty) {
-                title = firstRun
-                    .map((r) => r is Map ? '${r['text'] ?? ''}' : '')
-                    .join()
-                    .trim();
+                title = firstRun.map((r) => r is Map ? '${r['text'] ?? ''}' : '').join().trim();
               }
-
               if (flexCols.length > 1 && flexCols[1] is Map) {
-                final secondRenderer =
-                    flexCols[1]['musicResponsiveListItemRenderer'];
-                final secondFlex = secondRenderer is Map
-                    ? secondRenderer['flexColumnTwo']
-                    : null;
-                final secondText =
-                    secondFlex is Map ? secondFlex['text'] : null;
-                final subRun =
-                    secondText is Map ? secondText['runs'] : null;
-
+                final secondRenderer = flexCols[1]['musicResponsiveListItemRenderer'];
+                final secondFlex = secondRenderer is Map ? secondRenderer['flexColumnTwo'] : null;
+                final secondText = secondFlex is Map ? secondFlex['text'] : null;
+                final subRun = secondText is Map ? secondText['runs'] : null;
                 if (subRun is List && subRun.isNotEmpty) {
-                  subtitle = subRun
-                      .map((r) => r is Map ? '${r['text'] ?? ''}' : '')
-                      .join()
-                      .trim();
+                  subtitle = subRun.map((r) => r is Map ? '${r['text'] ?? ''}' : '').join().trim();
                 }
               }
-
               String cover = '';
               final thumbnail = node['thumbnail'];
-              final musicThumbnail = thumbnail is Map
-                  ? thumbnail['musicThumbnailRenderer']
-                  : null;
-              final thumbnailData = musicThumbnail is Map
-                  ? musicThumbnail['thumbnail']
-                  : null;
-              final thumbRoot = thumbnailData is Map
-                  ? thumbnailData['thumbnails']
-                  : null;
+              final musicThumbnail = thumbnail is Map ? thumbnail['musicThumbnailRenderer'] : null;
+              final thumbnailData = musicThumbnail is Map ? musicThumbnail['thumbnail'] : null;
+              final thumbRoot = thumbnailData is Map ? thumbnailData['thumbnails'] : null;
               if (thumbRoot is List && thumbRoot.isNotEmpty) {
                 final lastThumb = thumbRoot.last;
                 if (lastThumb is Map) {
@@ -1204,71 +1141,29 @@ class _HomeScreenState extends State<HomeScreen>
     if (_refreshing) return;
     if (mounted) setState(() => _refreshing = true);
     try {
-      var pl = _featuredPlaylists;
-      var ar = _featuredArtists;
-      var tr = _trendingTracks;
-
-      final fetched = await Future.wait([
-        _fetchYtPlaylistTracks(_officialTopPlaylistId, 'Músicas em Alta',
-            limit: 14),
-        _fetchYtPlaylistTracks(_officialTrendingPlaylistId, 'Músicas em Alta',
-            limit: 10),
-        _searchYtMusicCollections(
-            'YouTube Music official hits playlist', KMCollectionType.playlist,
-            limit: 8),
-        _searchYtMusicCollections(
-            'YouTube Music official artist', KMCollectionType.artist,
-            limit: 8),
+      final results = await Future.wait([
+        ..._chartSections.map((sec) => _searchYtMusicTracks(sec['query']!, limit: 20)),
+        _searchYtMusicCollections('Spotify public popular playlists hits', KMCollectionType.playlist, limit: 10),
+        _searchYtMusicCollections('popular artists 2026', KMCollectionType.artist, limit: 12),
       ]);
-
-      final primaryTracks = fetched[0] as List<KMTrack>;
-      final secondaryTracks = fetched[1] as List<KMTrack>;
-      final foundPl = fetched[2] as List<KMCollectionItem>;
-      final foundAr = fetched[3] as List<KMCollectionItem>;
-
-      final mergedTrending = <KMTrack>[];
-      final seenVids = <String>{};
-      for (final t in [...primaryTracks, ...secondaryTracks]) {
-        final key = (t.youtubeVideoId ?? t.favKey).trim();
-        if (key.isNotEmpty && seenVids.add(key)) {
-          mergedTrending.add(t);
-        }
+      final blocks = <KMTopicBlock>[];
+      for (var i = 0; i < _chartSections.length; i++) {
+        blocks.add(KMTopicBlock(
+          id: _chartSections[i]['id']!,
+          name: _chartSections[i]['name']!,
+          tracks: results[i] as List<KMTrack>,
+          collections: const <KMCollectionItem>[],
+        ));
       }
-      if (mergedTrending.isNotEmpty) {
-        tr = mergedTrending.take(16).toList();
-      } else {
-        final fallbackTr =
-            await _searchYtMusicTracks('official music video hits', limit: 12);
-        if (fallbackTr.isNotEmpty) tr = fallbackTr;
-      }
-
-      if (foundPl.isNotEmpty) pl = foundPl;
-      if (foundAr.isNotEmpty) ar = foundAr;
-
-      final blocks = await Future.wait(_chartSections.map((sec) async {
-        final name = sec['name']!;
-        var tracks = <KMTrack>[];
-        try {
-          tracks = await _fetchYtPlaylistTracks(sec['playlistId']!, name,
-              limit: 20);
-          if (tracks.isEmpty) {
-            tracks = await _searchYtMusicTracks('$name music', limit: 12);
-          }
-        } catch (_) {}
-        return KMTopicBlock(
-          id: sec['id']!,
-          name: name,
-          tracks: tracks,
-          collections: <KMCollectionItem>[],
-        );
-      }));
-
+      final playlists = results[_chartSections.length] as List<KMCollectionItem>;
+      final artists = results[_chartSections.length + 1] as List<KMCollectionItem>;
+      final globalTracks = blocks.isNotEmpty ? blocks.first.tracks : <KMTrack>[];
       if (mounted) {
         setState(() {
-          _featuredPlaylists = pl;
-          _featuredArtists = ar;
-          _trendingTracks = tr;
           _blocks = blocks;
+          if (playlists.isNotEmpty) _featuredPlaylists = playlists;
+          if (artists.isNotEmpty) _featuredArtists = artists;
+          if (globalTracks.isNotEmpty) _trendingTracks = globalTracks;
           _refreshing = false;
         });
       }
@@ -2186,28 +2081,29 @@ class _HomeScreenState extends State<HomeScreen>
                                 bars: 4,
                                 height: 18,
                               )
-                        Widget _homeView(bool tv) {
+                            : const Icon(Icons.play_circle_fill_rounded,
+                                color: kBlueSoft, size: 24),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      );
+
+  Widget _homeView(bool tv) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Shorts Mais Recentes (${_shorts.length})',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: tv ? 21 : 18,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
+        Text('Shorts Mais Recentes (${_shorts.length})',
+          style: TextStyle(color: Colors.white, fontSize: tv ? 21 : 18, fontWeight: FontWeight.w800)),
         const SizedBox(height: 12),
         if (_shorts.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 28),
-            child: Center(
-              child: Text(
-                'A carregar os Shorts de @kmmusichits...',
-                style: TextStyle(color: Colors.white70),
-              ),
-            ),
+            child: Center(child: Text('A carregar os Shorts de @kmmusichits...', style: TextStyle(color: Colors.white70))),
           )
         else
           GridView.builder(
@@ -2222,88 +2118,36 @@ class _HomeScreenState extends State<HomeScreen>
             ),
             itemBuilder: (_, i) {
               final s = _shorts[i];
-              final play = _cur == s;
               return _CardBtn(
                 autofocus: tv && i == 0,
                 radius: 16,
-                active: play,
-                onTap: () => _playAt(
-                  _shorts,
-                  i,
-                  title: 'Shorts Mais Recentes',
-                ),
+                active: _cur == s,
+                onTap: () => _playAt(_shorts, i, title: 'Shorts Mais Recentes'),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(15),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Image.network(
-                        s.coverUrl,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) =>
-                            Container(color: kCardDark),
+                  child: Stack(fit: StackFit.expand, children: [
+                    Image.network(s.coverUrl, fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(color: kCardDark)),
+                    Container(decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                        colors: [Colors.transparent, kAmoledBlack.withOpacity(0.88)],
+                        stops: const [0.45, 1.0],
                       ),
-                      Container(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.transparent,
-                              kAmoledBlack.withOpacity(0.88),
-                            ],
-                            stops: const [0.45, 1.0],
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        left: 10,
-                        right: 10,
-                        bottom: 10,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              s.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            Text(
-                              s.artist,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 11,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
+                    )),
+                    Positioned(left: 10, right: 10, bottom: 10,
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(s.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w800)),
+                        Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                      ]),
+                    ),
+                  ]),
                 ),
               );
             },
           ),
-      ],
-    );
-  }
-      autofocusFirst: tv && i == 0,
-          ),
-          const SizedBox(height: 22),
-        ],
-        _carouselItems(
-          title: 'Álbuns em Destaque',
-          items: _homeAlbums,
-          tv: tv,
-          favAlbum: true,
-        ),
       ],
     );
   }
@@ -2312,75 +2156,65 @@ class _HomeScreenState extends State<HomeScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (_refreshing)
-          const Padding(
-            padding: EdgeInsets.only(bottom: 10),
-            child: LinearProgressIndicator(
-                minHeight: 2,
-                color: kBluePrimary,
-                backgroundColor: Colors.white12),
+        if (_refreshing) const Padding(
+          padding: EdgeInsets.only(bottom: 10),
+          child: LinearProgressIndicator(minHeight: 2, color: kBluePrimary, backgroundColor: Colors.white12),
+        ),
+        const Text('Spotify Charts & Playlists',
+          style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 5),
+        const Text('Playlists públicas como referência · reprodução de vídeo através do YouTube',
+          style: TextStyle(color: Colors.white54, fontSize: 11)),
+        const SizedBox(height: 18),
+        for (final b in _blocks) Container(
+          margin: const EdgeInsets.only(bottom: 22),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: kCardDark.withOpacity(0.88),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: kBlueSoft.withOpacity(0.18)),
           ),
-        _carouselTracks(
-          title: 'Músicas em Alta',
-          tracks: _trendingTracks,
-          tv: tv,
-          queueTitle: 'Músicas em Alta',
-        ),
-        const SizedBox(height: 22),
-        _carouselItems(
-          title: 'Playlists em Destaque',
-          items: _featuredPlaylists,
-          tv: tv,
-        ),
-        const SizedBox(height: 22),
-        _carouselItems(
-          title: 'Artistas em Destaque',
-          items: _featuredArtists,
-          tv: tv,
-          circle: true,
-        ),
-        for (final b in _blocks)
-          Container(
-            margin: const EdgeInsets.only(top: 24),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  const Color(0xFF07162B).withOpacity(0.92),
-                  kCardDark.withOpacity(0.95),
-                ],
-              ),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: kBlueSoft.withOpacity(0.22)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(b.name,
-                    style: TextStyle(
-                        color: kBlueSoft,
-                        fontSize: tv ? 20 : 17.5,
-                        fontWeight: FontWeight.w800)),
-                const SizedBox(height: 14),
-                _carouselTracks(
-                  title: 'Faixas · ${b.name}',
-                  tracks: b.tracks,
-                  tv: tv,
-                  queueTitle: 'Faixas · ${b.name}',
-                ),
-                if (b.collections.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  _carouselItems(
-                    title: 'Seleções · ${b.name}',
-                    items: b.collections,
-                    tv: tv,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Text(b.name, style: TextStyle(
+                color: kBlueSoft, fontSize: tv ? 20 : 17, fontWeight: FontWeight.w800))),
+              _CardBtn(
+                radius: 18,
+                onTap: () {
+                  final section = _chartSections.firstWhere(
+                    (s) => s['id'] == b.id, orElse: () => const <String, String>{});
+                  final spotifyId = section['spotifyId'];
+                  if (spotifyId != null) {
+                    launchUrl(Uri.parse('https://open.spotify.com/playlist/$spotifyId'),
+                      mode: LaunchMode.externalApplication);
+                  }
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1DB954).withOpacity(0.16),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0xFF1DB954).withOpacity(0.5)),
                   ),
-                ],
-              ],
-            ),
-          ),
+                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.open_in_new_rounded, color: Color(0xFF1DB954), size: 15),
+                    SizedBox(width: 5),
+                    Text('Spotify', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+                  ]),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 5),
+            const Text('Faixas correspondentes encontradas no YouTube',
+              style: TextStyle(color: Colors.white38, fontSize: 10)),
+            const SizedBox(height: 12),
+            _carouselTracks(title: 'Ouvir na KM', tracks: b.tracks, tv: tv, queueTitle: b.name),
+          ]),
+        ),
+        const SizedBox(height: 6),
+        _carouselItems(title: 'Artistas em Destaque', items: _featuredArtists, tv: tv, circle: true),
+        const SizedBox(height: 22),
+        _carouselItems(title: 'Playlists Públicas Recomendadas', items: _featuredPlaylists, tv: tv),
       ],
     );
   }
