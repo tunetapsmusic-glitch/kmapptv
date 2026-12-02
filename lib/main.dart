@@ -2625,7 +2625,7 @@ class _HomeScreenState extends State<HomeScreen>
           fit: StackFit.expand,
           children: [
             YoutubePlayer(
-              key: ValueKey('km_youtube_\${track.youtubeVideoId ?? track.favKey}'),
+              key: ValueKey('km_youtube_${track.youtubeVideoId ?? track.favKey}'),
               controller: controller,
               aspectRatio: ratio,
             ),
