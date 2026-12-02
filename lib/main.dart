@@ -1822,7 +1822,7 @@ class _HomeScreenState extends State<HomeScreen>
       final muxed = manifest.muxed.sortByVideoQuality();
       final url = hls720.isNotEmpty
           ? hls720.first.url.toString()
-          : (muxed.isNotEmpty ? muxed.last.url.toString() : '');
+          : (muxed.isNotEmpty ? muxed.first.url.toString() : '');
       if (url.isEmpty) return null;
       _streamCache[vid] = url;
       unawaited(_savePlaybackCache());
