@@ -10,12 +10,12 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
 import 'package:video_player/video_player.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-const Color kPinkPrimary = Color(0xFFFF2E93);
-const Color kPinkSoft = Color(0xFFFF79B0);
-const Color kBgBlack = Color(0xFF09090C);
-const Color kCardDark = Color(0xFF14131A);
-const Color kGlassPill = Color(0xCC1B1924);
-const String kChannelLogoAsset = 'Screenshot 2026-12-01 23.57.12.png';
+const Color kBluePrimary = Color(0xFF00A8FF);
+const Color kBlueSoft = Color(0xFF66D1FF);
+const Color kBlueDeep = Color(0xFF004E92);
+const Color kAmoledBlack = Color(0xFF000000);
+const Color kCardDark = Color(0xFF090C12);
+const Color kGlassPill = Color(0xCC0B1320);
 const String kSubscribeUrl =
     'https://www.youtube.com/@kmmusichits?sub_confirmation=1';
 
@@ -27,7 +27,6 @@ class KMTrack {
   final String coverUrl;
   final bool isShort;
   final String category;
-  final int viewCount;
   String? youtubeVideoId;
 
   KMTrack({
@@ -36,11 +35,10 @@ class KMTrack {
     required this.coverUrl,
     required this.isShort,
     this.category = 'Chart',
-    this.viewCount = 0,
     this.youtubeVideoId,
   });
 
-  String get favoriteKey =>
+  String get favKey =>
       '${title.toLowerCase().trim()}__${artist.toLowerCase().trim()}';
 
   Map<String, dynamic> toJson() => {
@@ -49,18 +47,16 @@ class KMTrack {
         'coverUrl': coverUrl,
         'isShort': isShort,
         'category': category,
-        'viewCount': viewCount,
         'youtubeVideoId': youtubeVideoId,
       };
 
-  factory KMTrack.fromJson(Map<String, dynamic> json) => KMTrack(
-        title: (json['title'] ?? '').toString(),
-        artist: (json['artist'] ?? '').toString(),
-        coverUrl: (json['coverUrl'] ?? '').toString(),
-        isShort: json['isShort'] == true,
-        category: (json['category'] ?? 'Chart').toString(),
-        viewCount: int.tryParse(json['viewCount']?.toString() ?? '0') ?? 0,
-        youtubeVideoId: json['youtubeVideoId']?.toString(),
+  factory KMTrack.fromJson(Map j) => KMTrack(
+        title: (j['title'] ?? '').toString(),
+        artist: (j['artist'] ?? '').toString(),
+        coverUrl: (j['coverUrl'] ?? '').toString(),
+        isShort: j['isShort'] == true,
+        category: (j['category'] ?? 'Chart').toString(),
+        youtubeVideoId: j['youtubeVideoId']?.toString(),
       );
 }
 
@@ -81,7 +77,7 @@ class KMCollectionItem {
     this.tracklistUrl,
   });
 
-  String get favoriteKey =>
+  String get favKey =>
       '${type.name}__${id.trim()}__${title.toLowerCase().trim()}';
 
   Map<String, dynamic> toJson() => {
@@ -93,67 +89,65 @@ class KMCollectionItem {
         'tracklistUrl': tracklistUrl,
       };
 
-  factory KMCollectionItem.fromJson(Map<String, dynamic> json) {
-    final rawType = (json['type'] ?? 'playlist').toString();
-    final type = KMCollectionType.values.firstWhere(
-      (t) => t.name == rawType,
+  factory KMCollectionItem.fromJson(Map j) {
+    final raw = (j['type'] ?? 'playlist').toString();
+    final t = KMCollectionType.values.firstWhere(
+      (x) => x.name == raw,
       orElse: () => KMCollectionType.playlist,
     );
     return KMCollectionItem(
-      id: (json['id'] ?? '').toString(),
-      title: (json['title'] ?? '').toString(),
-      subtitle: (json['subtitle'] ?? '').toString(),
-      coverUrl: (json['coverUrl'] ?? '').toString(),
-      type: type,
-      tracklistUrl: json['tracklistUrl']?.toString(),
+      id: (j['id'] ?? '').toString(),
+      title: (j['title'] ?? '').toString(),
+      subtitle: (j['subtitle'] ?? '').toString(),
+      coverUrl: (j['coverUrl'] ?? '').toString(),
+      type: t,
+      tracklistUrl: j['tracklistUrl']?.toString(),
     );
   }
 }
 
-class KMGenreSection {
+class KMTopicBlock {
   final String id;
   final String name;
-  final List<KMCollectionItem> recommendations;
-  final List<KMTrack> topTracks;
+  final List<KMTrack> tracks;
+  final List<KMCollectionItem> collections;
 
-  KMGenreSection({
+  KMTopicBlock({
     required this.id,
     required this.name,
-    required this.recommendations,
-    required this.topTracks,
+    required this.tracks,
+    required this.collections,
   });
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
-        'recommendations': recommendations.map((e) => e.toJson()).toList(),
-        'topTracks': topTracks.map((e) => e.toJson()).toList(),
+        'tracks': tracks.map((e) => e.toJson()).toList(),
+        'collections': collections.map((e) => e.toJson()).toList(),
       };
 
-  factory KMGenreSection.fromJson(Map<String, dynamic> json) => KMGenreSection(
-        id: (json['id'] ?? '').toString(),
-        name: (json['name'] ?? '').toString(),
-        recommendations: (json['recommendations'] as List? ?? [])
+  factory KMTopicBlock.fromJson(Map j) => KMTopicBlock(
+        id: (j['id'] ?? '').toString(),
+        name: (j['name'] ?? '').toString(),
+        tracks: ((j['tracks'] as List?) ?? [])
             .whereType()
-            .map((e) => KMCollectionItem.fromJson(Map<String, dynamic>.from(e)))
-            .where((e) => e.title.isNotEmpty)
+            .map((e) => KMTrack.fromJson(e))
             .toList(),
-        topTracks: (json['topTracks'] as List? ?? [])
+        collections: ((j['collections'] as List?) ?? [])
             .whereType()
-            .map((e) => KMTrack.fromJson(Map<String, dynamic>.from(e)))
-            .where((e) => e.title.isNotEmpty)
+            .map((e) => KMCollectionItem.fromJson(e))
             .toList(),
       );
 }
 
-class _AppCache {
+class _Cache {
   static Map<String, dynamic> _mem = {};
 
   Future<File?> _file() async {
     try {
-      final dir = Directory('${Directory.systemTemp.path}/km_music_cache');
-      if (!await dir.exists()) await dir.create(recursive: true);
-      return File('${dir.path}/km_cache_store.json');
+      final d = Directory('${Directory.systemTemp.path}/km_cache');
+      if (!await d.exists()) await d.create(recursive: true);
+      return File('${d.path}/store.json');
     } catch (_) {
       return null;
     }
@@ -163,11 +157,11 @@ class _AppCache {
     try {
       final f = await _file();
       if (f != null && await f.exists()) {
-        final raw = await f.readAsString();
-        if (raw.trim().isNotEmpty) {
-          final decoded = json.decode(raw);
-          if (decoded is Map) {
-            _mem = Map<String, dynamic>.from(decoded);
+        final txt = await f.readAsString();
+        if (txt.trim().isNotEmpty) {
+          final dec = json.decode(txt);
+          if (dec is Map) {
+            _mem = Map<String, dynamic>.from(dec);
             return Map<String, dynamic>.from(_mem);
           }
         }
@@ -176,134 +170,152 @@ class _AppCache {
     return Map<String, dynamic>.from(_mem);
   }
 
-  Future<void> writePatch(Map<String, dynamic> patch) async {
-    final current = await read()..addAll(patch);
-    _mem = Map<String, dynamic>.from(current);
+  Future<void> write(Map<String, dynamic> patch) async {
+    final cur = await read()..addAll(patch);
+    _mem = Map<String, dynamic>.from(cur);
     try {
       final f = await _file();
-      if (f != null) await f.writeAsString(json.encode(current), flush: true);
+      if (f != null) await f.writeAsString(json.encode(cur), flush: true);
     } catch (_) {}
   }
 }
 
-List<Color> _paletteForSeed(String seed) {
-  const palettes = <List<Color>>[
-    [Color(0xFFFF2E93), Color(0xFF5B185C), Color(0xFF1D0C24)],
-    [Color(0xFF8A2387), Color(0xFFE94057), Color(0xFF2B122C)],
-    [Color(0xFF3A1C71), Color(0xFFD76D77), Color(0xFF1A112B)],
-    [Color(0xFF5614B0), Color(0xFFFF2E93), Color(0xFF180D29)],
+List<Color> _bluePalette(String seed) {
+  const list = [
+    [Color(0xFF00A8FF), Color(0xFF0052D4), Color(0xFF041326)],
+    [Color(0xFF00C6FF), Color(0xFF0072FF), Color(0xFF031021)],
+    [Color(0xFF38BDF8), Color(0xFF1D4ED8), Color(0xFF051229)],
+    [Color(0xFF0284C7), Color(0xFF0F172A), Color(0xFF000814)],
   ];
-  if (seed.trim().isEmpty) return palettes.first;
-  var hash = 0;
+  if (seed.trim().isEmpty) return list.first;
+  var h = 0;
   for (final c in seed.codeUnits) {
-    hash = (hash * 31 + c) & 0x7fffffff;
+    h = (h * 31 + c) & 0x7fffffff;
   }
-  return palettes[hash % palettes.length];
+  return list[h % list.length];
 }
 
-Widget _buildKMEmblem({double size = 42, String? avatarUrl}) {
-  final cleanUrl = (avatarUrl ?? '').trim();
+class _AudioWaveBars extends StatelessWidget {
+  final Animation<double> anim;
+  final bool playing;
+  final int bars;
+  final double height;
+
+  const _AudioWaveBars({
+    required this.anim,
+    required this.playing,
+    this.bars = 5,
+    this.height = 18,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: anim,
+      builder: (_, __) {
+        final phase = anim.value * 2 * math.pi * 3;
+        return SizedBox(
+          height: height,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: List.generate(bars, (i) {
+              final factor = playing
+                  ? (0.32 + 0.68 * ((math.sin(phase + i * 0.9) + 1) / 2))
+                  : 0.25;
+              return Container(
+                width: 3,
+                height: (height * factor).clamp(4.0, height),
+                margin: const EdgeInsets.symmetric(horizontal: 1.5),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.bottomCenter,
+                    end: Alignment.topCenter,
+                    colors: [kBlueDeep, kBluePrimary, kBlueSoft],
+                  ),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              );
+            }),
+          ),
+        );
+      },
+    );
+  }
+}
+
+Widget _logoBadge({double size = 42}) {
   return Container(
     width: size,
     height: size,
     decoration: BoxDecoration(
       shape: BoxShape.circle,
-      color: const Color(0xFF12100E),
-      border: Border.all(color: const Color(0xFFD7B36A), width: 1.5),
+      color: kAmoledBlack,
+      border: Border.all(color: kBlueSoft.withOpacity(0.75), width: 1.5),
       boxShadow: [
         BoxShadow(
-          color: const Color(0xFFD7B36A).withOpacity(0.25),
+          color: kBluePrimary.withOpacity(0.35),
           blurRadius: 12,
         ),
       ],
     ),
-    child: ClipOval(
-      child: Image.asset(
-        kChannelLogoAsset,
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) {
-          if (cleanUrl.isNotEmpty) {
-            return Image.network(
-              cleanUrl,
-              width: size,
-              height: size,
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => _fallbackBadge(size),
-            );
-          }
-          return _fallbackBadge(size);
-        },
+    child: Center(
+      child: ShaderMask(
+        shaderCallback: (bounds) => const LinearGradient(
+          colors: [Colors.white, Color(0xFFD9F3FF)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ).createShader(bounds),
+        child: Text(
+          'KM',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: size * 0.38,
+            fontWeight: FontWeight.w900,
+            letterSpacing: -0.5,
+            shadows: [
+              Shadow(
+                color: kBluePrimary.withOpacity(0.85),
+                blurRadius: 8,
+                offset: Offset.zero,
+              ),
+            ],
+          ),
+        ),
       ),
     ),
   );
 }
 
-Widget _fallbackBadge(double size) => Container(
-      color: const Color(0xFF1A150E),
-      alignment: Alignment.center,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text(
-            'KM',
-            style: TextStyle(
-              color: const Color(0xFFF3D58D),
-              fontSize: size * 0.30,
-              fontWeight: FontWeight.w900,
-              height: 1.0,
-            ),
-          ),
-          Text(
-            'MUSIC',
-            style: TextStyle(
-              color: Colors.white70,
-              fontSize: size * 0.11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.0,
-              height: 1.1,
-            ),
-          ),
-        ],
-      ),
-    );
-
-class _DynamicBg extends StatelessWidget {
-  final List<Color> palette;
-  final Animation<double> motion;
+class _AmoledBlueBg extends StatelessWidget {
+  final List<Color> colors;
+  final Animation<double> anim;
   final Widget child;
-
-  const _DynamicBg({
-    required this.palette,
-    required this.motion,
-    required this.child,
-  });
+  const _AmoledBlueBg(
+      {required this.colors, required this.anim, required this.child});
 
   @override
   Widget build(BuildContext context) {
-    final c1 = palette.isNotEmpty ? palette[0] : kPinkPrimary;
-    final c2 = palette.length > 1 ? palette[1] : const Color(0xFF5B185C);
-    final c3 = palette.length > 2 ? palette[2] : const Color(0xFF1A0A14);
-
+    final c1 = colors.isNotEmpty ? colors[0] : kBluePrimary;
+    final c2 = colors.length > 1 ? colors[1] : kBlueDeep;
+    final c3 = colors.length > 2 ? colors[2] : const Color(0xFF041326);
     return AnimatedBuilder(
-      animation: motion,
+      animation: anim,
       builder: (_, __) {
-        final angle = motion.value * 2 * math.pi;
+        final a = anim.value * 2 * math.pi;
         return Container(
-          color: kBgBlack,
+          color: kAmoledBlack,
           child: Stack(
             fit: StackFit.expand,
             children: [
               Positioned.fill(
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 900),
+                child: DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [c3.withOpacity(0.75), kBgBlack],
-                      stops: const [0.0, 0.72],
+                      colors: [c3.withOpacity(0.78), kAmoledBlack],
+                      stops: const [0.0, 0.68],
                     ),
                   ),
                 ),
@@ -312,15 +324,14 @@ class _DynamicBg extends StatelessWidget {
                 child: IgnorePointer(
                   child: Align(
                     alignment: Alignment(
-                        0.45 * math.cos(angle), -0.55 + 0.25 * math.sin(angle)),
+                        0.45 * math.cos(a), -0.55 + 0.25 * math.sin(a)),
                     child: Container(
                       width: 500,
                       height: 500,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         gradient: RadialGradient(
-                          colors: [c1.withOpacity(0.26), c1.withOpacity(0.0)],
-                        ),
+                            colors: [c1.withOpacity(0.24), Colors.transparent]),
                       ),
                     ),
                   ),
@@ -329,16 +340,15 @@ class _DynamicBg extends StatelessWidget {
               Positioned.fill(
                 child: IgnorePointer(
                   child: Align(
-                    alignment: Alignment(-0.45 * math.sin(angle * 0.8),
-                        0.25 * math.cos(angle * 0.8)),
+                    alignment: Alignment(
+                        -0.45 * math.sin(a * 0.8), 0.25 * math.cos(a * 0.8)),
                     child: Container(
-                      width: 540,
-                      height: 540,
+                      width: 520,
+                      height: 520,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         gradient: RadialGradient(
-                          colors: [c2.withOpacity(0.24), c2.withOpacity(0.0)],
-                        ),
+                            colors: [c2.withOpacity(0.26), Colors.transparent]),
                       ),
                     ),
                   ),
@@ -353,76 +363,67 @@ class _DynamicBg extends StatelessWidget {
   }
 }
 
-class _FocusableCard extends StatefulWidget {
+class _CardBtn extends StatefulWidget {
   final Widget child;
   final VoidCallback onTap;
-  final bool isSelected;
+  final bool active;
   final double radius;
   final bool autofocus;
 
-  const _FocusableCard({
+  const _CardBtn({
     required this.child,
     required this.onTap,
-    this.isSelected = false,
-    this.radius = 18,
+    this.active = false,
+    this.radius = 16,
     this.autofocus = false,
   });
 
   @override
-  State<_FocusableCard> createState() => _FocusableCardState();
+  State<_CardBtn> createState() => _CardBtnState();
 }
 
-class _FocusableCardState extends State<_FocusableCard> {
-  bool _focused = false;
+class _CardBtnState extends State<_CardBtn> {
+  bool _focus = false;
 
   @override
   Widget build(BuildContext context) {
     return Focus(
       autofocus: widget.autofocus,
       onFocusChange: (f) {
-        setState(() => _focused = f);
+        setState(() => _focus = f);
         if (f && mounted) {
-          Scrollable.ensureVisible(
-            context,
-            duration: const Duration(milliseconds: 150),
-            alignment: 0.35,
-          );
+          Scrollable.ensureVisible(context,
+              duration: const Duration(milliseconds: 140), alignment: 0.35);
         }
       },
-      onKeyEvent: (_, event) {
-        if (event is KeyDownEvent &&
-            (event.logicalKey == LogicalKeyboardKey.select ||
-                event.logicalKey == LogicalKeyboardKey.enter ||
-                event.logicalKey == LogicalKeyboardKey.gameButtonA)) {
+      onKeyEvent: (_, ev) {
+        if (ev is KeyDownEvent &&
+            (ev.logicalKey == LogicalKeyboardKey.select ||
+                ev.logicalKey == LogicalKeyboardKey.enter ||
+                ev.logicalKey == LogicalKeyboardKey.gameButtonA)) {
           widget.onTap();
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;
       },
       child: AnimatedScale(
-        scale: _focused ? 1.04 : 1.0,
-        duration: const Duration(milliseconds: 140),
+        scale: _focus ? 1.03 : 1.0,
+        duration: const Duration(milliseconds: 130),
         child: InkWell(
           borderRadius: BorderRadius.circular(widget.radius),
           onTap: widget.onTap,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
+            duration: const Duration(milliseconds: 130),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(widget.radius),
               border: Border.all(
-                color: _focused
-                    ? kPinkSoft
-                    : (widget.isSelected
-                        ? kPinkPrimary
-                        : kPinkSoft.withOpacity(0.22)),
-                width: _focused ? 2.4 : (widget.isSelected ? 2.0 : 1.0),
+                color: _focus
+                    ? kBlueSoft
+                    : (widget.active
+                        ? kBluePrimary
+                        : kBlueSoft.withOpacity(0.2)),
+                width: _focus ? 2.2 : (widget.active ? 1.8 : 1.0),
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: kPinkPrimary.withOpacity(_focused ? 0.55 : 0.12),
-                  blurRadius: _focused ? 22 : 12,
-                ),
-              ],
             ),
             child: widget.child,
           ),
@@ -432,61 +433,55 @@ class _FocusableCardState extends State<_FocusableCard> {
   }
 }
 
-Widget _heartBtn(bool fav, VoidCallback onTap, {double size = 22}) =>
-    _FocusableCard(
+Widget _heart(bool fav, VoidCallback onTap, {double size = 20}) => _CardBtn(
       radius: 20,
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.all(6),
         decoration: BoxDecoration(
-          color: Colors.black.withOpacity(0.45),
-          shape: BoxShape.circle,
-        ),
+            color: kAmoledBlack.withOpacity(0.65), shape: BoxShape.circle),
         child: Icon(
           fav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
           size: size,
-          color: fav ? kPinkPrimary : Colors.white70,
+          color: fav ? kBluePrimary : Colors.white70,
         ),
       ),
     );
 
-Widget _subscribeBtn(VoidCallback onTap, {bool compact = false}) => Material(
+Widget _subBtn(VoidCallback onTap, {bool compact = false}) => Material(
       color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(24),
         onTap: onTap,
         child: Ink(
           padding: EdgeInsets.symmetric(
-              horizontal: compact ? 12 : 15, vertical: compact ? 7 : 8),
+              horizontal: compact ? 11 : 14, vertical: compact ? 6 : 8),
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [kPinkPrimary.withOpacity(0.32), const Color(0xFF281024)],
-            ),
+            gradient: const LinearGradient(
+                colors: [kBlueDeep, Color(0xFF091B36)]),
             borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: kPinkSoft.withOpacity(0.65), width: 1.1),
+            border: Border.all(color: kBlueSoft.withOpacity(0.65)),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: compact ? 20 : 22,
-                height: compact ? 15 : 16,
+                width: compact ? 18 : 22,
+                height: compact ? 14 : 16,
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [kPinkPrimary, kPinkSoft]),
-                  borderRadius: BorderRadius.circular(5),
+                  gradient:
+                      const LinearGradient(colors: [kBluePrimary, kBlueSoft]),
+                  borderRadius: BorderRadius.circular(4),
                 ),
                 child: const Icon(Icons.play_arrow_rounded,
-                    size: 13, color: Colors.white),
+                    size: 12, color: kAmoledBlack),
               ),
-              const SizedBox(width: 7),
-              Text(
-                'Subscreve',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: compact ? 12.5 : 13,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
+              const SizedBox(width: 6),
+              Text('Subscreve',
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontSize: compact ? 12 : 13,
+                      fontWeight: FontWeight.w800)),
             ],
           ),
         ),
@@ -512,10 +507,10 @@ class KMApp extends StatelessWidget {
       title: 'KM',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
-        scaffoldBackgroundColor: kBgBlack,
+        scaffoldBackgroundColor: kAmoledBlack,
         colorScheme: const ColorScheme.dark(
           primary: Colors.white,
-          secondary: kPinkPrimary,
+          secondary: kBluePrimary,
           surface: kCardDark,
         ),
       ),
@@ -534,32 +529,27 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen>
     with SingleTickerProviderStateMixin {
   static const _ytKey = String.fromEnvironment('YT_KEY');
-  static const _batchSize = 8;
-  static const _genres = [
-    {'id': 'pop', 'name': 'Pop', 'q': 'pop'},
-    {'id': 'dance', 'name': 'Dance & Eletrónica', 'q': 'dance electronic'},
-    {'id': 'rock', 'name': 'Rock', 'q': 'rock'},
-    {'id': 'hiphop', 'name': 'Hip-Hop & Rap', 'q': 'hip hop'},
-    {'id': 'latina', 'name': 'Latina & Urban', 'q': 'reggaeton latin'},
+  static const _batch = 8;
+  static const _chartSections = [
+    {'id': 'classics', 'name': 'Clássicos & Nostalgia', 'q': '80s 90s hits'},
+    {'id': 'popdance', 'name': 'Pop & Dance', 'q': 'pop dance hits'},
+    {'id': 'electronic', 'name': 'Eletrónica & Vibes', 'q': 'electronic chill'},
+    {'id': 'urban', 'name': 'Urban & Global', 'q': 'global hits'},
   ];
 
   final yt.YoutubeExplode _yt = yt.YoutubeExplode();
-  final _cache = _AppCache();
+  final _cache = _Cache();
   final _searchCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
-  late final AnimationController _bgCtrl;
+  late final AnimationController _anim;
   Timer? _searchTimer;
 
-  String _channelAvatar = '';
-  String _genreFilter = 'all';
-
   List<KMTrack> _allShorts = [];
-  List<KMTrack> _visibleShorts = [];
-  List<KMCollectionItem> _playlists = [];
-  List<KMCollectionItem> _artists = [];
-  List<KMCollectionItem> _albums = [];
-  List<KMTrack> _topTracks = [];
-  List<KMGenreSection> _genreSections = [];
+  List<KMTrack> _shorts = [];
+  List<KMTrack> _trendingTracks = [];
+  List<KMCollectionItem> _featuredPlaylists = [];
+  List<KMCollectionItem> _featuredArtists = [];
+  List<KMTopicBlock> _blocks = [];
   List<KMTrack> _searchTracks = [];
   List<KMCollectionItem> _searchAlbums = [];
 
@@ -567,12 +557,12 @@ class _HomeScreenState extends State<HomeScreen>
   final List<KMCollectionItem> _favAlbums = [];
 
   List<KMTrack> _queue = [];
-  int _queueIdx = -1;
-  String _queueTitle = '';
+  int _qIdx = -1;
+  String _qTitle = '';
 
   bool _loading = true;
-  bool _refreshingCharts = false;
-  bool _loadingMoreShorts = false;
+  bool _refreshing = false;
+  bool _loadingMore = false;
   bool _searching = false;
   bool _loadingPlayer = false;
   bool _dragging = false;
@@ -582,113 +572,101 @@ class _HomeScreenState extends State<HomeScreen>
   int _tab = 0;
 
   VideoPlayerController? _vc;
-  KMTrack? _current;
+  KMTrack? _cur;
 
   @override
   void initState() {
     super.initState();
-    _bgCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 12),
-    )..repeat();
+    _anim = AnimationController(
+        vsync: this, duration: const Duration(seconds: 12))
+      ..repeat();
     _scrollCtrl.addListener(_onScroll);
-    _initData();
+    _boot();
   }
 
-  Future<void> _initData() async {
-    final saved = await _cache.read();
-    if (saved.isNotEmpty && mounted) {
+  Future<void> _boot() async {
+    final s = await _cache.read();
+    if (s.isNotEmpty && mounted) {
       setState(() {
-        _channelAvatar = (saved['avatar'] ?? '').toString();
         _favTracks
           ..clear()
-          ..addAll(((saved['favTracks'] as List?) ?? [])
+          ..addAll(((s['favTracks'] as List?) ?? [])
               .whereType()
-              .map((e) => KMTrack.fromJson(Map<String, dynamic>.from(e))));
+              .map((e) => KMTrack.fromJson(e)));
         _favAlbums
           ..clear()
-          ..addAll(((saved['favAlbums'] as List?) ?? [])
+          ..addAll(((s['favAlbums'] as List?) ?? [])
               .whereType()
-              .map((e) =>
-                  KMCollectionItem.fromJson(Map<String, dynamic>.from(e))));
-        final shorts = ((saved['shorts'] as List?) ?? [])
+              .map((e) => KMCollectionItem.fromJson(e)));
+        final sh = ((s['shorts'] as List?) ?? [])
             .whereType()
-            .map((e) => KMTrack.fromJson(Map<String, dynamic>.from(e)))
+            .map((e) => KMTrack.fromJson(e))
             .toList();
-        if (shorts.isNotEmpty) {
-          _allShorts = shorts;
-          _visibleShorts = shorts.sublist(
-              0, shorts.length < _batchSize ? shorts.length : _batchSize);
+        if (sh.isNotEmpty) {
+          _allShorts = sh;
+          _shorts = sh.sublist(0, sh.length < _batch ? sh.length : _batch);
         }
-        _playlists = ((saved['playlists'] as List?) ?? [])
+        _featuredPlaylists = ((s['playlists'] as List?) ?? [])
             .whereType()
-            .map((e) => KMCollectionItem.fromJson(Map<String, dynamic>.from(e)))
+            .map((e) => KMCollectionItem.fromJson(e))
             .toList();
-        _artists = ((saved['artists'] as List?) ?? [])
+        _featuredArtists = ((s['artists'] as List?) ?? [])
             .whereType()
-            .map((e) => KMCollectionItem.fromJson(Map<String, dynamic>.from(e)))
+            .map((e) => KMCollectionItem.fromJson(e))
             .toList();
-        _albums = ((saved['albums'] as List?) ?? [])
+        _trendingTracks = ((s['trending'] as List?) ?? [])
             .whereType()
-            .map((e) => KMCollectionItem.fromJson(Map<String, dynamic>.from(e)))
+            .map((e) => KMTrack.fromJson(e))
             .toList();
-        _topTracks = ((saved['topTracks'] as List?) ?? [])
+        _blocks = ((s['blocks'] as List?) ?? [])
             .whereType()
-            .map((e) => KMTrack.fromJson(Map<String, dynamic>.from(e)))
-            .toList();
-        _genreSections = ((saved['genres'] as List?) ?? [])
-            .whereType()
-            .map((e) => KMGenreSection.fromJson(Map<String, dynamic>.from(e)))
+            .map((e) => KMTopicBlock.fromJson(e))
             .toList();
       });
     }
-    await _refreshAll(showLoader: _visibleShorts.isEmpty && _playlists.isEmpty);
+    await _loadAll(showSpin: _shorts.isEmpty && _featuredPlaylists.isEmpty);
   }
 
-  Future<void> _refreshAll({bool showLoader = false}) async {
-    if (showLoader && mounted) setState(() => _loading = true);
-    final shorts = await _loadShorts();
-    await _refreshCharts(persist: false);
+  Future<void> _loadAll({bool showSpin = false}) async {
+    if (showSpin && mounted) setState(() => _loading = true);
+    final sh = await _fetchShorts();
+    await _fetchCharts(save: false);
     if (!mounted) return;
     setState(() {
-      if (shorts.isNotEmpty) {
-        _allShorts = shorts;
-        _visibleShorts = shorts.sublist(
-            0, shorts.length < _batchSize ? shorts.length : _batchSize);
+      if (sh.isNotEmpty) {
+        _allShorts = sh;
+        _shorts = sh.sublist(0, sh.length < _batch ? sh.length : _batch);
       }
       _loading = false;
     });
     await _saveCatalog();
   }
 
-  Future<void> _refreshCharts({bool persist = true}) async {
-    if (_refreshingCharts) return;
-    if (mounted) setState(() => _refreshingCharts = true);
+  Future<void> _fetchCharts({bool save = true}) async {
+    if (_refreshing) return;
+    if (mounted) setState(() => _refreshing = true);
     try {
       final ts = DateTime.now().millisecondsSinceEpoch;
-      final res = await http.get(
+      var pl = _featuredPlaylists;
+      var ar = _featuredArtists;
+      var tr = _trendingTracks;
+
+      final r = await http.get(
         Uri.parse('https://api.deezer.com/chart?limit=20&_=$ts'),
         headers: const {'Cache-Control': 'no-cache'},
       );
-      List<KMCollectionItem> pl = _playlists;
-      List<KMCollectionItem> ar = _artists;
-      List<KMCollectionItem> al = _albums;
-      List<KMTrack> tt = _topTracks;
-
-      if (res.statusCode == 200) {
-        final d = json.decode(res.body);
-        final rawTracks = d['tracks']?['data'];
-        if (rawTracks is List) {
-          tt = _parseTracks(rawTracks, 'Top Mais Ouvidas');
+      if (r.statusCode == 200) {
+        final d = json.decode(r.body);
+        if (d['tracks']?['data'] is List) {
+          tr = _tracks(d['tracks']['data'], 'Músicas em Alta');
         }
-        final rawPl = d['playlists']?['data'];
-        if (rawPl is List) {
-          pl = rawPl
-              .where((e) => (e['title'] ?? '').toString().trim().isNotEmpty)
+        if (d['playlists']?['data'] is List) {
+          pl = (d['playlists']['data'] as List)
+              .where((e) => '${e['title'] ?? ''}'.trim().isNotEmpty)
               .map((e) => KMCollectionItem(
                     id: '${e['id'] ?? ''}',
                     title: '${e['title']}'.trim(),
-                    subtitle: '${e['user']?['name'] ?? 'Deezer'}',
+                    subtitle: '${e['user']?['name'] ?? 'Playlist'}'.trim(),
                     coverUrl:
                         '${e['picture_medium'] ?? e['picture_big'] ?? ''}',
                     type: KMCollectionType.playlist,
@@ -696,14 +674,13 @@ class _HomeScreenState extends State<HomeScreen>
                   ))
               .toList();
         }
-        final rawAr = d['artists']?['data'];
-        if (rawAr is List) {
-          ar = rawAr
-              .where((e) => (e['name'] ?? '').toString().trim().isNotEmpty)
+        if (d['artists']?['data'] is List) {
+          ar = (d['artists']['data'] as List)
+              .where((e) => '${e['name'] ?? ''}'.trim().isNotEmpty)
               .map((e) => KMCollectionItem(
                     id: '${e['id'] ?? ''}',
                     title: '${e['name']}'.trim(),
-                    subtitle: 'Artista',
+                    subtitle: 'Artista em Destaque',
                     coverUrl:
                         '${e['picture_medium'] ?? e['picture_big'] ?? ''}',
                     type: KMCollectionType.artist,
@@ -711,98 +688,81 @@ class _HomeScreenState extends State<HomeScreen>
                   ))
               .toList();
         }
-        final rawAl = d['albums']?['data'];
-        if (rawAl is List) {
-          al = rawAl
-              .where((e) => (e['title'] ?? '').toString().trim().isNotEmpty)
-              .map((e) => KMCollectionItem(
-                    id: '${e['id'] ?? ''}',
-                    title: '${e['title']}'.trim(),
-                    subtitle: '${e['artist']?['name'] ?? 'Álbum'}'.trim(),
-                    coverUrl: '${e['cover_medium'] ?? e['cover_big'] ?? ''}',
-                    type: KMCollectionType.album,
-                    tracklistUrl: e['tracklist']?.toString(),
-                  ))
-              .toList();
-        }
       }
 
-      final sections = await Future.wait(_genres.map((g) async {
-        final q = Uri.encodeComponent(g['q']!);
-        final name = g['name']!;
-        List<KMTrack> tracks = [];
-        final recs = <KMCollectionItem>[];
+      final blocks = await Future.wait(_chartSections.map((sec) async {
+        final q = Uri.encodeComponent(sec['q']!);
+        final name = sec['name']!;
+        var tracks = <KMTrack>[];
+        var cols = <KMCollectionItem>[];
         try {
-          final r1 = await http.get(Uri.parse(
-              'https://api.deezer.com/search?q=$q&order=RANKING&limit=8&_=$ts'));
-          if (r1.statusCode == 200) {
-            final d1 = json.decode(r1.body);
-            if (d1['data'] is List) {
-              tracks = _parseTracks(d1['data'], 'Mais Tocadas · $name');
-            }
+          final res = await Future.wait([
+            http.get(Uri.parse(
+                'https://api.deezer.com/search?q=$q&order=RANKING&limit=10&_=$ts')),
+            http.get(Uri.parse(
+                'https://api.deezer.com/search/playlist?q=$q&limit=8&_=$ts')),
+          ]);
+          if (res[0].statusCode == 200 &&
+              json.decode(res[0].body)['data'] is List) {
+            tracks = _tracks(json.decode(res[0].body)['data'], name);
           }
-          final r2 = await http.get(Uri.parse(
-              'https://api.deezer.com/search/album?q=$q&limit=6&_=$ts'));
-          if (r2.statusCode == 200) {
-            final d2 = json.decode(r2.body);
-            if (d2['data'] is List) {
-              for (final item in d2['data']) {
-                final title = '${item['title'] ?? ''}'.trim();
-                if (title.isEmpty) continue;
-                recs.add(KMCollectionItem(
-                  id: '${item['id'] ?? ''}',
-                  title: title,
-                  subtitle: '${item['artist']?['name'] ?? name}'.trim(),
-                  coverUrl:
-                      '${item['cover_medium'] ?? item['cover_big'] ?? ''}',
-                  type: KMCollectionType.album,
-                  tracklistUrl: item['tracklist']?.toString(),
-                ));
-              }
-            }
+          if (res[1].statusCode == 200 &&
+              json.decode(res[1].body)['data'] is List) {
+            cols = (json.decode(res[1].body)['data'] as List)
+                .where((e) => '${e['title'] ?? ''}'.trim().isNotEmpty)
+                .map((e) => KMCollectionItem(
+                      id: '${e['id'] ?? ''}',
+                      title: '${e['title']}'.trim(),
+                      subtitle: '${e['user']?['name'] ?? name}'.trim(),
+                      coverUrl:
+                          '${e['picture_medium'] ?? e['picture_big'] ?? ''}',
+                      type: KMCollectionType.playlist,
+                      tracklistUrl: e['tracklist']?.toString(),
+                    ))
+                .toList();
           }
         } catch (_) {}
-        return KMGenreSection(
-            id: g['id']!, name: name, recommendations: recs, topTracks: tracks);
+        return KMTopicBlock(
+          id: sec['id']!,
+          name: name,
+          tracks: tracks,
+          collections: cols,
+        );
       }));
 
       if (mounted) {
         setState(() {
-          _playlists = pl;
-          _artists = ar;
-          _albums = al;
-          _topTracks = tt;
-          _genreSections = sections;
-          _refreshingCharts = false;
+          _featuredPlaylists = pl;
+          _featuredArtists = ar;
+          _trendingTracks = tr;
+          _blocks = blocks;
+          _refreshing = false;
         });
       }
-      if (persist) await _saveCatalog();
+      if (save) await _saveCatalog();
     } catch (_) {
-      if (mounted) setState(() => _refreshingCharts = false);
+      if (mounted) setState(() => _refreshing = false);
     }
   }
 
-  Future<void> _saveCatalog() => _cache.writePatch({
-        'avatar': _channelAvatar,
+  Future<void> _saveCatalog() => _cache.write({
         'shorts': _allShorts.map((e) => e.toJson()).toList(),
-        'playlists': _playlists.map((e) => e.toJson()).toList(),
-        'artists': _artists.map((e) => e.toJson()).toList(),
-        'albums': _albums.map((e) => e.toJson()).toList(),
-        'topTracks': _topTracks.map((e) => e.toJson()).toList(),
-        'genres': _genreSections.map((e) => e.toJson()).toList(),
+        'playlists': _featuredPlaylists.map((e) => e.toJson()).toList(),
+        'artists': _featuredArtists.map((e) => e.toJson()).toList(),
+        'trending': _trendingTracks.map((e) => e.toJson()).toList(),
+        'blocks': _blocks.map((e) => e.toJson()).toList(),
       });
 
-  Future<void> _saveFavs() => _cache.writePatch({
+  Future<void> _saveFavs() => _cache.write({
         'favTracks': _favTracks.map((e) => e.toJson()).toList(),
         'favAlbums': _favAlbums.map((e) => e.toJson()).toList(),
       });
 
-  bool _isFavTrack(KMTrack t) =>
-      _favTracks.any((x) => x.favoriteKey == t.favoriteKey);
+  bool _isFavTrack(KMTrack t) => _favTracks.any((x) => x.favKey == t.favKey);
 
   void _toggleFavTrack(KMTrack t) {
     setState(() {
-      final i = _favTracks.indexWhere((x) => x.favoriteKey == t.favoriteKey);
+      final i = _favTracks.indexWhere((x) => x.favKey == t.favKey);
       if (i >= 0) {
         _favTracks.removeAt(i);
       } else {
@@ -813,11 +773,11 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   bool _isFavAlbum(KMCollectionItem a) =>
-      _favAlbums.any((x) => x.favoriteKey == a.favoriteKey);
+      _favAlbums.any((x) => x.favKey == a.favKey);
 
   void _toggleFavAlbum(KMCollectionItem a) {
     setState(() {
-      final i = _favAlbums.indexWhere((x) => x.favoriteKey == a.favoriteKey);
+      final i = _favAlbums.indexWhere((x) => x.favKey == a.favKey);
       if (i >= 0) {
         _favAlbums.removeAt(i);
       } else {
@@ -828,16 +788,15 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _onScroll() {
-    if (_tab != 0 || !_scrollCtrl.hasClients || _loadingMoreShorts) return;
+    if (_tab != 0 || !_scrollCtrl.hasClients || _loadingMore) return;
     if (_scrollCtrl.position.pixels >=
             _scrollCtrl.position.maxScrollExtent - 240 &&
-        _visibleShorts.length < _allShorts.length) {
+        _shorts.length < _allShorts.length) {
       setState(() {
-        _loadingMoreShorts = true;
-        final next =
-            (_visibleShorts.length + _batchSize).clamp(0, _allShorts.length);
-        _visibleShorts = _allShorts.sublist(0, next);
-        _loadingMoreShorts = false;
+        _loadingMore = true;
+        final next = (_shorts.length + _batch).clamp(0, _allShorts.length);
+        _shorts = _allShorts.sublist(0, next);
+        _loadingMore = false;
       });
     }
   }
@@ -845,45 +804,40 @@ class _HomeScreenState extends State<HomeScreen>
   void _selectTab(int idx) {
     setState(() {
       _tab = idx;
-      if (_current != null) {
+      if (_cur != null) {
         _minimized = true;
         _expanded = false;
       }
     });
-    if (idx == 1) _refreshCharts();
+    if (idx == 1) _fetchCharts();
   }
 
-  Future<List<KMTrack>> _loadShorts() async {
-    final list = <KMTrack>[];
+  Future<List<KMTrack>> _fetchShorts() async {
+    final out = <KMTrack>[];
     if (_ytKey.trim().isNotEmpty) {
       try {
-        final chRes = await http.get(Uri.parse(
+        final r = await http.get(Uri.parse(
             'https://www.googleapis.com/youtube/v3/channels?part=contentDetails,snippet&forHandle=kmmusichits&key=${_ytKey.trim()}'));
-        if (chRes.statusCode == 200) {
-          final items = json.decode(chRes.body)['items'] as List? ?? [];
+        if (r.statusCode == 200) {
+          final items = json.decode(r.body)['items'] as List? ?? [];
           if (items.isNotEmpty) {
-            final av = items.first['snippet']?['thumbnails']?['high']?['url']
-                ?.toString();
-            if (av != null && av.isNotEmpty && mounted) {
-              setState(() => _channelAvatar = av);
-            }
-            final upId = items.first['contentDetails']?['relatedPlaylists']
+            final up = items.first['contentDetails']?['relatedPlaylists']
                     ?['uploads']
                 ?.toString();
-            if (upId != null && upId.isNotEmpty) {
-              final plRes = await http.get(Uri.parse(
-                  'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=$upId&maxResults=25&key=${_ytKey.trim()}'));
-              if (plRes.statusCode == 200) {
+            if (up != null && up.isNotEmpty) {
+              final pr = await http.get(Uri.parse(
+                  'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=$up&maxResults=25&key=${_ytKey.trim()}'));
+              if (pr.statusCode == 200) {
                 for (final it
-                    in (json.decode(plRes.body)['items'] as List? ?? [])) {
-                  final snip = it['snippet'] ?? {};
-                  final vid = snip['resourceId']?['videoId']?.toString() ?? '';
+                    in (json.decode(pr.body)['items'] as List? ?? [])) {
+                  final sn = it['snippet'] ?? {};
+                  final vid = sn['resourceId']?['videoId']?.toString() ?? '';
                   if (vid.length == 11) {
-                    list.add(KMTrack(
-                      title: '${snip['title'] ?? vid}'.trim(),
+                    out.add(KMTrack(
+                      title: '${sn['title'] ?? vid}'.trim(),
                       artist: 'Kabana Master Music',
                       coverUrl:
-                          '${snip['thumbnails']?['high']?['url'] ?? 'https://i.ytimg.com/vi/$vid/hqdefault.jpg'}',
+                          '${sn['thumbnails']?['high']?['url'] ?? 'https://i.ytimg.com/vi/$vid/hqdefault.jpg'}',
                       isShort: true,
                       category: 'Shorts',
                       youtubeVideoId: vid,
@@ -897,20 +851,19 @@ class _HomeScreenState extends State<HomeScreen>
       } catch (_) {}
     }
 
-    if (list.isEmpty) {
+    if (out.isEmpty) {
       try {
         final ch = await _yt.channels.getByHandle('@kmmusichits');
         var n = 0;
         await for (final v in _yt.channels.getUploads(ch.id)) {
           n++;
           if ((v.duration?.inSeconds ?? 0) <= 180) {
-            list.add(KMTrack(
+            out.add(KMTrack(
               title: v.title.trim().isNotEmpty ? v.title.trim() : v.id.value,
               artist: ch.title,
               coverUrl: v.thumbnails.highResUrl,
               isShort: true,
               category: 'Shorts',
-              viewCount: v.engagement.viewCount,
               youtubeVideoId: v.id.value,
             ));
           }
@@ -919,19 +872,19 @@ class _HomeScreenState extends State<HomeScreen>
       } catch (_) {}
     }
 
-    if (list.isEmpty) {
+    if (out.isEmpty) {
       final seen = <String>{};
       try {
-        final res = await http.get(
+        final r = await http.get(
           Uri.parse('https://www.youtube.com/@kmmusichits/shorts'),
           headers: const {'Accept-Language': 'pt-PT,pt;q=0.9'},
         );
-        if (res.statusCode == 200) {
-          for (final m in RegExp(r'/shorts/([A-Za-z0-9_-]{11})')
-              .allMatches(res.body)) {
+        if (r.statusCode == 200) {
+          for (final m
+              in RegExp(r'/shorts/([A-Za-z0-9_-]{11})').allMatches(r.body)) {
             final id = m.group(1) ?? '';
             if (id.length == 11 && seen.add(id)) {
-              list.add(KMTrack(
+              out.add(KMTrack(
                 title: id,
                 artist: 'Kabana Master Music',
                 coverUrl: 'https://i.ytimg.com/vi/$id/hqdefault.jpg',
@@ -939,16 +892,16 @@ class _HomeScreenState extends State<HomeScreen>
                 category: 'Shorts',
                 youtubeVideoId: id,
               ));
-              if (list.length >= 20) break;
+              if (out.length >= 20) break;
             }
           }
         }
       } catch (_) {}
     }
-    return list;
+    return out;
   }
 
-  List<KMTrack> _parseTracks(List raw, String cat) => raw
+  List<KMTrack> _tracks(List raw, String cat) => raw
       .where((e) => '${e['title'] ?? ''}'.trim().isNotEmpty)
       .map((e) => KMTrack(
             title: '${e['title']}'.trim(),
@@ -961,7 +914,7 @@ class _HomeScreenState extends State<HomeScreen>
       .toList();
 
   Future<void> _openCollection(KMCollectionItem item) async {
-    List<KMTrack> tracks = [];
+    var tracks = <KMTrack>[];
     try {
       final url = (item.tracklistUrl != null && item.tracklistUrl!.isNotEmpty)
           ? item.tracklistUrl!
@@ -970,19 +923,19 @@ class _HomeScreenState extends State<HomeScreen>
               : item.type == KMCollectionType.artist
                   ? 'https://api.deezer.com/artist/${item.id}/top?limit=25'
                   : 'https://api.deezer.com/album/${item.id}/tracks?limit=25');
-      final res = await http.get(Uri.parse(url));
-      if (res.statusCode == 200) {
-        final data = json.decode(res.body)['data'];
+      final r = await http.get(Uri.parse(url));
+      if (r.statusCode == 200) {
+        final data = json.decode(r.body)['data'];
         if (data is List) {
           tracks = data
-              .where((r) => '${r['title'] ?? ''}'.trim().isNotEmpty)
-              .map((r) => KMTrack(
-                    title: '${r['title']}'.trim(),
+              .where((x) => '${x['title'] ?? ''}'.trim().isNotEmpty)
+              .map((x) => KMTrack(
+                    title: '${x['title']}'.trim(),
                     artist:
-                        '${r['artist']?['name'] ?? (item.type == KMCollectionType.artist ? item.title : item.subtitle)}'
+                        '${x['artist']?['name'] ?? (item.type == KMCollectionType.artist ? item.title : item.subtitle)}'
                             .trim(),
                     coverUrl:
-                        '${r['album']?['cover_medium'] ?? r['album']?['cover_big'] ?? item.coverUrl}',
+                        '${x['album']?['cover_medium'] ?? x['album']?['cover_big'] ?? item.coverUrl}',
                     isShort: false,
                     category: item.title,
                   ))
@@ -1004,7 +957,7 @@ class _HomeScreenState extends State<HomeScreen>
     await _playAt(tracks, 0, title: item.title);
   }
 
-  void _onSearchChanged(String q) {
+  void _onSearch(String q) {
     _searchTimer?.cancel();
     _searchTimer = Timer(const Duration(milliseconds: 450), () async {
       final clean = q.trim();
@@ -1029,7 +982,7 @@ class _HomeScreenState extends State<HomeScreen>
         setState(() {
           _searchTracks = r[0].statusCode == 200 &&
                   json.decode(r[0].body)['data'] is List
-              ? _parseTracks(json.decode(r[0].body)['data'], 'Pesquisa')
+              ? _tracks(json.decode(r[0].body)['data'], 'Pesquisa')
               : [];
           _searchAlbums = r[1].statusCode == 200 &&
                   json.decode(r[1].body)['data'] is List
@@ -1059,9 +1012,9 @@ class _HomeScreenState extends State<HomeScreen>
     final t = list[idx];
     setState(() {
       _queue = list;
-      _queueIdx = idx;
-      _current = t;
-      if (title != null && title.isNotEmpty) _queueTitle = title;
+      _qIdx = idx;
+      _cur = t;
+      if (title != null && title.isNotEmpty) _qTitle = title;
       _loadingPlayer = true;
       _dragging = false;
       _minimized = false;
@@ -1102,10 +1055,10 @@ class _HomeScreenState extends State<HomeScreen>
     if (mounted) {
       setState(() {
         _vc = null;
-        _current = null;
+        _cur = null;
         _queue = [];
-        _queueIdx = -1;
-        _queueTitle = '';
+        _qIdx = -1;
+        _qTitle = '';
         _loadingPlayer = false;
         _minimized = false;
         _expanded = false;
@@ -1120,7 +1073,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void dispose() {
-    _bgCtrl.dispose();
+    _anim.dispose();
     _searchCtrl.dispose();
     _scrollCtrl.dispose();
     _searchTimer?.cancel();
@@ -1129,7 +1082,7 @@ class _HomeScreenState extends State<HomeScreen>
     super.dispose();
   }
 
-  Widget _shelfRow({
+  Widget _carouselItems({
     required String title,
     required List<KMCollectionItem> items,
     required bool tv,
@@ -1137,38 +1090,38 @@ class _HomeScreenState extends State<HomeScreen>
     bool favAlbum = false,
     bool autofocusFirst = false,
   }) {
-    final w = tv ? 192.0 : 146.0;
-    final art = tv ? 172.0 : 130.0;
+    final w = tv ? 186.0 : 142.0;
+    final art = tv ? 166.0 : 124.0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 12),
+          padding: const EdgeInsets.only(left: 4, bottom: 10),
           child: Row(
             children: [
               Text(title,
                   style: TextStyle(
                       color: Colors.white,
-                      fontSize: tv ? 20 : 17.5,
+                      fontSize: tv ? 19 : 16.5,
                       fontWeight: FontWeight.w800)),
               const SizedBox(width: 4),
               const Icon(Icons.chevron_right_rounded,
-                  color: Colors.white54, size: 22),
+                  color: kBlueSoft, size: 20),
             ],
           ),
         ),
         if (items.isEmpty)
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-                color: kCardDark, borderRadius: BorderRadius.circular(16)),
+                color: kCardDark, borderRadius: BorderRadius.circular(14)),
             child: const Text('A carregar...',
-                style: TextStyle(color: Colors.white54, fontSize: 13)),
+                style: TextStyle(color: Colors.white54, fontSize: 12.5)),
           )
         else
           SizedBox(
-            height: art + 62,
+            height: art + 58,
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
               physics: const BouncingScrollPhysics(),
@@ -1177,7 +1130,7 @@ class _HomeScreenState extends State<HomeScreen>
                 final it = items[i];
                 return Container(
                   width: w,
-                  margin: const EdgeInsets.only(right: 16),
+                  margin: const EdgeInsets.only(right: 14),
                   child: Column(
                     crossAxisAlignment: circle
                         ? CrossAxisAlignment.center
@@ -1189,41 +1142,36 @@ class _HomeScreenState extends State<HomeScreen>
                         child: Stack(
                           children: [
                             Positioned.fill(
-                              child: _FocusableCard(
+                              child: _CardBtn(
                                 autofocus: autofocusFirst && i == 0,
                                 radius: circle ? art / 2 : 16,
                                 onTap: () => _openCollection(it),
                                 child: ClipRRect(
                                   borderRadius: BorderRadius.circular(
                                       circle ? art / 2 : 15),
-                                  child: Image.network(
-                                    it.coverUrl,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) => Container(
-                                      color: const Color(0xFF1E1B29),
-                                      child: const Icon(
-                                          Icons.music_note_rounded,
-                                          color: kPinkSoft,
-                                          size: 34),
-                                    ),
-                                  ),
+                                  child: Image.network(it.coverUrl,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => Container(
+                                          color: const Color(0xFF0A1628),
+                                          child: const Icon(
+                                              Icons.music_note_rounded,
+                                              color: kBlueSoft,
+                                              size: 32))),
                                 ),
                               ),
                             ),
                             if (favAlbum && it.type == KMCollectionType.album)
                               Positioned(
-                                top: 8,
-                                right: 8,
-                                child: _heartBtn(
-                                  _isFavAlbum(it),
-                                  () => _toggleFavAlbum(it),
-                                  size: 18,
-                                ),
+                                top: 6,
+                                right: 6,
+                                child: _heart(_isFavAlbum(it),
+                                    () => _toggleFavAlbum(it),
+                                    size: 16),
                               ),
                           ],
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
                       Text(it.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -1231,7 +1179,7 @@ class _HomeScreenState extends State<HomeScreen>
                               circle ? TextAlign.center : TextAlign.start,
                           style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 13,
+                              fontSize: 12.5,
                               fontWeight: FontWeight.w700)),
                       if (it.subtitle.isNotEmpty)
                         Text(it.subtitle,
@@ -1251,12 +1199,139 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  Widget _carouselTracks({
+    required String title,
+    required List<KMTrack> tracks,
+    required bool tv,
+    required String queueTitle,
+  }) {
+    final w = tv ? 186.0 : 142.0;
+    final art = tv ? 166.0 : 124.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 4, bottom: 10),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontSize: tv ? 19 : 16.5,
+                        fontWeight: FontWeight.w800)),
+              ),
+              if (tracks.isNotEmpty)
+                _CardBtn(
+                  radius: 20,
+                  onTap: () => _playAt(tracks, 0, title: queueTitle),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                            colors: [kBluePrimary, kBlueDeep]),
+                        borderRadius: BorderRadius.circular(20)),
+                    child: const Text('Tocar tudo',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700)),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (tracks.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+                color: kCardDark, borderRadius: BorderRadius.circular(14)),
+            child: const Text('A carregar músicas...',
+                style: TextStyle(color: Colors.white54, fontSize: 12.5)),
+          )
+        else
+          SizedBox(
+            height: art + 62,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: tracks.length,
+              itemBuilder: (_, i) {
+                final t = tracks[i];
+                final play = _cur == t;
+                return Container(
+                  width: w,
+                  margin: const EdgeInsets.only(right: 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: art,
+                        height: art,
+                        child: Stack(
+                          children: [
+                            Positioned.fill(
+                              child: _CardBtn(
+                                radius: 16,
+                                active: play,
+                                onTap: () =>
+                                    _playAt(tracks, i, title: queueTitle),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(15),
+                                  child: Image.network(t.coverUrl,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => Container(
+                                          color: const Color(0xFF0A1628),
+                                          child: const Icon(
+                                              Icons.music_note_rounded,
+                                              color: kBlueSoft,
+                                              size: 32))),
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              top: 6,
+                              right: 6,
+                              child: _heart(
+                                  _isFavTrack(t), () => _toggleFavTrack(t),
+                                  size: 16),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(t.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: play ? kBlueSoft : Colors.white,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700)),
+                      Text(t.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white54, fontSize: 11)),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _trackList({
     required String title,
     required List<KMTrack> tracks,
     required bool tv,
     required String queueTitle,
-    bool compact = false,
   }) =>
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1264,322 +1339,234 @@ class _HomeScreenState extends State<HomeScreen>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            color: Colors.white,
-                            fontSize: compact
-                                ? (tv ? 18 : 16)
-                                : (tv ? 21 : 18.5),
-                            fontWeight: FontWeight.w800)),
-                    Text('${tracks.length} músicas',
-                        style: const TextStyle(
-                            color: Colors.white54, fontSize: 12)),
-                  ],
-                ),
-              ),
+              Text(title,
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontSize: tv ? 20 : 17.5,
+                      fontWeight: FontWeight.w800)),
               if (tracks.isNotEmpty)
-                _FocusableCard(
-                  radius: 24,
+                _CardBtn(
+                  radius: 22,
                   onTap: () => _playAt(tracks, 0, title: queueTitle),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 8),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
                     decoration: BoxDecoration(
-                        color: kPinkPrimary,
-                        borderRadius: BorderRadius.circular(24)),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
+                        gradient: const LinearGradient(
+                            colors: [kBluePrimary, kBlueDeep]),
+                        borderRadius: BorderRadius.circular(22)),
+                    child: const Text('Tocar tudo',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700)),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: tracks.length,
+            itemBuilder: (_, i) {
+              final t = tracks[i];
+              final play = _cur == t;
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: _CardBtn(
+                  radius: 14,
+                  active: play,
+                  onTap: () => _playAt(tracks, i, title: queueTitle),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: play ? const Color(0xFF0A1D37) : kCardDark,
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: Row(
                       children: [
-                        Icon(Icons.play_arrow_rounded,
-                            color: Colors.white, size: 18),
-                        SizedBox(width: 4),
-                        Text('Tocar tudo',
-                            style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700)),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.network(t.coverUrl,
+                              width: 46,
+                              height: 46,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => Container(
+                                  width: 46, height: 46, color: Colors.white12)),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(t.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      color: play ? kBlueSoft : Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13.5)),
+                              Text(t.artist,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      color: Colors.white54, fontSize: 11.5)),
+                            ],
+                          ),
+                        ),
+                        _heart(_isFavTrack(t), () => _toggleFavTrack(t)),
+                        const SizedBox(width: 8),
+                        play
+                            ? _AudioWaveBars(
+                                anim: _anim,
+                                playing:
+                                    _vc != null && _vc!.value.isPlaying,
+                                bars: 4,
+                                height: 18,
+                              )
+                            : const Icon(Icons.play_circle_fill_rounded,
+                                color: kBlueSoft, size: 24),
                       ],
                     ),
                   ),
                 ),
-            ],
+              );
+            },
           ),
-          const SizedBox(height: 12),
-          if (tracks.isEmpty)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                  color: kCardDark, borderRadius: BorderRadius.circular(16)),
-              child: const Text('Sem músicas disponíveis.',
-                  style: TextStyle(color: Colors.white54, fontSize: 13)),
-            )
-          else
-            ListView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: tracks.length,
-              itemBuilder: (_, i) {
-                final t = tracks[i];
-                final playing = _current == t;
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: _FocusableCard(
-                    radius: 14,
-                    isSelected: playing,
-                    onTap: () => _playAt(tracks, i, title: queueTitle),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: playing ? const Color(0xFF241420) : kCardDark,
-                        borderRadius: BorderRadius.circular(13),
-                      ),
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: 24,
-                            child: Text('${i + 1}',
-                                style: TextStyle(
-                                    color:
-                                        playing ? kPinkPrimary : Colors.white38,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 13)),
-                          ),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(10),
-                            child: Image.network(t.coverUrl,
-                                width: 50,
-                                height: 50,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => Container(
-                                    width: 50,
-                                    height: 50,
-                                    color: Colors.white12)),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(t.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                        color: playing ? kPinkSoft : Colors.white,
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 14)),
-                                Text(t.artist,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                        color: Colors.white54, fontSize: 12)),
-                              ],
-                            ),
-                          ),
-                          _heartBtn(_isFavTrack(t), () => _toggleFavTrack(t)),
-                          const SizedBox(width: 8),
-                          Icon(
-                            playing
-                                ? Icons.equalizer_rounded
-                                : Icons.play_circle_fill_rounded,
-                            size: 26,
-                            color: playing ? kPinkPrimary : kPinkSoft,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
         ],
       );
 
   Widget _chartsView(bool tv) {
-    final visible = _genreFilter == 'all'
-        ? _genreSections
-        : _genreSections.where((g) => g.id == _genreFilter).toList();
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (_refreshingCharts)
+        if (_refreshing)
           const Padding(
-            padding: EdgeInsets.only(bottom: 12),
+            padding: EdgeInsets.only(bottom: 10),
             child: LinearProgressIndicator(
                 minHeight: 2,
-                color: kPinkPrimary,
+                color: kBluePrimary,
                 backgroundColor: Colors.white12),
           ),
-        SizedBox(
-          height: 38,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            children: [
-              for (final chip in [
-                {'id': 'all', 'name': 'Todos os Géneros'},
-                ..._genres,
-              ])
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: _FocusableCard(
-                    autofocus: tv && chip['id'] == 'all',
-                    radius: 20,
-                    isSelected: _genreFilter == chip['id'],
-                    onTap: () => setState(() => _genreFilter = chip['id']!),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: _genreFilter == chip['id']
-                            ? kPinkPrimary
-                            : kCardDark,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(chip['name']!,
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700)),
-                    ),
-                  ),
-                ),
-            ],
-          ),
+        _carouselTracks(
+          title: 'Músicas em Alta',
+          tracks: _trendingTracks,
+          tv: tv,
+          queueTitle: 'Músicas em Alta',
         ),
         const SizedBox(height: 22),
-        _shelfRow(
-            title: 'Recomendações · Playlists', items: _playlists, tv: tv),
-        const SizedBox(height: 24),
-        _shelfRow(
-            title: 'Artistas em Alta', items: _artists, tv: tv, circle: true),
-        const SizedBox(height: 24),
-        _shelfRow(
-            title: 'Álbuns Recomendados',
-            items: _albums,
-            tv: tv,
-            favAlbum: true),
-        if (visible.isEmpty) ...[
-          const SizedBox(height: 26),
-          _trackList(
-              title: 'Mais Tocadas',
-              tracks: _topTracks,
-              tv: tv,
-              queueTitle: 'Mais Tocadas'),
-        ] else
-          for (final g in visible)
-            Container(
-              margin: const EdgeInsets.only(top: 26),
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: kCardDark.withOpacity(0.88),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: kPinkSoft.withOpacity(0.18)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                          width: 4,
-                          height: 20,
-                          decoration: BoxDecoration(
-                              color: kPinkPrimary,
-                              borderRadius: BorderRadius.circular(4))),
-                      const SizedBox(width: 10),
-                      Text(g.name,
-                          style: TextStyle(
-                              color: Colors.white,
-                              fontSize: tv ? 20 : 18,
-                              fontWeight: FontWeight.w800)),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  _shelfRow(
-                      title: 'Recomendações · ${g.name}',
-                      items: g.recommendations,
-                      tv: tv,
-                      favAlbum: true),
-                  const SizedBox(height: 18),
-                  _trackList(
-                      title: 'Mais Tocadas · ${g.name}',
-                      tracks: g.topTracks,
-                      tv: tv,
-                      queueTitle: 'Mais Tocadas · ${g.name}',
-                      compact: true),
+        _carouselItems(
+          title: 'Playlists em Destaque',
+          items: _featuredPlaylists,
+          tv: tv,
+        ),
+        const SizedBox(height: 22),
+        _carouselItems(
+          title: 'Artistas em Destaque',
+          items: _featuredArtists,
+          tv: tv,
+          circle: true,
+        ),
+        for (final b in _blocks)
+          Container(
+            margin: const EdgeInsets.only(top: 24),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  const Color(0xFF07162B).withOpacity(0.92),
+                  kCardDark.withOpacity(0.95),
                 ],
               ),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: kBlueSoft.withOpacity(0.22)),
             ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(b.name,
+                    style: TextStyle(
+                        color: kBlueSoft,
+                        fontSize: tv ? 20 : 17.5,
+                        fontWeight: FontWeight.w800)),
+                const SizedBox(height: 14),
+                _carouselTracks(
+                  title: 'Faixas · ${b.name}',
+                  tracks: b.tracks,
+                  tv: tv,
+                  queueTitle: 'Faixas · ${b.name}',
+                ),
+                const SizedBox(height: 16),
+                _carouselItems(
+                  title: 'Seleções · ${b.name}',
+                  items: b.collections,
+                  tv: tv,
+                ),
+              ],
+            ),
+          ),
       ],
     );
   }
 
   Widget _playerView(BuildContext ctx, bool tv, bool ready, int durMs,
       double maxMs, double posMs, double h, double ar) {
-    final t = _current!;
+    final t = _cur!;
+    final playing = ready && _vc!.value.isPlaying;
     final effH = _expanded
-        ? (MediaQuery.of(ctx).size.height * 0.56).clamp(280.0, 560.0)
+        ? (MediaQuery.of(ctx).size.height * 0.54).clamp(260.0, 520.0)
         : h;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              _FocusableCard(
+              _CardBtn(
                 autofocus: tv,
                 radius: 20,
                 onTap: () => setState(() => _minimized = true),
                 child: Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                   decoration: BoxDecoration(
                       color: kCardDark,
                       borderRadius: BorderRadius.circular(20)),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.minimize_rounded,
-                          color: Colors.white, size: 18),
-                      SizedBox(width: 6),
-                      Text('Diminuir',
-                          style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700)),
-                    ],
-                  ),
+                  child: const Text('Diminuir',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700)),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
-                child: Text(
-                    _queueTitle.isNotEmpty ? _queueTitle : t.category,
+                child: Text(_qTitle.isNotEmpty ? _qTitle : t.category,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                         color: Colors.white70,
-                        fontSize: 14,
+                        fontSize: 13.5,
                         fontWeight: FontWeight.w700)),
               ),
-              _FocusableCard(
+              _AudioWaveBars(
+                  anim: _anim, playing: playing, bars: 5, height: 18),
+              const SizedBox(width: 10),
+              _CardBtn(
                 radius: 20,
                 onTap: () => setState(() => _expanded = !_expanded),
                 child: Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                   decoration: BoxDecoration(
-                      color:
-                          _expanded ? kPinkPrimary.withOpacity(0.28) : kCardDark,
+                      color: _expanded
+                          ? kBluePrimary.withOpacity(0.28)
+                          : kCardDark,
                       borderRadius: BorderRadius.circular(20)),
                   child: Text(_expanded ? 'Normal' : 'Expandir',
                       style: const TextStyle(
@@ -1590,43 +1577,47 @@ class _HomeScreenState extends State<HomeScreen>
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: kCardDark,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: kPinkPrimary.withOpacity(0.35)),
+              gradient: const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xFF07172E), kCardDark],
+              ),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: kBluePrimary.withOpacity(0.38)),
             ),
             child: Column(
               children: [
                 AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
+                  duration: const Duration(milliseconds: 160),
                   height: effH,
                   child: Center(
                     child: _loadingPlayer || !ready
-                        ? const CircularProgressIndicator(color: kPinkPrimary)
+                        ? const CircularProgressIndicator(color: kBluePrimary)
                         : ClipRRect(
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: BorderRadius.circular(12),
                             child: AspectRatio(
                                 aspectRatio: ar, child: VideoPlayer(_vc!)),
                           ),
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Row(
                   children: [
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(8),
                       child: Image.network(t.coverUrl,
-                          width: 44,
-                          height: 44,
+                          width: 40,
+                          height: 40,
                           fit: BoxFit.cover,
                           errorBuilder: (_, __, ___) => Container(
-                              width: 44, height: 44, color: Colors.white12)),
+                              width: 40, height: 40, color: Colors.white12)),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1637,30 +1628,30 @@ class _HomeScreenState extends State<HomeScreen>
                               style: const TextStyle(
                                   color: Colors.white,
                                   fontWeight: FontWeight.w800,
-                                  fontSize: 14)),
+                                  fontSize: 13.5)),
                           Text(t.artist,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                  color: Colors.white60, fontSize: 12)),
+                                  color: Colors.white60, fontSize: 11.5)),
                         ],
                       ),
                     ),
-                    _heartBtn(_isFavTrack(t), () => _toggleFavTrack(t)),
+                    _heart(_isFavTrack(t), () => _toggleFavTrack(t)),
                     IconButton(
                       icon: const Icon(Icons.skip_previous_rounded,
                           color: Colors.white),
-                      onPressed: _queueIdx > 0
-                          ? () => _playAt(_queue, _queueIdx - 1)
+                      onPressed: _qIdx > 0
+                          ? () => _playAt(_queue, _qIdx - 1)
                           : null,
                     ),
                     IconButton(
                       icon: Icon(
-                        ready && _vc!.value.isPlaying
+                        playing
                             ? Icons.pause_circle_filled_rounded
                             : Icons.play_circle_filled_rounded,
-                        color: kPinkPrimary,
-                        size: 34,
+                        color: kBluePrimary,
+                        size: 32,
                       ),
                       onPressed: !ready
                           ? null
@@ -1676,8 +1667,8 @@ class _HomeScreenState extends State<HomeScreen>
                     IconButton(
                       icon: const Icon(Icons.skip_next_rounded,
                           color: Colors.white),
-                      onPressed: _queueIdx < _queue.length - 1
-                          ? () => _playAt(_queue, _queueIdx + 1)
+                      onPressed: _qIdx < _queue.length - 1
+                          ? () => _playAt(_queue, _qIdx + 1)
                           : null,
                     ),
                   ],
@@ -1690,7 +1681,7 @@ class _HomeScreenState extends State<HomeScreen>
                               color: Colors.white70, fontSize: 11)),
                       Expanded(
                         child: Slider(
-                          activeColor: kPinkPrimary,
+                          activeColor: kBluePrimary,
                           inactiveColor: Colors.white24,
                           min: 0,
                           max: maxMs,
@@ -1714,51 +1705,74 @@ class _HomeScreenState extends State<HomeScreen>
               ],
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           Expanded(
             child: ListView.builder(
               itemCount: _queue.length,
               itemBuilder: (_, i) {
                 final item = _queue[i];
-                final act = i == _queueIdx;
+                final act = i == _qIdx;
                 return Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: _FocusableCard(
-                    radius: 14,
-                    isSelected: act,
+                  child: _CardBtn(
+                    radius: 12,
+                    active: act,
                     onTap: () => _playAt(_queue, i),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 10),
+                          horizontal: 10, vertical: 8),
                       decoration: BoxDecoration(
-                        color: act ? const Color(0xFF241420) : kCardDark,
-                        borderRadius: BorderRadius.circular(13),
+                        color: act ? const Color(0xFF0A1D37) : kCardDark,
+                        borderRadius: BorderRadius.circular(11),
                       ),
                       child: Row(
                         children: [
-                          SizedBox(
-                              width: 24,
-                              child: Text('${i + 1}',
-                                  style: TextStyle(
-                                      color:
-                                          act ? kPinkPrimary : Colors.white38,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 13))),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(item.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                    color: act ? kPinkSoft : Colors.white,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 13.5)),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.network(
+                              item.coverUrl,
+                              width: 42,
+                              height: 42,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => Container(
+                                width: 42,
+                                height: 42,
+                                color: const Color(0xFF0C1A2E),
+                                child: const Icon(Icons.music_note_rounded,
+                                    color: kBlueSoft, size: 20),
+                              ),
+                            ),
                           ),
-                          Icon(
-                              act
-                                  ? Icons.equalizer_rounded
-                                  : Icons.play_arrow_rounded,
-                              color: act ? kPinkPrimary : kPinkSoft),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(item.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                        color: act ? kBlueSoft : Colors.white,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13)),
+                                Text(item.artist,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        color: Colors.white54, fontSize: 11)),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          act
+                              ? _AudioWaveBars(
+                                  anim: _anim,
+                                  playing: playing,
+                                  bars: 4,
+                                  height: 16,
+                                )
+                              : const Icon(Icons.play_arrow_rounded,
+                                  color: kBlueSoft),
                         ],
                       ),
                     ),
@@ -1774,44 +1788,51 @@ class _HomeScreenState extends State<HomeScreen>
 
   Widget _miniPlayer(bool tv, bool ready, int durMs, double maxMs, double posMs,
       double ar) {
-    final t = _current!;
+    final t = _cur!;
     final playing = ready && _vc!.value.isPlaying;
     return Padding(
-      padding: EdgeInsets.fromLTRB(tv ? 28 : 14, 4, tv ? 28 : 14, 10),
+      padding: EdgeInsets.fromLTRB(tv ? 24 : 12, 4, tv ? 24 : 12, 8),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(16),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
           child: Container(
             decoration: BoxDecoration(
-              color: const Color(0xFF1A1422).withOpacity(0.95),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: kPinkPrimary.withOpacity(0.42)),
+              gradient: LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                colors: [
+                  const Color(0xFF071933).withOpacity(0.96),
+                  const Color(0xFF040A14).withOpacity(0.96),
+                ],
+              ),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: kBluePrimary.withOpacity(0.45)),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 8, 8, 6),
+                  padding: const EdgeInsets.fromLTRB(10, 6, 6, 4),
                   child: Row(
                     children: [
                       ClipRRect(
-                        borderRadius: BorderRadius.circular(11),
+                        borderRadius: BorderRadius.circular(10),
                         child: SizedBox(
-                          width: t.isShort ? 44 : 70,
-                          height: 48,
+                          width: t.isShort ? 40 : 64,
+                          height: 44,
                           child: !_loadingPlayer && ready
                               ? FittedBox(
                                   fit: BoxFit.cover,
                                   child: SizedBox(
-                                      width: ar * 48,
-                                      height: 48,
+                                      width: ar * 44,
+                                      height: 44,
                                       child: VideoPlayer(_vc!)),
                                 )
                               : Image.network(t.coverUrl, fit: BoxFit.cover),
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: InkWell(
                           onTap: () => setState(() => _minimized = false),
@@ -1825,22 +1846,29 @@ class _HomeScreenState extends State<HomeScreen>
                                   style: const TextStyle(
                                       color: Colors.white,
                                       fontWeight: FontWeight.w800,
-                                      fontSize: 13.5)),
+                                      fontSize: 13)),
                               Text(t.artist,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                      color: Colors.white60, fontSize: 11.5)),
+                                      color: Colors.white60, fontSize: 11)),
                             ],
                           ),
                         ),
                       ),
+                      _AudioWaveBars(
+                        anim: _anim,
+                        playing: playing,
+                        bars: 5,
+                        height: 18,
+                      ),
+                      const SizedBox(width: 4),
                       IconButton(
                         icon: Icon(
                             playing
                                 ? Icons.pause_rounded
                                 : Icons.play_arrow_rounded,
-                            color: kPinkSoft),
+                            color: kBlueSoft),
                         onPressed: !ready
                             ? null
                             : () async {
@@ -1872,7 +1900,8 @@ class _HomeScreenState extends State<HomeScreen>
                   value: durMs > 0 ? (posMs / maxMs).clamp(0.0, 1.0) : 0.0,
                   minHeight: 3,
                   backgroundColor: Colors.white12,
-                  valueColor: const AlwaysStoppedAnimation<Color>(kPinkPrimary),
+                  valueColor:
+                      const AlwaysStoppedAnimation<Color>(kBluePrimary),
                 ),
               ],
             ),
@@ -1885,9 +1914,9 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   Widget build(BuildContext context) {
     final tv = MediaQuery.of(context).size.width > 700;
-    final short = _current?.isShort ?? false;
+    final short = _cur?.isShort ?? false;
     final ar = short ? 9 / 16 : 16 / 9;
-    final h = tv ? (short ? 320.0 : 250.0) : (short ? 230.0 : 185.0);
+    final h = tv ? (short ? 310.0 : 240.0) : (short ? 220.0 : 180.0);
     final ready = _vc != null && _vc!.value.isInitialized;
     final durMs = ready ? _vc!.value.duration.inMilliseconds : 0;
     final maxMs = durMs > 0 ? durMs.toDouble() : 1.0;
@@ -1896,12 +1925,11 @@ class _HomeScreenState extends State<HomeScreen>
             : (ready ? _vc!.value.position.inMilliseconds.toDouble() : 0.0))
         .clamp(0.0, maxMs);
 
-    final palette = _current != null
-        ? _paletteForSeed('${_current!.title}__${_current!.artist}')
-        : (_tab == 0 && _visibleShorts.isNotEmpty)
-            ? _paletteForSeed(
-                '${_visibleShorts.first.title}__${_visibleShorts.first.artist}')
-            : _paletteForSeed('km_tab_$_tab');
+    final pal = _cur != null
+        ? _bluePalette('${_cur!.title}__${_cur!.artist}')
+        : (_tab == 0 && _shorts.isNotEmpty)
+            ? _bluePalette('${_shorts.first.title}__${_shorts.first.artist}')
+            : _bluePalette('km_blue_$_tab');
 
     return Scaffold(
       bottomNavigationBar: tv
@@ -1910,8 +1938,8 @@ class _HomeScreenState extends State<HomeScreen>
               type: BottomNavigationBarType.fixed,
               currentIndex: _tab,
               onTap: _selectTab,
-              backgroundColor: const Color(0xFF070609),
-              selectedItemColor: kPinkPrimary,
+              backgroundColor: kAmoledBlack,
+              selectedItemColor: kBluePrimary,
               unselectedItemColor: Colors.white54,
               items: const [
                 BottomNavigationBarItem(
@@ -1924,15 +1952,14 @@ class _HomeScreenState extends State<HomeScreen>
                     icon: Icon(Icons.favorite_rounded), label: 'Favoritos'),
               ],
             ),
-      body: _DynamicBg(
-        palette: palette,
-        motion: _bgCtrl,
+      body: _AmoledBlueBg(
+        colors: pal,
+        anim: _anim,
         child: SafeArea(
           child: Column(
             children: [
               Padding(
-                padding:
-                    EdgeInsets.fromLTRB(24, tv ? 18 : 14, 24, tv ? 10 : 12),
+                padding: EdgeInsets.fromLTRB(20, tv ? 16 : 12, 20, 10),
                 child: tv
                     ? Stack(
                         alignment: Alignment.center,
@@ -1942,30 +1969,29 @@ class _HomeScreenState extends State<HomeScreen>
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                _buildKMEmblem(
-                                    size: 48, avatarUrl: _channelAvatar),
+                                _logoBadge(size: 46),
                                 const SizedBox(width: 10),
-                                Text('MUSIC · SHORTS · LYRICS',
+                                Text('KM MUSIC',
                                     style: TextStyle(
-                                        color: kPinkSoft.withOpacity(0.76),
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w700,
-                                        letterSpacing: 1.5)),
+                                        color: kBlueSoft.withOpacity(0.9),
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 1.4)),
                               ],
                             ),
                           ),
                           ClipRRect(
-                            borderRadius: BorderRadius.circular(32),
+                            borderRadius: BorderRadius.circular(30),
                             child: BackdropFilter(
-                              filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                              filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 10, vertical: 6),
                                 decoration: BoxDecoration(
                                   color: kGlassPill,
-                                  borderRadius: BorderRadius.circular(32),
+                                  borderRadius: BorderRadius.circular(30),
                                   border: Border.all(
-                                      color: kPinkSoft.withOpacity(0.22)),
+                                      color: kBlueSoft.withOpacity(0.24)),
                                 ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
@@ -1979,26 +2005,27 @@ class _HomeScreenState extends State<HomeScreen>
                                       Padding(
                                         padding: const EdgeInsets.symmetric(
                                             horizontal: 3),
-                                        child: _FocusableCard(
-                                          radius: 24,
-                                          isSelected: _tab == e.key,
+                                        child: _CardBtn(
+                                          radius: 22,
+                                          active: _tab == e.key,
                                           onTap: () => _selectTab(e.key),
                                           child: Container(
                                             padding: const EdgeInsets.symmetric(
-                                                horizontal: 16, vertical: 8),
+                                                horizontal: 15, vertical: 7),
                                             decoration: BoxDecoration(
                                               color: _tab == e.key
-                                                  ? kPinkPrimary.withOpacity(0.24)
+                                                  ? kBluePrimary
+                                                      .withOpacity(0.25)
                                                   : Colors.transparent,
                                               borderRadius:
-                                                  BorderRadius.circular(24),
+                                                  BorderRadius.circular(22),
                                             ),
                                             child: Text(e.value,
                                                 style: TextStyle(
                                                     color: _tab == e.key
                                                         ? Colors.white
                                                         : Colors.white70,
-                                                    fontSize: 13.5,
+                                                    fontSize: 13,
                                                     fontWeight: _tab == e.key
                                                         ? FontWeight.w700
                                                         : FontWeight.w500)),
@@ -2006,7 +2033,7 @@ class _HomeScreenState extends State<HomeScreen>
                                         ),
                                       ),
                                     const SizedBox(width: 6),
-                                    _subscribeBtn(() => launchUrl(
+                                    _subBtn(() => launchUrl(
                                         Uri.parse(kSubscribeUrl),
                                         mode: LaunchMode.externalApplication)),
                                   ],
@@ -2018,19 +2045,19 @@ class _HomeScreenState extends State<HomeScreen>
                       )
                     : Row(
                         children: [
-                          _buildKMEmblem(size: 42, avatarUrl: _channelAvatar),
+                          _logoBadge(size: 40),
                           const SizedBox(width: 10),
-                          Expanded(
-                            child: Text('MUSIC · SHORTS · LYRICS',
+                          const Expanded(
+                            child: Text('KM MUSIC',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                    color: kPinkSoft.withOpacity(0.76),
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 1.5)),
+                                    color: Colors.white,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800)),
                           ),
-                          _subscribeBtn(
+                          const SizedBox(width: 8),
+                          _subBtn(
                               () => launchUrl(Uri.parse(kSubscribeUrl),
                                   mode: LaunchMode.externalApplication),
                               compact: true),
@@ -2040,55 +2067,54 @@ class _HomeScreenState extends State<HomeScreen>
               Expanded(
                 child: _loading
                     ? const Center(
-                        child: CircularProgressIndicator(color: kPinkPrimary))
+                        child: CircularProgressIndicator(color: kBluePrimary))
                     : Center(
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 1280),
-                          child: (_current != null && !_minimized)
+                          child: (_cur != null && !_minimized)
                               ? _playerView(
                                   context, tv, ready, durMs, maxMs, posMs, h, ar)
                               : SingleChildScrollView(
                                   controller: _scrollCtrl,
                                   physics: const BouncingScrollPhysics(),
                                   padding:
-                                      const EdgeInsets.fromLTRB(24, 12, 24, 28),
+                                      const EdgeInsets.fromLTRB(20, 10, 20, 24),
                                   child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
                                       if (_tab == 0) ...[
                                         Text(
-                                            'Shorts Mais Recentes (${_visibleShorts.length})',
+                                            'Shorts Mais Recentes (${_shorts.length})',
                                             style: TextStyle(
                                                 color: Colors.white,
-                                                fontSize: tv ? 22 : 19,
+                                                fontSize: tv ? 21 : 18,
                                                 fontWeight: FontWeight.w800)),
-                                        const SizedBox(height: 14),
+                                        const SizedBox(height: 12),
                                         GridView.builder(
                                           shrinkWrap: true,
                                           physics:
                                               const NeverScrollableScrollPhysics(),
-                                          itemCount: _visibleShorts.length,
+                                          itemCount: _shorts.length,
                                           gridDelegate:
                                               SliverGridDelegateWithFixedCrossAxisCount(
                                             crossAxisCount: tv ? 4 : 2,
-                                            crossAxisSpacing: 14,
-                                            mainAxisSpacing: 16,
+                                            crossAxisSpacing: 12,
+                                            mainAxisSpacing: 14,
                                             childAspectRatio: tv ? 0.72 : 0.68,
                                           ),
                                           itemBuilder: (_, i) {
-                                            final s = _visibleShorts[i];
-                                            final play = _current == s;
-                                            return _FocusableCard(
+                                            final s = _shorts[i];
+                                            final play = _cur == s;
+                                            return _CardBtn(
                                               autofocus: tv && i == 0,
-                                              radius: 18,
-                                              isSelected: play,
-                                              onTap: () => _playAt(
-                                                  _visibleShorts, i,
+                                              radius: 16,
+                                              active: play,
+                                              onTap: () => _playAt(_shorts, i,
                                                   title: 'Shorts Mais Recentes'),
                                               child: ClipRRect(
                                                 borderRadius:
-                                                    BorderRadius.circular(17),
+                                                    BorderRadius.circular(15),
                                                 child: Stack(
                                                   fit: StackFit.expand,
                                                   children: [
@@ -2108,9 +2134,9 @@ class _HomeScreenState extends State<HomeScreen>
                                                               .bottomCenter,
                                                           colors: [
                                                             Colors.transparent,
-                                                            Colors.black
+                                                            kAmoledBlack
                                                                 .withOpacity(
-                                                                    0.86),
+                                                                    0.88),
                                                           ],
                                                           stops: const [
                                                             0.45,
@@ -2120,9 +2146,9 @@ class _HomeScreenState extends State<HomeScreen>
                                                       ),
                                                     ),
                                                     Positioned(
-                                                      left: 12,
-                                                      right: 12,
-                                                      bottom: 12,
+                                                      left: 10,
+                                                      right: 10,
+                                                      bottom: 10,
                                                       child: Column(
                                                         crossAxisAlignment:
                                                             CrossAxisAlignment
@@ -2136,7 +2162,7 @@ class _HomeScreenState extends State<HomeScreen>
                                                               style: const TextStyle(
                                                                   color: Colors
                                                                       .white,
-                                                                  fontSize: 13,
+                                                                  fontSize: 12.5,
                                                                   fontWeight:
                                                                       FontWeight
                                                                           .w800)),
@@ -2163,7 +2189,7 @@ class _HomeScreenState extends State<HomeScreen>
                                       if (_tab == 1) _chartsView(tv),
                                       if (_tab == 2)
                                         Container(
-                                          padding: const EdgeInsets.all(20),
+                                          padding: const EdgeInsets.all(18),
                                           decoration: BoxDecoration(
                                               color: kCardDark,
                                               borderRadius:
@@ -2177,16 +2203,16 @@ class _HomeScreenState extends State<HomeScreen>
                                                 controller: _searchCtrl,
                                                 style: const TextStyle(
                                                     color: Colors.white),
-                                                onChanged: _onSearchChanged,
+                                                onChanged: _onSearch,
                                                 decoration: InputDecoration(
                                                   hintText:
                                                       'Pesquisar música, artista ou álbum',
                                                   prefixIcon: const Icon(
                                                       Icons.search,
-                                                      color: kPinkSoft),
+                                                      color: kBlueSoft),
                                                   filled: true,
                                                   fillColor:
-                                                      const Color(0xFF1F1C29),
+                                                      const Color(0xFF0C1829),
                                                   border: OutlineInputBorder(
                                                       borderRadius:
                                                           BorderRadius.circular(
@@ -2202,12 +2228,12 @@ class _HomeScreenState extends State<HomeScreen>
                                                       child:
                                                           CircularProgressIndicator(
                                                               color:
-                                                                  kPinkPrimary)),
+                                                                  kBluePrimary)),
                                                 )
                                               else ...[
                                                 if (_searchAlbums.isNotEmpty) ...[
-                                                  const SizedBox(height: 20),
-                                                  _shelfRow(
+                                                  const SizedBox(height: 18),
+                                                  _carouselItems(
                                                       title: 'Álbuns',
                                                       items: _searchAlbums,
                                                       tv: tv,
@@ -2215,7 +2241,7 @@ class _HomeScreenState extends State<HomeScreen>
                                                 ],
                                                 if (_searchTracks
                                                     .isNotEmpty) ...[
-                                                  const SizedBox(height: 22),
+                                                  const SizedBox(height: 20),
                                                   _trackList(
                                                       title: 'Músicas',
                                                       tracks: _searchTracks,
@@ -2227,14 +2253,14 @@ class _HomeScreenState extends State<HomeScreen>
                                           ),
                                         ),
                                       if (_tab == 3) ...[
-                                        _shelfRow(
+                                        _carouselItems(
                                             title: 'Álbuns Favoritos',
                                             items: _favAlbums,
                                             tv: tv,
                                             favAlbum: true,
                                             autofocusFirst:
                                                 tv && _favAlbums.isNotEmpty),
-                                        const SizedBox(height: 24),
+                                        const SizedBox(height: 22),
                                         _trackList(
                                             title: 'Músicas Favoritas',
                                             tracks: _favTracks,
@@ -2247,7 +2273,7 @@ class _HomeScreenState extends State<HomeScreen>
                         ),
                       ),
               ),
-              if (_current != null && _minimized)
+              if (_cur != null && _minimized)
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 1280),
                   child: _miniPlayer(tv, ready, durMs, maxMs, posMs, ar),
