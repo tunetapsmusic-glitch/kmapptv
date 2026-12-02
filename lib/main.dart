@@ -1990,6 +1990,9 @@ class _HomeScreenState extends State<HomeScreen>
         });
       });
       if (mounted) setState(() {});
+      // Garante que o WebView/iframe já foi montado antes de enviar comandos.
+      await WidgetsBinding.instance.endOfFrame;
+      if (seq != _playSeq || !mounted || _ytPlayer != player) return;
       await player.loadVideoById(videoId: videoId);
       Future<void>.delayed(const Duration(seconds: 30), () {
         if (!mounted || seq != _playSeq || _ytReady || _ytFailed) return;
@@ -2605,9 +2608,8 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   double _mediaAspectRatio(KMTrack t, bool ready) {
-    if (!t.isShort) return 1.0;
-    if (t.isShort) return 0.62;
-    return 16 / 9;
+    // Proporção nativa: música horizontal, Shorts vertical.
+    return t.isShort ? 9 / 16 : 16 / 9;
   }
 
   Widget _youtubeSurface(KMTrack track) {
@@ -2615,19 +2617,29 @@ class _HomeScreenState extends State<HomeScreen>
     if (controller == null) {
       return const Center(child: CircularProgressIndicator(color: kBluePrimary));
     }
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        YoutubePlayer(controller: controller, aspectRatio: track.isShort ? 9 / 16 : 16 / 9),
+    final ratio = track.isShort ? 9 / 16 : 16 / 9;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: SizedBox.expand(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            YoutubePlayer(
+              key: ValueKey('km_youtube_\${track.youtubeVideoId ?? track.favKey}'),
+              controller: controller,
+              aspectRatio: ratio,
+            ),
         if (_loadingPlayer)
           const Center(child: CircularProgressIndicator(color: kBluePrimary)),
-        if (_ytFailed)
-          const Center(
-            child: Text('YouTube não conseguiu carregar este vídeo.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white70)),
-          ),
-      ],
+            if (_ytFailed)
+              const Center(
+                child: Text('YouTube não conseguiu carregar este vídeo.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white70)),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -3150,14 +3162,8 @@ class _HomeScreenState extends State<HomeScreen>
                         child: SizedBox(
                           width: t.isShort ? 44 : 64,
                           height: 44,
-                          child: t.isShort && !_loadingPlayer && ready
-                              ? FittedBox(
-                                  fit: BoxFit.cover,
-                                  child: SizedBox(
-                                      width: ar * 44,
-                                      height: 44,
-                                      child: _youtubeSurface(t)),
-                                )
+                          child: !_loadingPlayer && ready
+                              ? _youtubeSurface(t)
                               : Image.network(t.coverUrl, fit: BoxFit.cover),
                         ),
                       ),
@@ -3386,8 +3392,10 @@ class _HomeScreenState extends State<HomeScreen>
                             child: ConstrainedBox(
                               constraints: const BoxConstraints(maxWidth: 1280),
                               child: (_cur != null && !_minimized)
-                                  ? _playerView(
-                                      context, tv, ready, durMs, maxMs, posMs)
+                                  ? (_fullscreenMode
+                                      ? const SizedBox.expand()
+                                      : _playerView(
+                                          context, tv, ready, durMs, maxMs, posMs))
                                   : SingleChildScrollView(
                                       controller: _scrollCtrl,
                                       physics: const BouncingScrollPhysics(),
