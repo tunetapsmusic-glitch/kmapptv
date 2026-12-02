@@ -1515,7 +1515,23 @@ class _HomeScreenState extends State<HomeScreen>
                 RegExp(r'(Álbum|Album|Single|EP|Playlist)\s*[•·]\s*',
                     caseSensitive: false),
                 '')
-            .replaceAll(RegExp(r'\s*[•·]\s*\d{4}
+            .replaceAll(RegExp(r'\s*[•·]\s*\d{4}$'), '')
+            .trim();
+        tracks = await _searchYtMusicTracks('${item.title} $sub', limit: 15);
+      }
+    } catch (_) {}
+    if (tracks.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Não foi possível carregar as músicas desta playlist. Tenta novamente.'),
+        ));
+      }
+      return;
+    }
+    await _playAt(tracks, 0, title: item.title, collection: item);
+  }
+
+  List<KMTrack> _catalogTracksPool() {
     final out = <KMTrack>[];
     final seen = <String>{};
     for (final t in [
@@ -1655,31 +1671,10 @@ class _HomeScreenState extends State<HomeScreen>
             ? '$cleanTitle $cleanArtist short'
             : '$cleanArtist $cleanTitle';
         final res = await _yt.search
-            .search('$query official audio')
-            .timeout(const Duration(seconds: 8));
+            .search(query)
+            .timeout(const Duration(seconds: 4));
         if (res.isNotEmpty) {
-          // Preferir resultados cujo título corresponda à faixa do Deezer,
-          // evitando abrir um cover/remix aleatório que apareça primeiro.
-          final wanted = _cleanQuery(t.title).toLowerCase();
-          final artistWanted = _cleanQuery(t.artist).toLowerCase();
-          var bestId = res.first.id.value;
-          var bestScore = -1;
-          for (final candidate in res.take(10)) {
-            final candidateTitle = _cleanQuery(candidate.title).toLowerCase();
-            final candidateAuthor = _cleanQuery(candidate.author).toLowerCase();
-            var score = 0;
-            if (candidateTitle.contains(wanted) || wanted.contains(candidateTitle)) score += 5;
-            for (final token in artistWanted.split(' ')) {
-              if (token.length > 2 && candidateTitle.contains(token)) score += 1;
-              if (token.length > 2 && candidateAuthor.contains(token)) score += 2;
-            }
-            if (candidateTitle.contains('official')) score += 1;
-            if (score > bestScore) {
-              bestScore = score;
-              bestId = candidate.id.value;
-            }
-          }
-          vid = bestId;
+          vid = res.first.id.value;
           _idCache[queryKey] = vid;
           t.youtubeVideoId = vid;
         }
@@ -2256,20 +2251,12 @@ class _HomeScreenState extends State<HomeScreen>
           padding: EdgeInsets.only(bottom: 10),
           child: LinearProgressIndicator(minHeight: 2, color: kBluePrimary, backgroundColor: Colors.white12),
         ),
-        const Text('Deezer Charts & Playlists',
+        const Text('Spotify Charts & Playlists',
           style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
         const SizedBox(height: 5),
-        const Text('Playlists e rankings obtidos diretamente da API do Deezer · vídeos reproduzidos no player KM',
+        const Text('Playlists públicas como referência · reprodução de vídeo através do YouTube',
           style: TextStyle(color: Colors.white54, fontSize: 11)),
         const SizedBox(height: 18),
-        if (_blocks.isEmpty && !_refreshing)
-          _CardBtn(
-            onTap: () => _fetchCharts(),
-            child: const Padding(
-              padding: EdgeInsets.all(18),
-              child: Text('Carregar Charts do Deezer', style: TextStyle(color: Colors.white)),
-            ),
-          ),
         for (final b in _blocks) Container(
           margin: const EdgeInsets.only(bottom: 22),
           padding: const EdgeInsets.all(14),
@@ -2279,23 +2266,46 @@ class _HomeScreenState extends State<HomeScreen>
             border: Border.all(color: kBlueSoft.withOpacity(0.18)),
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(b.name, style: TextStyle(
-              color: kBlueSoft, fontSize: tv ? 20 : 17, fontWeight: FontWeight.w800)),
+            Row(children: [
+              Expanded(child: Text(b.name, style: TextStyle(
+                color: kBlueSoft, fontSize: tv ? 20 : 17, fontWeight: FontWeight.w800))),
+              _CardBtn(
+                radius: 18,
+                onTap: () {
+                  final section = _chartSections.firstWhere(
+                    (s) => s['id'] == b.id, orElse: () => const <String, String>{});
+                  final spotifyId = section['spotifyId'];
+                  if (spotifyId != null) {
+                    launchUrl(Uri.parse('https://open.spotify.com/playlist/$spotifyId'),
+                      mode: LaunchMode.externalApplication);
+                  }
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1DB954).withOpacity(0.16),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0xFF1DB954).withOpacity(0.5)),
+                  ),
+                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.open_in_new_rounded, color: Color(0xFF1DB954), size: 15),
+                    SizedBox(width: 5),
+                    Text('Spotify', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+                  ]),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 5),
+            const Text('Faixas correspondentes encontradas no YouTube',
+              style: TextStyle(color: Colors.white38, fontSize: 10)),
             const SizedBox(height: 12),
-            if (b.collections.isNotEmpty)
-              _carouselItems(title: 'Playlists Deezer', items: b.collections, tv: tv),
-            if (b.tracks.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              _trackList(title: 'Top faixas Deezer', tracks: b.tracks,
-                tv: tv, queueTitle: 'Deezer Charts'),
-            ],
-            if (b.collections.isEmpty && b.tracks.isEmpty)
-              const Text('Sem resultados do Deezer para esta categoria.',
-                style: TextStyle(color: Colors.white54, fontSize: 12)),
+            _carouselTracks(title: 'Ouvir na KM', tracks: b.tracks, tv: tv, queueTitle: b.name),
           ]),
         ),
         const SizedBox(height: 6),
-        _carouselItems(title: 'Playlists Deezer Populares', items: _featuredPlaylists, tv: tv),
+        _carouselItems(title: 'Artistas em Destaque', items: _featuredArtists, tv: tv, circle: true),
+        const SizedBox(height: 22),
+        _carouselItems(title: 'Playlists Públicas Recomendadas', items: _featuredPlaylists, tv: tv),
       ],
     );
   }
@@ -3226,318 +3236,4 @@ class _HomeScreenState extends State<HomeScreen>
       ),
     );
   }
-}
-), '')
-            .trim();
-        tracks = await _searchYtMusicTracks('${item.title} $sub', limit: 15);
-      }
-    } catch (_) {}
-    if (tracks.isEmpty) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Não foi possível carregar as músicas desta playlist. Tenta novamente.'),
-        ));
-      }
-      return;
-    }
-    await _playAt(tracks, 0, title: item.title, collection: item);
-  }
-
-  List<KMTrack> _catalogTracksPool() {
-    final out = <KMTrack>[];
-    final seen = <String>{};
-    for (final t in [
-      ..._trendingTracks,
-      ..._heardTracks,
-      for (final b in _blocks) ...b.tracks,
-    ]) {
-      final key = (t.youtubeVideoId ?? t.favKey).trim();
-      if (key.isNotEmpty && seen.add(key)) {
-        out.add(t);
-      }
-    }
-    return out;
-  }
-
-  List<KMCollectionItem> _catalogCollectionsPool() {
-    final out = <KMCollectionItem>[];
-    final seen = <String>{};
-    for (final c in [
-      ..._featuredPlaylists,
-      ..._featuredArtists,
-      ..._homeAlbums,
-      for (final b in _blocks) ...b.collections,
-      for (final b in _homeBlocks) ...b.collections,
-    ]) {
-      final key = c.favKey.trim();
-      if (key.isNotEmpty && seen.add(key)) {
-        out.add(c);
-      }
-    }
-    return out;
-  }
-
-  void _onSearch(String q) {
-    _searchTimer?.cancel();
-    _searchTimer = Timer(const Duration(milliseconds: 240), () async {
-      final clean = q.trim();
-      if (clean.isEmpty) {
-        if (mounted) {
-          setState(() {
-            _searchTracks = [];
-            _searchAlbums = [];
-          });
-        }
-        return;
-      }
-
-      // Correspondência imediata com as faixas e coleções já carregadas nos Charts
-      final lower = clean.toLowerCase();
-      final localTracks = _catalogTracksPool()
-          .where((t) =>
-              t.title.toLowerCase().contains(lower) ||
-              t.artist.toLowerCase().contains(lower) ||
-              t.category.toLowerCase().contains(lower))
-          .toList();
-      final localCollections = _catalogCollectionsPool()
-          .where((c) =>
-              c.title.toLowerCase().contains(lower) ||
-              c.subtitle.toLowerCase().contains(lower))
-          .toList();
-
-      if (mounted) {
-        setState(() {
-          _searchTracks = localTracks;
-          _searchAlbums = localCollections;
-          _searching = true;
-        });
-      }
-
-      try {
-        final res = await Future.wait([
-          _searchYtMusicTracks('$clean music', limit: 20),
-          _searchYtMusicCollections(clean, KMCollectionType.album, limit: 10),
-          _searchYtMusicCollections(clean, KMCollectionType.playlist, limit: 8),
-        ]);
-        if (!mounted) return;
-
-        final mergedTracks = <KMTrack>[];
-        final seenTracks = <String>{};
-        for (final t in [...localTracks, ...(res[0] as List<KMTrack>)]) {
-          final key = (t.youtubeVideoId ?? t.favKey).trim();
-          if (key.isNotEmpty && seenTracks.add(key)) {
-            mergedTracks.add(t);
-          }
-        }
-
-        final mergedCollections = <KMCollectionItem>[];
-        final seenCols = <String>{};
-        for (final c in [
-          ...localCollections,
-          ...(res[1] as List<KMCollectionItem>),
-          ...(res[2] as List<KMCollectionItem>),
-        ]) {
-          final key = c.favKey.trim();
-          if (key.isNotEmpty && seenCols.add(key)) {
-            mergedCollections.add(c);
-          }
-        }
-
-        setState(() {
-          _searchTracks = mergedTracks;
-          _searchAlbums = mergedCollections;
-          _searching = false;
-        });
-      } catch (_) {
-        if (mounted) setState(() => _searching = false);
-      }
-    });
-  }
-
-  String _cleanQuery(String input) {
-    return input
-        .replaceAll(
-            RegExp(r'\((official.*?|audio|video|lyrics|hd|4k|remaster.*?)\)',
-                caseSensitive: false),
-            '')
-        .replaceAll(
-            RegExp(r'\[(official.*?|audio|video|lyrics|hd|4k)\]',
-                caseSensitive: false),
-            '')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
-  }
-
-  Future<String?> _resolveStreamUrl(KMTrack t) async {
-    var vid = t.youtubeVideoId;
-    final queryKey =
-        '${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}';
-    if (vid == null || vid.isEmpty) {
-      vid = _idCache[queryKey];
-    }
-    if (vid == null || vid.isEmpty) {
-      try {
-        final cleanTitle = _cleanQuery(t.title);
-        final cleanArtist = _cleanQuery(t.artist);
-        final query = t.isShort
-            ? '$cleanTitle $cleanArtist short'
-            : '$cleanArtist $cleanTitle';
-        final res = await _yt.search
-            .search(query)
-            .timeout(const Duration(seconds: 4));
-        if (res.isNotEmpty) {
-          vid = res.first.id.value;
-          _idCache[queryKey] = vid;
-          t.youtubeVideoId = vid;
-        }
-      } catch (_) {}
-    }
-    if (vid == null || vid.isEmpty) return null;
-    t.youtubeVideoId = vid;
-
-    final cachedUrl = _streamCache[vid];
-    if (cachedUrl != null && cachedUrl.isNotEmpty) {
-      return cachedUrl;
-    }
-
-    try {
-      final man = await _yt.videos.streamsClient
-          .getManifest(vid)
-          .timeout(const Duration(seconds: 5));
-
-      // Tenta primeiro um stream muxed rápido/leve e cai para audioOnly se necessário
-      final muxedList = man.muxed.sortByVideoQuality();
-      String? url;
-      if (muxedList.isNotEmpty) {
-        url = muxedList.last.url.toString();
-      } else if (man.audioOnly.isNotEmpty) {
-        url = man.audioOnly.withHighestBitrate().url.toString();
-      }
-
-      if (url != null && url.isNotEmpty) {
-        _streamCache[vid] = url;
-        unawaited(_savePlaybackCache());
-        return url;
-      }
-    } catch (_) {}
-    return null;
-  }
-
-  void _prefetchNext(List<KMTrack> list, int idx) {
-    final nextIdx = idx + 1;
-    if (nextIdx >= 0 && nextIdx < list.length) {
-      unawaited(_resolveStreamUrl(list[nextIdx]));
-    }
-  }
-
-  Future<void> _playAt(List<KMTrack> list, int idx,
-      {String? title, KMCollectionItem? collection}) async {
-    if (idx < 0 || idx >= list.length) return;
-    final seq = ++_playSeq;
-    final t = list[idx];
-    setState(() {
-      _queue = list;
-      _qIdx = idx;
-      _cur = t;
-      if (collection != null) {
-        _activeCollection = collection;
-      } else if (title != null && title.isNotEmpty) {
-        _activeCollection = null;
-      }
-      if (title != null && title.isNotEmpty) _qTitle = title;
-      _loadingPlayer = true;
-      _dragging = false;
-      _minimized = false;
-      _dragMs = 0;
-    });
-
-    _recordHeardTrack(t);
-    _prefetchNext(list, idx);
-
-    final oldVc = _vc;
-    _vc = null;
-    if (oldVc != null) {
-      unawaited(oldVc.dispose());
-    }
-
-    try {
-      final streamUrl = await _resolveStreamUrl(t);
-      if (seq != _playSeq || !mounted) return;
-      if (streamUrl != null && streamUrl.isNotEmpty) {
-        final ctrl = VideoPlayerController.networkUrl(Uri.parse(streamUrl));
-        ctrl.addListener(() {
-          if (mounted && _vc == ctrl && !_dragging) setState(() {});
-        });
-        await ctrl.initialize().timeout(const Duration(seconds: 7));
-        if (seq != _playSeq || !mounted) {
-          unawaited(ctrl.dispose());
-          return;
-        }
-        _vc = ctrl;
-        await ctrl.play();
-        await ctrl.setLooping(t.isShort);
-      }
-    } catch (_) {
-      if (t.youtubeVideoId != null) {
-        _streamCache.remove(t.youtubeVideoId);
-      }
-    }
-
-    if (seq == _playSeq && mounted) {
-      setState(() => _loadingPlayer = false);
-    }
-  }
-
-  void _closePlayer() {
-    _playSeq++;
-    final oldVc = _vc;
-    _vc = null;
-    if (oldVc != null) {
-      unawaited(oldVc.dispose());
-    }
-    if (mounted) {
-      setState(() {
-        _cur = null;
-        _queue = [];
-        _activeCollection = null;
-        _qIdx = -1;
-        _qTitle = '';
-        _loadingPlayer = false;
-        _minimized = false;
-        _fullscreenMode = false;
-      });
-    }
-  }
-
-  Future<void> _exitTvApp() async {
-    _closePlayer();
-    try {
-      await SystemNavigator.pop();
-    } catch (_) {}
-    if (Platform.isAndroid) {
-      exit(0);
-    }
-  }
-
-  String _fmt(Duration d) {
-    final s = d.inSeconds < 0 ? 0 : d.inSeconds;
-    return '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
-  }
-
-  @override
-  void dispose() {
-    _stageTimer?.cancel();
-    _anim.dispose();
-    _searchCtrl.dispose();
-    _scrollCtrl.dispose();
-    _searchTimer?.cancel();
-    final oldVc = _vc;
-    _vc = null;
-    if (oldVc != null) {
-      unawaited(oldVc.dispose());
-    }
-    _yt.close();
-    super.dispose();
-  }
-
 }
