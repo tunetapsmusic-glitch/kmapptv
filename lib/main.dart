@@ -617,8 +617,8 @@ class _HomeScreenState extends State<HomeScreen>
             .toList();
         if (shorts.isNotEmpty) {
           _allShorts = shorts;
-          _visibleShorts =
-              shorts.sublist(0, shorts.length < _batchSize ? shorts.length : _batchSize);
+          _visibleShorts = shorts.sublist(
+              0, shorts.length < _batchSize ? shorts.length : _batchSize);
         }
         _playlists = ((saved['playlists'] as List?) ?? [])
             .whereType()
@@ -874,7 +874,8 @@ class _HomeScreenState extends State<HomeScreen>
               final plRes = await http.get(Uri.parse(
                   'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=$upId&maxResults=25&key=${_ytKey.trim()}'));
               if (plRes.statusCode == 200) {
-                for (final it in (json.decode(plRes.body)['items'] as List? ?? [])) {
+                for (final it
+                    in (json.decode(plRes.body)['items'] as List? ?? [])) {
                   final snip = it['snippet'] ?? {};
                   final vid = snip['resourceId']?['videoId']?.toString() ?? '';
                   if (vid.length == 11) {
@@ -899,9 +900,6 @@ class _HomeScreenState extends State<HomeScreen>
     if (list.isEmpty) {
       try {
         final ch = await _yt.channels.getByHandle('@kmmusichits');
-        if (ch.thumbnails.isNotEmpty && mounted) {
-          setState(() => _channelAvatar = ch.thumbnails.first.url);
-        }
         var n = 0;
         await for (final v in _yt.channels.getUploads(ch.id)) {
           n++;
@@ -1275,7 +1273,9 @@ class _HomeScreenState extends State<HomeScreen>
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                             color: Colors.white,
-                            fontSize: compact ? (tv ? 18 : 16) : (tv ? 21 : 18.5),
+                            fontSize: compact
+                                ? (tv ? 18 : 16)
+                                : (tv ? 21 : 18.5),
                             fontWeight: FontWeight.w800)),
                     Text('${tracks.length} músicas',
                         style: const TextStyle(
@@ -1433,8 +1433,7 @@ class _HomeScreenState extends State<HomeScreen>
                     autofocus: tv && chip['id'] == 'all',
                     radius: 20,
                     isSelected: _genreFilter == chip['id'],
-                    onTap: () =>
-                        setState(() => _genreFilter = chip['id']!),
+                    onTap: () => setState(() => _genreFilter = chip['id']!),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 14, vertical: 8),
@@ -1457,15 +1456,10 @@ class _HomeScreenState extends State<HomeScreen>
         ),
         const SizedBox(height: 22),
         _shelfRow(
-            title: 'Recomendações · Playlists',
-            items: _playlists,
-            tv: tv),
+            title: 'Recomendações · Playlists', items: _playlists, tv: tv),
         const SizedBox(height: 24),
         _shelfRow(
-            title: 'Artistas em Alta',
-            items: _artists,
-            tv: tv,
-            circle: true),
+            title: 'Artistas em Alta', items: _artists, tv: tv, circle: true),
         const SizedBox(height: 24),
         _shelfRow(
             title: 'Álbuns Recomendados',
