@@ -2784,6 +2784,15 @@ class _HomeScreenState extends State<HomeScreen>
         child: Stack(
           fit: StackFit.expand,
           children: [
+            // Artwork KM underneath the iframe while YouTube initializes.
+            Positioned.fill(
+              child: Image.network(
+                track.coverUrl,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) =>
+                    Container(color: kAmoledBlack),
+              ),
+            ),
             YoutubePlayer(
               key: _youtubeWidgetKey,
               controller: controller,
