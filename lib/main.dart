@@ -951,9 +951,8 @@ class _HomeScreenState extends State<HomeScreen>
           if (node is Map) {
             final flexCols = node['flexColumns'];
             final navEndpoint = node['navigationEndpoint'];
-            final browseEndpoint = navEndpoint is Map
-                ? navEndpoint['browseEndpoint']
-                : null;
+            final browseEndpoint =
+                navEndpoint is Map ? navEndpoint['browseEndpoint'] : null;
             final browseId = browseEndpoint is Map
                 ? (browseEndpoint['browseId']?.toString().trim() ?? '')
                 : '';
@@ -961,8 +960,10 @@ class _HomeScreenState extends State<HomeScreen>
             if (flexCols is List && flexCols.isNotEmpty && browseId.isNotEmpty) {
               String title = '';
               String subtitle = '';
-              final firstRun = flexCols.first is Map
-                  ? flexCols.first['musicResponsiveListItemRenderer']?['flexColumnOne']?['text']?['runs']
+              final firstCol = flexCols[0];
+              final firstRun = firstCol is Map
+                  ? firstCol['musicResponsiveListItemRenderer']
+                      ?['flexColumnOne']?['text']?['runs']
                   : null;
               if (firstRun is List && firstRun.isNotEmpty) {
                 title = firstRun
@@ -1022,6 +1023,10 @@ class _HomeScreenState extends State<HomeScreen>
         if (out.isNotEmpty) return out;
       }
     } catch (_) {}
+
+    final suffix = type == KMCollectionType.artist
+        ? 'artist'
+        : (type == KMCollectionType.album ? 'album' : 'playlist');
 
     // Fallback rápido via YoutubeExplode playlists
     try {
@@ -1184,6 +1189,102 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _saveCatalog() => _cache.write({
+        'shorts': _allShorts.map((e) => e.toJson()).toList(),
+        'playlists': _featuredPlaylists.map((e) => e.toJson()).toList(),
+        'artists': _featuredArtists.map((e) => e.toJson()).toList(),
+        'trending': _trendingTracks.map((e) => e.toJson()).toList(),
+        'blocks': _blocks.map((e) => e.toJson()).toList(),
+      });
+
+  Future<void> _saveFavs() => _cache.write({
+        'favTracks': _favTracks.map((e) => e.toJson()).toList(),
+        'favAlbums': _favAlbums.map((e) => e.toJson()).toList(),
+      });
+
+  Future<void> _savePlaybackCache() => _cache.write({
+        'idCache': _idCache,
+        'streamCache': _streamCache,
+        'heardTracks': _heardTracks.take(40).map((e) => e.toJson()).toList(),
+      });
+
+  void _recordHeardTrack(KMTrack t) {
+    _heardTracks.removeWhere((x) => x.favKey == t.favKey);
+    _heardTracks.insert(0, t);
+    if (_heardTracks.length > 40) {
+      _heardTracks.removeRange(40, _heardTracks.length);
+    }
+    unawaited(_savePlaybackCache());
+  }
+
+  bool _isFavTrack(KMTrack t) => _favTracks.any((x) => x.favKey == t.favKey);
+
+  void _toggleFavTrack(KMTrack t) {
+    setState(() {
+      final i = _favTracks.indexWhere((x) => x.favKey == t.favKey);
+      if (i >= 0) {
+        _favTracks.removeAt(i);
+      } else {
+        _favTracks.insert(0, t);
+      }
+    });
+    _saveFavs();
+  }
+
+  bool _isFavAlbum(KMCollectionItem a) =>
+      _favAlbums.any((x) => x.favKey == a.favKey);
+
+  void _toggleFavAlbum(KMCollectionItem a) {
+    setState(() {
+      final i = _favAlbums.indexWhere((x) => x.favKey == a.favKey);
+      if (i >= 0) {
+        _favAlbums.removeAt(i);
+      } else {
+        _favAlbums.insert(0, a);
+      }
+    });
+    _saveFavs();
+  }
+
+  void _onScroll() {
+    if (_tab != 0 || !_scrollCtrl.hasClients || _loadingMore) return;
+    if (_scrollCtrl.position.pixels >=
+            _scrollCtrl.position.maxScrollExtent - 240 &&
+        _shorts.length < _allShorts.length) {
+      setState(() {
+        _loadingMore = true;
+        final next = (_shorts.length + _batch).clamp(0, _allShorts.length);
+        _shorts = _allShorts.sublist(0, next);
+        _loadingMore = false;
+      });
+    }
+  }
+
+  void _selectTab(int idx) {
+    setState(() {
+      _tab = idx;
+      _fullscreenMode = false;
+      if (_cur != null) {
+        _minimized = true;
+      }
+    });
+    if (idx == 1) _fetchCharts();
+  }
+
+  Future<String> _fetchShortTitleFromWatch(String videoId) async {
+    try {
+      final res = await http
+          .get(
+            Uri.parse('https://www.youtube.com/watch?v=$videoId'),
+            headers: const {'Accept-Language': 'pt-PT,pt;q=0.9,en;q=0.8'},
+          )
+          .timeout(const Duration(seconds: 4));
+      if (res.statusCode == 200) {
+        final ogMatch = RegExp(
+          r'''<meta\s+property=["']og:title["']\s+content=["']([^"']+)["']''',
+          caseSensitive: false,
+        ).firstMatch(res.body);
+        if (ogMatch != null) {
+          final cand = _decodeHtmlEntities(ogMatch.group(1) ?? '').trim();
           if (cand.isNotEmpty && cand.toLowerCase() != 'youtube') {
             return cand;
           }
