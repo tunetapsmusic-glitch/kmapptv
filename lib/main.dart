@@ -1618,8 +1618,9 @@ class _HomeScreenState extends State<HomeScreen>
           .toList();
       final localCollections = _catalogCollectionsPool()
           .where((c) =>
-              c.title.toLowerCase().contains(lower) ||
-              c.subtitle.toLowerCase().contains(lower))
+              c.type == KMCollectionType.album &&
+              (c.title.toLowerCase().contains(lower) ||
+                  c.subtitle.toLowerCase().contains(lower)))
           .toList();
 
       if (mounted) {
@@ -1633,8 +1634,7 @@ class _HomeScreenState extends State<HomeScreen>
       try {
         final res = await Future.wait([
           _searchYtMusicTracks('$clean music', limit: 20),
-          _searchYtMusicCollections(clean, KMCollectionType.album, limit: 10),
-          _searchYtMusicCollections(clean, KMCollectionType.playlist, limit: 8),
+          _searchYtMusicCollections(clean, KMCollectionType.album, limit: 12),
           _searchDeezerAlbums(clean, limit: 12),
         ]);
         if (!mounted) return;
@@ -1654,7 +1654,6 @@ class _HomeScreenState extends State<HomeScreen>
           ...localCollections,
           ...(res[1] as List<KMCollectionItem>),
           ...(res[2] as List<KMCollectionItem>),
-          ...(res[3] as List<KMCollectionItem>),
         ]) {
           final key = c.favKey.trim();
           if (key.isNotEmpty && seenCols.add(key)) {
