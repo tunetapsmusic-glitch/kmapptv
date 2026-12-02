@@ -616,6 +616,7 @@ class _HomeScreenState extends State<HomeScreen>
   final Map<String, String> _idCache = {};
   final Map<String, String> _streamCache = {};
   final List<KMTrack> _heardTracks = [];
+  Timer? _stallTimer;
 
   List<KMTrack> _allShorts = [];
   List<KMTrack> _shorts = [];
@@ -1253,7 +1254,7 @@ class _HomeScreenState extends State<HomeScreen>
         .trim();
   }
 
-  Future<String?> _resolveStreamUrl(KMTrack t) async {
+  Future<String?> _resolveStreamUrl(KMTrack t, {bool forceRefresh = false}) async {
     var vid = t.youtubeVideoId;
     final queryKey =
         '${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}';
@@ -1280,30 +1281,45 @@ class _HomeScreenState extends State<HomeScreen>
     if (vid == null || vid.isEmpty) return null;
     t.youtubeVideoId = vid;
 
-    final cachedUrl = _streamCache[vid];
-    if (cachedUrl != null && cachedUrl.isNotEmpty) {
-      return cachedUrl;
+    if (!forceRefresh) {
+      final cachedUrl = _streamCache[vid];
+      if (cachedUrl != null && cachedUrl.isNotEmpty) {
+        return cachedUrl;
+      }
     }
 
-    try {
-      final man = await _yt.videos.streamsClient
-          .getManifest(vid)
-          .timeout(const Duration(seconds: 5));
+    final clientSets = <List<yt.YoutubeApiClient>?>[
+      [yt.YoutubeApiClient.androidVr, yt.YoutubeApiClient.ios],
+      [yt.YoutubeApiClient.tv],
+      null,
+    ];
 
-      final muxedStreams = man.muxed.sortByVideoQuality();
-      String? url;
-      if (muxedStreams.isNotEmpty) {
-        url = muxedStreams.first.url.toString();
-      } else if (man.audioOnly.isNotEmpty) {
-        url = man.audioOnly.withHighestBitrate().url.toString();
-      }
+    for (final clients in clientSets) {
+      try {
+        final man = clients != null
+            ? await _yt.videos.streamsClient
+                .getManifest(vid, ytClients: clients)
+                .timeout(const Duration(seconds: 5))
+            : await _yt.videos.streamsClient
+                .getManifest(vid)
+                .timeout(const Duration(seconds: 5));
 
-      if (url != null && url.isNotEmpty) {
-        _streamCache[vid] = url;
-        unawaited(_savePlaybackCache());
-        return url;
-      }
-    } catch (_) {}
+        final muxedList = man.muxed.sortByVideoQuality();
+        String? url;
+        if (muxedList.isNotEmpty) {
+          final picked = muxedList.length > 1 ? muxedList[1] : muxedList.first;
+          url = picked.url.toString();
+        } else if (man.audioOnly.isNotEmpty) {
+          url = man.audioOnly.withHighestBitrate().url.toString();
+        }
+
+        if (url != null && url.isNotEmpty) {
+          _streamCache[vid] = url;
+          unawaited(_savePlaybackCache());
+          return url;
+        }
+      } catch (_) {}
+    }
     return null;
   }
 
@@ -1314,10 +1330,47 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  void _armStallWatchdog(int seq, KMTrack t, VideoPlayerController ctrl) {
+    _stallTimer?.cancel();
+    _stallTimer = Timer(const Duration(seconds: 7), () async {
+      if (!mounted || seq != _playSeq || _vc != ctrl) return;
+      final val = ctrl.value;
+      final stuck = val.isBuffering ||
+          (!val.isPlaying && val.position == Duration.zero && _loadingPlayer);
+      if (stuck) {
+        if (t.youtubeVideoId != null) {
+          _streamCache.remove(t.youtubeVideoId);
+        }
+        final retryUrl = await _resolveStreamUrl(t, forceRefresh: true);
+        if (!mounted || seq != _playSeq || retryUrl == null || retryUrl.isEmpty) {
+          return;
+        }
+        try {
+          final nextCtrl = VideoPlayerController.networkUrl(Uri.parse(retryUrl));
+          nextCtrl.addListener(() {
+            if (mounted && _vc == nextCtrl && !_dragging) setState(() {});
+          });
+          await nextCtrl.initialize().timeout(const Duration(seconds: 8));
+          if (!mounted || seq != _playSeq) {
+            unawaited(nextCtrl.dispose());
+            return;
+          }
+          final prev = _vc;
+          _vc = nextCtrl;
+          unawaited(prev?.dispose());
+          await nextCtrl.play();
+          await nextCtrl.setLooping(t.isShort);
+          if (mounted) setState(() => _loadingPlayer = false);
+        } catch (_) {}
+      }
+    });
+  }
+
   Future<void> _playAt(List<KMTrack> list, int idx,
       {String? title, KMCollectionItem? collection}) async {
     if (idx < 0 || idx >= list.length) return;
     final seq = ++_playSeq;
+    _stallTimer?.cancel();
     final t = list[idx];
     setState(() {
       _queue = list;
@@ -1345,21 +1398,50 @@ class _HomeScreenState extends State<HomeScreen>
     }
 
     try {
-      final streamUrl = await _resolveStreamUrl(t);
+      var streamUrl = await _resolveStreamUrl(t);
       if (seq != _playSeq || !mounted) return;
       if (streamUrl != null && streamUrl.isNotEmpty) {
-        final ctrl = VideoPlayerController.networkUrl(
-          Uri.parse(streamUrl),
-          httpHeaders: const {
-            'User-Agent':
-                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Referer': 'https://www.youtube.com/',
-          },
-        );
+        final ctrl = VideoPlayerController.networkUrl(Uri.parse(streamUrl));
         ctrl.addListener(() {
           if (mounted && _vc == ctrl && !_dragging) setState(() {});
         });
-        await ctrl.initialize().timeout(const Duration(seconds: 8));
+        try {
+          await ctrl.initialize().timeout(const Duration(seconds: 8));
+        } catch (_) {
+          if (t.youtubeVideoId != null) {
+            _streamCache.remove(t.youtubeVideoId);
+          }
+          unawaited(ctrl.dispose());
+          streamUrl = await _resolveStreamUrl(t, forceRefresh: true);
+          if (seq != _playSeq ||
+              !mounted ||
+              streamUrl == null ||
+              streamUrl.isEmpty) {
+            if (seq == _playSeq && mounted) {
+              setState(() => _loadingPlayer = false);
+            }
+            return;
+          }
+          final freshCtrl =
+              VideoPlayerController.networkUrl(Uri.parse(streamUrl));
+          freshCtrl.addListener(() {
+            if (mounted && _vc == freshCtrl && !_dragging) setState(() {});
+          });
+          await freshCtrl.initialize().timeout(const Duration(seconds: 8));
+          if (seq != _playSeq || !mounted) {
+            unawaited(freshCtrl.dispose());
+            return;
+          }
+          _vc = freshCtrl;
+          await freshCtrl.play();
+          await freshCtrl.setLooping(t.isShort);
+          _armStallWatchdog(seq, t, freshCtrl);
+          if (seq == _playSeq && mounted) {
+            setState(() => _loadingPlayer = false);
+          }
+          return;
+        }
+
         if (seq != _playSeq || !mounted) {
           unawaited(ctrl.dispose());
           return;
@@ -1367,6 +1449,7 @@ class _HomeScreenState extends State<HomeScreen>
         _vc = ctrl;
         await ctrl.play();
         await ctrl.setLooping(t.isShort);
+        _armStallWatchdog(seq, t, ctrl);
       }
     } catch (_) {
       if (t.youtubeVideoId != null) {
@@ -1381,6 +1464,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _closePlayer() {
     _playSeq++;
+    _stallTimer?.cancel();
     final oldVc = _vc;
     _vc = null;
     if (oldVc != null) {
@@ -1418,6 +1502,7 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void dispose() {
     _stageTimer?.cancel();
+    _stallTimer?.cancel();
     _anim.dispose();
     _searchCtrl.dispose();
     _scrollCtrl.dispose();
