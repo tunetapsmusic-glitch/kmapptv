@@ -86,12 +86,12 @@ jobs:
               base = Image.new("RGB", (canvas_px, canvas_px), (0, 0, 0))
               draw = ImageDraw.Draw(base)
 
-              font_size = 520
+              font_size = 680
               if chosen_font:
                   font = ImageFont.truetype(chosen_font, font_size)
                   bbox = draw.textbbox((0, 0), "KM", font=font)
                   tw = bbox[2] - bbox[0]
-                  max_w = canvas_px * 0.78
+                  max_w = canvas_px * 0.90
                   if tw > 0:
                       font_size = int(font_size * (max_w / tw))
                       font = ImageFont.truetype(chosen_font, font_size)
@@ -107,10 +107,15 @@ jobs:
               draw.text((x, y), "KM", fill=(255, 255, 255), font=font)
 
               resized = base.resize((px, px), Image.Resampling.LANCZOS)
-              resized.save(os.path.join(out_dir, "ic_launcher.png"), format="PNG", optimize=True)
-              resized.save(os.path.join(out_dir, "ic_launcher_round.png"), format="PNG", optimize=True)
+              for name in (
+                  "ic_launcher.png",
+                  "ic_launcher_round.png",
+                  "ic_launcher_foreground.png",
+                  "ic_launcher_background.png",
+              ):
+                  resized.save(os.path.join(out_dir, name), format="PNG", optimize=True)
 
-          print("Ícones AMOLED KM gerados com sucesso.")
+          print("Ícones AMOLED KM gerados em ecrã cheio preto.")
           '
 
       - name: Install dependencies
