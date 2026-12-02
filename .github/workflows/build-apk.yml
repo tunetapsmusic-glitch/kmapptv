@@ -51,7 +51,7 @@ jobs:
               f.write(content)
           '
 
-      - name: Gerar ícone AMOLED preto com KM a branco
+      - name: Gerar ícone AMOLED preto cheio com KM grande ao centro
         run: |
           pip install --break-system-packages pillow
           python3 -c '
@@ -66,11 +66,27 @@ jobs:
               "mipmap-xxxhdpi": 192,
           }
 
-          adaptive_dir = "android/app/src/main/res/mipmap-anydpi-v26"
-          if os.path.isdir(adaptive_dir):
-              for fname in os.listdir(adaptive_dir):
-                  if fname.startswith("ic_launcher") and fname.endswith(".xml"):
-                      os.remove(os.path.join(adaptive_dir, fname))
+          res_dir = "android/app/src/main/res"
+          values_dir = os.path.join(res_dir, "values")
+          os.makedirs(values_dir, exist_ok=True)
+          colors_xml = os.path.join(values_dir, "km_icon_colors.xml")
+          with open(colors_xml, "w", encoding="utf-8") as f:
+              f.write("""<?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="km_pure_black">#000000</color>
+          </resources>
+          """)
+
+          adaptive_dir = os.path.join(res_dir, "mipmap-anydpi-v26")
+          os.makedirs(adaptive_dir, exist_ok=True)
+          for fname in ("ic_launcher.xml", "ic_launcher_round.xml"):
+              with open(os.path.join(adaptive_dir, fname), "w", encoding="utf-8") as f:
+                  f.write("""<?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/km_pure_black"/>
+              <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+          </adaptive-icon>
+          """)
 
           font_paths = [
               "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -80,18 +96,18 @@ jobs:
 
           canvas_px = 1024
           for folder, px in mipmap_sizes.items():
-              out_dir = os.path.join("android/app/src/main/res", folder)
+              out_dir = os.path.join(res_dir, folder)
               os.makedirs(out_dir, exist_ok=True)
 
-              base = Image.new("RGB", (canvas_px, canvas_px), (0, 0, 0))
+              base = Image.new("RGBA", (canvas_px, canvas_px), (0, 0, 0, 255))
               draw = ImageDraw.Draw(base)
 
-              font_size = 680
+              font_size = 460
               if chosen_font:
                   font = ImageFont.truetype(chosen_font, font_size)
                   bbox = draw.textbbox((0, 0), "KM", font=font)
                   tw = bbox[2] - bbox[0]
-                  max_w = canvas_px * 0.90
+                  max_w = canvas_px * 0.56
                   if tw > 0:
                       font_size = int(font_size * (max_w / tw))
                       font = ImageFont.truetype(chosen_font, font_size)
@@ -104,7 +120,7 @@ jobs:
               x = (canvas_px - tw) / 2 - bbox[0]
               y = (canvas_px - th) / 2 - bbox[1]
 
-              draw.text((x, y), "KM", fill=(255, 255, 255), font=font)
+              draw.text((x, y), "KM", fill=(255, 255, 255, 255), font=font)
 
               resized = base.resize((px, px), Image.Resampling.LANCZOS)
               for name in (
@@ -115,7 +131,7 @@ jobs:
               ):
                   resized.save(os.path.join(out_dir, name), format="PNG", optimize=True)
 
-          print("Ícones AMOLED KM gerados em ecrã cheio preto.")
+          print("Ícones AMOLED KM gerados com fundo preto total e KM centrado.")
           '
 
       - name: Install dependencies
