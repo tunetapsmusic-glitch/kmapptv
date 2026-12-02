@@ -15,7 +15,7 @@ const Color kPinkSoft = Color(0xFFFF79B0);
 const Color kBgBlack = Color(0xFF09090C);
 const Color kCardDark = Color(0xFF14131A);
 const Color kGlassPill = Color(0xCC1B1924);
-const String kChannelLogoAsset = 'assets/images/km_logo.png';
+const String kChannelLogoAsset = 'Screenshot 2026-12-01 23.57.12.png';
 const String kSubscribeUrl =
     'https://www.youtube.com/@kmmusichits?sub_confirmation=1';
 
