@@ -1869,7 +1869,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _prefetchNext(List<KMTrack> list, int idx) {
     // Prepara as duas próximas faixas sem guardar URLs assinados em disco.
-    for (var offset = 1; offset <= 2; offset++) {
+    for (var offset = 1; offset <= 1; offset++) {
       final nextIdx = idx + offset;
       if (nextIdx >= 0 && nextIdx < list.length) {
         unawaited(_resolveStreamUrl(list[nextIdx]));
