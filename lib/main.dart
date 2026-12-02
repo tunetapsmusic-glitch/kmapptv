@@ -837,13 +837,18 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _loadAll({bool showSpin = false}) async {
     if (showSpin && mounted) setState(() => _loading = true);
     try {
-      await Future.wait([
-        _fetchHome().timeout(const Duration(seconds: 12), onTimeout: () {}),
-        _fetchCharts(save: false)
-            .timeout(const Duration(seconds: 10), onTimeout: () {}),
-      ]);
+      // Home is the user's own YouTube Shorts feed, not music discovery rows.
+      final shorts = await _fetchShorts()
+          .timeout(const Duration(seconds: 12), onTimeout: () => <KMTrack>[]);
+      await _fetchCharts(save: false)
+          .timeout(const Duration(seconds: 15), onTimeout: () {});
       if (!mounted) return;
       setState(() {
+        if (shorts.isNotEmpty) {
+          _allShorts = shorts;
+          _shorts = shorts.sublist(
+              0, shorts.length < _batch ? shorts.length : _batch);
+        }
         _loading = false;
         _refreshing = false;
       });
@@ -2182,39 +2187,123 @@ class _HomeScreenState extends State<HomeScreen>
                                 bars: 4,
                                 height: 18,
                               )
-                            : const Icon(Icons.play_circle_fill_rounded,
-                                color: kBlueSoft, size: 24),
-                      ],
-                    ),
+                        Widget _homeView(bool tv) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Shorts Mais Recentes (${_shorts.length})',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: tv ? 21 : 18,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (_shorts.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 28),
+            child: Center(
+              child: Text(
+                'A carregar os Shorts de @kmmusichits...',
+                style: TextStyle(color: Colors.white70),
+              ),
+            ),
+          )
+        else
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: _shorts.length,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: tv ? 4 : 2,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 14,
+              childAspectRatio: tv ? 0.85 : 0.82,
+            ),
+            itemBuilder: (_, i) {
+              final s = _shorts[i];
+              final play = _cur == s;
+              return _CardBtn(
+                autofocus: tv && i == 0,
+                radius: 16,
+                active: play,
+                onTap: () => _playAt(
+                  _shorts,
+                  i,
+                  title: 'Shorts Mais Recentes',
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(15),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.network(
+                        s.coverUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) =>
+                            Container(color: kCardDark),
+                      ),
+                      Container(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.transparent,
+                              kAmoledBlack.withOpacity(0.88),
+                            ],
+                            stops: const [0.45, 1.0],
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: 10,
+                        right: 10,
+                        bottom: 10,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              s.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              s.artist,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               );
             },
           ),
-        ],
-      );
-
-  Widget _homeView(bool tv) {
-    final blocks = _homeBlocks.where((b) => b.collections.isNotEmpty).toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (_homeLoading)
-          const Padding(
-            padding: EdgeInsets.only(bottom: 10),
-            child: LinearProgressIndicator(
-                minHeight: 2,
-                color: kBluePrimary,
-                backgroundColor: Colors.white12),
+        if (_shorts.length < _allShorts.length)
+          Align(
+            alignment: Alignment.center,
+            child: TextButton(
+              onPressed: _loadMoreShorts,
+              child: const Text('Ver mais Shorts'),
+            ),
           ),
-        if (blocks.isEmpty)
-          _carouselItems(title: 'Novos Lançamentos', items: const [], tv: tv),
-        for (var i = 0; i < blocks.length; i++) ...[
-          _carouselItems(
-            title: blocks[i].name,
-            items: blocks[i].collections,
-            tv: tv,
-            autofocusFirst: tv && i == 0,
+      ],
+    );
+  }
+      autofocusFirst: tv && i == 0,
           ),
           const SizedBox(height: 22),
         ],
