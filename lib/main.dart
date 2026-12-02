@@ -9,7 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:http/http.dart' as http;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
 import 'package:video_player/video_player.dart';
-import 'package:just_audio/just_audio.dart';
+import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 const Color kBluePrimary = Color(0xFF00A8FF);
@@ -652,12 +652,14 @@ class _HomeScreenState extends State<HomeScreen>
   double _dragMs = 0;
   int _tab = 0;
 
-  VideoPlayerController? _vc;
-  AudioPlayer? _audioPlayer;
-  StreamSubscription<PlayerState>? _audioStateSub;
-  StreamSubscription<Duration>? _audioPositionSub;
-  StreamSubscription<Duration?>? _audioDurationSub;
-  final Map<String, String> _audioStreamCache = {};
+  YoutubePlayerController? _ytPlayer;
+  StreamSubscription<dynamic>? _ytStateSub;
+  StreamSubscription<dynamic>? _ytPositionSub;
+  bool _ytReady = false;
+  bool _ytPlaying = false;
+  bool _ytFailed = false;
+  Duration _ytDuration = Duration.zero;
+  Duration _ytPosition = Duration.zero;
   KMTrack? _cur;
 
   @override
@@ -1913,11 +1915,7 @@ class _HomeScreenState extends State<HomeScreen>
     for (var offset = 1; offset <= 2; offset++) {
       final nextIdx = idx + offset;
       if (nextIdx >= 0 && nextIdx < list.length) {
-        if (list[nextIdx].isShort) {
-          unawaited(_resolveStreamUrl(list[nextIdx]));
-        } else {
-          unawaited(_resolveAudioUrl(list[nextIdx]));
-        }
+        unawaited(_findMatchingVideoId(list[nextIdx]));
       }
     }
   }
@@ -1942,139 +1940,118 @@ class _HomeScreenState extends State<HomeScreen>
       _dragging = false;
       _minimized = false;
       _dragMs = 0;
+      _ytReady = false;
+      _ytPlaying = false;
+      _ytFailed = false;
+      _ytDuration = Duration.zero;
+      _ytPosition = Duration.zero;
     });
 
     _recordHeardTrack(track);
     _prefetchNext(list, idx);
+    await _ytStateSub?.cancel();
+    await _ytPositionSub?.cancel();
+    final oldPlayer = _ytPlayer;
+    _ytPlayer = null;
+    if (oldPlayer != null) await oldPlayer.close();
 
-    final oldVc = _vc;
-    _vc = null;
-    if (oldVc != null) unawaited(oldVc.dispose());
-    await _audioStateSub?.cancel();
-    await _audioPositionSub?.cancel();
-    await _audioDurationSub?.cancel();
-    final oldAudio = _audioPlayer;
-    _audioPlayer = null;
-    if (oldAudio != null) await oldAudio.dispose();
-
-    var started = false;
     try {
-      if (!track.isShort) {
-        for (var attempt = 0; attempt < 2 && !started; attempt++) {
-          final audio = AudioPlayer();
-          try {
-            final audioUrl = await _resolveAudioUrl(track, forceRefresh: attempt == 1);
-            if (seq != _playSeq || !mounted) { await audio.dispose(); return; }
-            if (audioUrl == null || audioUrl.isEmpty) { await audio.dispose(); continue; }
-            _audioPlayer = audio;
-            await audio.setUrl(audioUrl).timeout(const Duration(seconds: 18));
-            if (seq != _playSeq || !mounted) { await audio.dispose(); return; }
-            _audioDurationSub = audio.durationStream.listen((_) {
-              if (mounted && _audioPlayer == audio && !_dragging) setState(() {});
-            });
-            _audioPositionSub = audio.positionStream.listen((_) {
-              if (mounted && _audioPlayer == audio && !_dragging) setState(() {});
-            });
-            _audioStateSub = audio.playerStateStream.listen((state) {
-              if (!mounted || _audioPlayer != audio) return;
-              if (state.processingState == ProcessingState.completed && !_advancingOnEnd &&
-                  _qIdx >= 0 && _qIdx + 1 < _queue.length) {
-                _advancingOnEnd = true;
-                final nextIndex = _qIdx + 1;
-                final activeQueue = _queue;
-                final activeTitle = _qTitle;
-                scheduleMicrotask(() {
-                  if (mounted && _audioPlayer == audio) _playAt(activeQueue, nextIndex, title: activeTitle);
-                });
-              }
-              setState(() {});
-            });
-            started = true;
-            unawaited(audio.play());
-          } catch (error, stackTrace) {
-            debugPrint('[KM audio] Player attempt ${attempt + 1} failed: $error');
-            debugPrintStack(stackTrace: stackTrace);
-            if (identical(_audioPlayer, audio)) _audioPlayer = null;
-            await audio.dispose();
-            if (track.youtubeVideoId != null) _audioStreamCache.remove(track.youtubeVideoId);
-          }
-        }
-      } else {
-        // Shorts continuam a usar o leitor de vídeo original.
-        for (var attempt = 0; attempt < 2 && !started; attempt++) {
-        VideoPlayerController? controller;
-        try {
-          final streamUrl = await _resolveStreamUrl(track,
-              forceRefresh: attempt == 1);
-          if (seq != _playSeq || !mounted) return;
-          if (streamUrl == null || streamUrl.isEmpty) continue;
+      var videoId = track.youtubeVideoId;
+      if (videoId == null || videoId.isEmpty) {
+        videoId = await _findMatchingVideoId(track)
+            .timeout(const Duration(seconds: 25), onTimeout: () => null);
+      }
+      if (seq != _playSeq || !mounted) return;
+      if (videoId == null || videoId.isEmpty) {
+        throw StateError('Não foi possível encontrar o vídeo no YouTube.');
+      }
+      track.youtubeVideoId = videoId;
 
-          controller = VideoPlayerController.networkUrl(Uri.parse(streamUrl));
-          await controller.initialize()
-              .timeout(const Duration(seconds: 18));
-          if (seq != _playSeq || !mounted) {
-            await controller.dispose();
-            return;
+      final player = YoutubePlayerController(
+        params: YoutubePlayerParams(
+          showControls: false,
+          showFullscreenButton: false,
+          enableCaption: false,
+          playsInline: true,
+          strictRelatedVideos: true,
+          showVideoAnnotations: false,
+          loop: track.isShort,
+        ),
+      );
+      _ytPlayer = player;
+      _ytStateSub = player.stream.listen((value) {
+        if (!mounted || _ytPlayer != player) return;
+        final state = value.playerState;
+        final duration = value.metaData.duration;
+        final isPlaying = state == PlayerState.playing;
+        final isEnded = state == PlayerState.ended;
+        setState(() {
+          _ytPlaying = isPlaying;
+          if (duration > Duration.zero) _ytDuration = duration;
+          if (isPlaying || state == PlayerState.paused || state == PlayerState.cued) {
+            _ytReady = true;
+            _loadingPlayer = false;
           }
-          _vc = controller;
-          controller.addListener(() {
-            if (!mounted || _vc != controller) return;
-            if (!_dragging) setState(() {});
-            final ended = controller!.value.isCompleted;
-            if (ended && !_advancingOnEnd && !track.isShort &&
-                _qIdx >= 0 && _qIdx + 1 < _queue.length) {
-              _advancingOnEnd = true;
-              final nextIndex = _qIdx + 1;
-              final activeQueue = _queue;
-              final activeTitle = _qTitle;
-              scheduleMicrotask(() {
-                if (mounted && _vc == controller) {
-                  _playAt(activeQueue, nextIndex, title: activeTitle);
-                }
-              });
+          if (value.hasError) {
+            _ytFailed = true;
+            _loadingPlayer = false;
+          }
+        });
+        if (isEnded && !track.isShort && !_advancingOnEnd &&
+            _qIdx >= 0 && _qIdx + 1 < _queue.length) {
+          _advancingOnEnd = true;
+          final nextIndex = _qIdx + 1;
+          final activeQueue = _queue;
+          final activeTitle = _qTitle;
+          scheduleMicrotask(() {
+            if (mounted && _ytPlayer == player) {
+              _playAt(activeQueue, nextIndex, title: activeTitle);
             }
           });
-          await controller.play().timeout(const Duration(seconds: 5));
-          await controller.setLooping(track.isShort);
-          started = true;
-        } catch (error, stackTrace) {
-          debugPrint('[KM playback] Player attempt ${attempt + 1} failed: $error');
-          debugPrintStack(stackTrace: stackTrace);
-          if (controller != null) {
-            if (identical(_vc, controller)) _vc = null;
-            unawaited(controller.dispose());
-          }
-          if (track.youtubeVideoId != null) {
-            _streamCache.remove(track.youtubeVideoId);
-          }
         }
-        }
-      }
-      if (!started && seq == _playSeq && mounted) {
+      });
+      _ytPositionSub = player.videoStateStream.listen((value) {
+        if (!mounted || _ytPlayer != player || _dragging) return;
+        setState(() {
+          _ytPosition = value.position;
+          if (value.loadedFraction > 0) {
+            _ytReady = true;
+            _loadingPlayer = false;
+          }
+        });
+      });
+      if (mounted) setState(() {});
+      await player.loadVideoById(videoId: videoId);
+      Future<void>.delayed(const Duration(seconds: 30), () {
+        if (!mounted || seq != _playSeq || _ytReady || _ytFailed) return;
+        setState(() {
+          _loadingPlayer = false;
+          _ytFailed = true;
+        });
+      });
+    } catch (error, stackTrace) {
+      debugPrint('[KM YouTube IFrame] Playback failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (seq == _playSeq && mounted) {
+        setState(() {
+          _ytFailed = true;
+          _loadingPlayer = false;
+        });
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text(track.isShort ? 'Não foi possível abrir este Short. Tenta novamente.' : 'Não foi possível abrir o áudio desta música. Tenta novamente ou escolhe outra faixa.'),
+          content: Text('Não foi possível reproduzir este vídeo no YouTube.'),
           duration: Duration(seconds: 4),
         ));
-      }
-    } finally {
-      // O indicador nunca fica preso: cada pedido limpa apenas o seu próprio estado.
-      if (seq == _playSeq && mounted) {
-        setState(() => _loadingPlayer = false);
       }
     }
   }
 
   void _closePlayer() {
     _playSeq++;
-    final oldVc = _vc;
-    _vc = null;
-    if (oldVc != null) unawaited(oldVc.dispose());
-    unawaited(_audioStateSub?.cancel());
-    unawaited(_audioPositionSub?.cancel());
-    unawaited(_audioDurationSub?.cancel());
-    final oldAudio = _audioPlayer;
-    _audioPlayer = null;
-    if (oldAudio != null) unawaited(oldAudio.dispose());
+    unawaited(_ytStateSub?.cancel());
+    unawaited(_ytPositionSub?.cancel());
+    final oldPlayer = _ytPlayer;
+    _ytPlayer = null;
+    if (oldPlayer != null) unawaited(oldPlayer.close());
     if (mounted) {
       setState(() {
         _cur = null;
@@ -2090,24 +2067,17 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
 
-  bool get _mediaReady => _cur?.isShort == true
-      ? (_vc != null && _vc!.value.isInitialized)
-      : (_audioPlayer != null && _audioPlayer!.duration != null);
-  bool get _mediaPlaying => _cur?.isShort == true ? (_vc?.value.isPlaying ?? false) : (_audioPlayer?.playing ?? false);
-  Duration get _mediaDuration => _cur?.isShort == true ? (_vc?.value.duration ?? Duration.zero) : (_audioPlayer?.duration ?? Duration.zero);
-  Duration get _mediaPosition => _cur?.isShort == true ? (_vc?.value.position ?? Duration.zero) : (_audioPlayer?.position ?? Duration.zero);
+  bool get _mediaReady => _ytReady && !_ytFailed;
+  bool get _mediaPlaying => _ytPlaying;
+  Duration get _mediaDuration => _ytDuration;
+  Duration get _mediaPosition => _ytPosition;
   Future<void> _togglePlayback() async {
-    if (_cur?.isShort == true) {
-      final c = _vc; if (c == null) return;
-      if (c.value.isPlaying) { await c.pause(); } else { await c.play(); }
-    } else {
-      final p = _audioPlayer; if (p == null) return;
-      if (p.playing) { await p.pause(); } else { await p.play(); }
-    }
-    if (mounted) setState(() {});
+    final player = _ytPlayer;
+    if (player == null) return;
+    if (_ytPlaying) { await player.pauseVideo(); } else { await player.playVideo(); }
   }
   Future<void> _seekPlayback(Duration position) async {
-    if (_cur?.isShort == true) { await _vc?.seekTo(position); } else { await _audioPlayer?.seek(position); }
+    await _ytPlayer?.seekTo(seconds: position.inMilliseconds / 1000.0, allowSeekAhead: true);
   }
 
   String _fmt(Duration d) {
@@ -2122,15 +2092,11 @@ class _HomeScreenState extends State<HomeScreen>
     _searchCtrl.dispose();
     _scrollCtrl.dispose();
     _searchTimer?.cancel();
-    final oldVc = _vc;
-    _vc = null;
-    if (oldVc != null) unawaited(oldVc.dispose());
-    unawaited(_audioStateSub?.cancel());
-    unawaited(_audioPositionSub?.cancel());
-    unawaited(_audioDurationSub?.cancel());
-    final oldAudio = _audioPlayer;
-    _audioPlayer = null;
-    if (oldAudio != null) unawaited(oldAudio.dispose());
+    unawaited(_ytStateSub?.cancel());
+    unawaited(_ytPositionSub?.cancel());
+    final oldPlayer = _ytPlayer;
+    _ytPlayer = null;
+    if (oldPlayer != null) unawaited(oldPlayer.close());
     _yt.close();
     super.dispose();
   }
@@ -2671,17 +2637,29 @@ class _HomeScreenState extends State<HomeScreen>
 
   double _mediaAspectRatio(KMTrack t, bool ready) {
     if (!t.isShort) return 1.0;
-    if (t.isShort) {
-      if (ready && _vc!.value.aspectRatio > 0) {
-        final r = _vc!.value.aspectRatio;
-        return r < 0.72 ? r.clamp(0.56, 0.72) : 0.62;
-      }
-      return 0.62;
-    }
-    if (ready && _vc!.value.aspectRatio > 0) {
-      return _vc!.value.aspectRatio;
-    }
+    if (t.isShort) return 0.62;
     return 16 / 9;
+  }
+
+  Widget _youtubeSurface(KMTrack track) {
+    final controller = _ytPlayer;
+    if (controller == null) {
+      return const Center(child: CircularProgressIndicator(color: kBluePrimary));
+    }
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        YoutubePlayer(controller: controller, aspectRatio: track.isShort ? 9 / 16 : 16 / 9),
+        if (_loadingPlayer)
+          const Center(child: CircularProgressIndicator(color: kBluePrimary)),
+        if (_ytFailed)
+          const Center(
+            child: Text('YouTube não conseguiu carregar este vídeo.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white70)),
+          ),
+      ],
+    );
   }
 
   Widget _fullscreenPlayerOverlay(BuildContext ctx, KMTrack t, bool playing,
@@ -2761,8 +2739,7 @@ class _HomeScreenState extends State<HomeScreen>
                               borderRadius: BorderRadius.circular(14),
                               child: AspectRatio(
                                 aspectRatio: ar,
-                                child: t.isShort ? VideoPlayer(_vc!) : Image.network(t.coverUrl, fit: BoxFit.contain,
-                                  errorBuilder: (_, __, ___) => const Icon(Icons.music_note_rounded, color: Colors.white54, size: 72)),
+                                child: _youtubeSurface(t),
                               ),
                             ),
                     ),
@@ -2863,8 +2840,7 @@ class _HomeScreenState extends State<HomeScreen>
                       borderRadius: BorderRadius.circular(12),
                       child: AspectRatio(
                         aspectRatio: ar,
-                        child: t.isShort ? VideoPlayer(_vc!) : Image.network(t.coverUrl, fit: BoxFit.contain,
-                          errorBuilder: (_, __, ___) => const Icon(Icons.music_note_rounded, color: Colors.white54, size: 72)),
+                        child: _youtubeSurface(t),
                       ),
                     ),
             ),
@@ -3211,7 +3187,7 @@ class _HomeScreenState extends State<HomeScreen>
                                   child: SizedBox(
                                       width: ar * 44,
                                       height: 44,
-                                      child: VideoPlayer(_vc!)),
+                                      child: _youtubeSurface(t)),
                                 )
                               : Image.network(t.coverUrl, fit: BoxFit.cover),
                         ),
