@@ -1785,17 +1785,19 @@ class _HomeScreenState extends State<HomeScreen>
   Future<String?> _findMatchingVideoId(KMTrack track) async {
     final artist = _cleanQuery(track.artist);
     final title = _cleanQuery(track.title);
-    // Começar pela pesquisa curta: evita três pesquisas sequenciais antes
-    // de abrir um vídeo. Só usar uma segunda consulta se a primeira for fraca.
     final queries = track.isShort
         ? ['$title $artist short']
-        : ['$artist $title', '$artist $title official music video'];
+        : [
+            '$artist $title official music video',
+            '$title $artist official video',
+            '$artist $title',
+          ];
     yt.Video? best;
     var bestScore = -1000;
     for (final query in queries) {
       try {
         final results = await _yt.search.search(query)
-            .timeout(const Duration(seconds: 7));
+            .timeout(const Duration(seconds: 9));
         for (final video in results) {
           final score = _scoreVideoCandidate(track, video);
           if (score > bestScore) {
@@ -1803,25 +1805,26 @@ class _HomeScreenState extends State<HomeScreen>
             bestScore = score;
           }
         }
-        if (bestScore >= 100 || track.isShort) break;
+        // An exact title/artist match with official-video wording is sufficient.
+        if (bestScore >= 118) break;
       } catch (_) {
-        // A consulta seguinte funciona como fallback para falhas temporárias.
+        // Try the next query; a transient search failure must not block playback.
       }
-      if (bestScore >= 85) break;
     }
     return bestScore >= 65 ? best?.id.value : null;
   }
 
   Future<String?> _resolveStreamUrl(KMTrack t,
       {bool forceRefresh = false}) async {
-    // Atualizar um URL expirado não exige voltar a pesquisar o vídeo:
-    // conserva-se o ID já encontrado e pede-se apenas um novo manifesto.
+    var vid = forceRefresh ? null : t.youtubeVideoId;
     final queryKey =
         '${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}';
-    var vid = t.youtubeVideoId ?? _idCache[queryKey];
-    if (forceRefresh && vid != null && vid.isNotEmpty) {
-      _streamCache.remove(vid);
+    if (forceRefresh) {
+      if (t.youtubeVideoId != null) _streamCache.remove(t.youtubeVideoId);
+      t.youtubeVideoId = null;
+      _idCache.remove(queryKey);
     }
+    if (vid == null || vid.isEmpty) vid = _idCache[queryKey];
     if (vid == null || vid.isEmpty) {
       vid = await _findMatchingVideoId(t)
           .timeout(const Duration(seconds: 24), onTimeout: () => null);
@@ -1869,7 +1872,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _prefetchNext(List<KMTrack> list, int idx) {
     // Prepara as duas próximas faixas sem guardar URLs assinados em disco.
-    for (var offset = 1; offset <= 1; offset++) {
+    for (var offset = 1; offset <= 2; offset++) {
       final nextIdx = idx + offset;
       if (nextIdx >= 0 && nextIdx < list.length) {
         unawaited(_resolveStreamUrl(list[nextIdx]));
@@ -1900,6 +1903,7 @@ class _HomeScreenState extends State<HomeScreen>
     });
 
     _recordHeardTrack(track);
+    _prefetchNext(list, idx);
 
     final oldVc = _vc;
     _vc = null;
@@ -1955,10 +1959,6 @@ class _HomeScreenState extends State<HomeScreen>
           }
         }
       }
-      // Só iniciar o prefetch depois de o vídeo atual começar, para não
-      // competir pela ligação e atrasar o primeiro carregamento.
-      if (started) _prefetchNext(list, idx);
-
       if (!started && seq == _playSeq && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('Não foi possível abrir o vídeo desta música. Tenta novamente ou escolhe outra faixa.'),
