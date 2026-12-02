@@ -1238,8 +1238,19 @@ class _HomeScreenState extends State<HomeScreen>
             ? 'album/${item.id}/tracks'
             : 'playlist/${item.id}/tracks';
     final data = await _deezerGet(path, query: {'limit': '$limit'});
-    return _mapDeezerTracks(
+    final tracks = _mapDeezerTracks(
         (data?['data'] as List?) ?? const [], item.title);
+    // A resposta /album/{id}/tracks nem sempre inclui o objeto album
+    // em cada faixa; usar a capa da coleção como fallback para manter
+    // a arte visível ao abrir álbuns a partir da Pesquisa.
+    return tracks.map((track) => KMTrack(
+      title: track.title,
+      artist: track.artist,
+      coverUrl: track.coverUrl.isNotEmpty ? track.coverUrl : item.coverUrl,
+      isShort: track.isShort,
+      category: track.category,
+      youtubeVideoId: track.youtubeVideoId,
+    )).toList();
   }
 
   Future<void> _fetchCharts({bool save = true}) async {
@@ -2367,7 +2378,7 @@ class _HomeScreenState extends State<HomeScreen>
         Row(children: [
           const Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Charts Deezer',
+              Text('Charts KM',
                   style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
               SizedBox(height: 4),
               Text('Tendências e rankings oficiais · reprodução na KM',
@@ -3246,10 +3257,6 @@ class _HomeScreenState extends State<HomeScreen>
                                     ),
                                   ),
                                 ),
-                              ),
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: _tvExitBtn(_exitTvApp),
                               ),
                             ],
                           )
