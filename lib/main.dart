@@ -1756,40 +1756,71 @@ class _HomeScreenState extends State<HomeScreen>
 
   int _scoreVideoCandidate(KMTrack track, yt.Video video) {
     if (video.isLive || video.duration == null) return -1000;
+
     final wantedTitle = _normaliseVideoText(track.title);
     final wantedArtist = _normaliseVideoText(track.artist);
     final candidateTitle = _normaliseVideoText(video.title);
     final candidateAuthor = _normaliseVideoText(video.author);
     if (wantedTitle.isEmpty || candidateTitle.isEmpty) return -1000;
 
-    final titleWords = wantedTitle.split(' ').where((w) => w.length > 1).toSet();
-    final candidateWords = candidateTitle.split(' ').where((w) => w.length > 1).toSet();
+    // Exclui entrevistas, podcasts e outros formatos que não são videoclipes.
+    final unwantedFormat = RegExp(
+      r'\b(interview|podcast|reaction|reacts|review|commentary|'
+      r'behind the scenes|making of|documentary|news|'
+      r'entrevista|reacao|reacoes|analise|critica|'
+      r'conversa|talk show|episode|episodio)\b',
+      caseSensitive: false,
+    );
+    if (unwantedFormat.hasMatch(video.title)) return -1000;
+
+    // Duração plausível para uma faixa/videoclipe; evita episódios longos.
+    final seconds = video.duration!.inSeconds;
+    if (seconds < 60 || seconds > 720) return -1000;
+
+    final titleWords =
+        wantedTitle.split(' ').where((w) => w.length > 1).toSet();
+    final candidateWords =
+        candidateTitle.split(' ').where((w) => w.length > 1).toSet();
     final titleRatio = titleWords.isEmpty
         ? 0.0
         : titleWords.intersection(candidateWords).length / titleWords.length;
     final titleExact = candidateTitle == wantedTitle ||
         candidateTitle.startsWith('$wantedTitle ') ||
         candidateTitle.contains(wantedTitle);
-    final artistWords = wantedArtist.split(' ').where((w) => w.length > 1).toSet();
+    final artistWords =
+        wantedArtist.split(' ').where((w) => w.length > 1).toSet();
     final artistInTitle = artistWords.isNotEmpty &&
         artistWords.every((w) => candidateWords.contains(w));
     final artistInChannel = wantedArtist.isNotEmpty &&
         (candidateAuthor.contains(wantedArtist) ||
-            wantedArtist.split(' ').where((w) => w.length > 1).every(
-                (w) => candidateAuthor.contains(w)));
-    if (!titleExact && titleRatio < 0.60) return -1000;
-    if (!artistInTitle && !artistInChannel && !candidateTitle.contains(wantedArtist)) {
+            wantedArtist
+                .split(' ')
+                .where((w) => w.length > 1)
+                .every((w) => candidateAuthor.contains(w)));
+
+    if ((!titleExact && titleRatio < 0.72) ||
+        (!artistInTitle && !artistInChannel)) {
       return -1000;
     }
 
-    var score = titleExact ? 70 : (titleRatio * 55).round();
-    if (artistInTitle) score += 30;
+    var score = titleExact ? 75 : (titleRatio * 55).round();
+    if (artistInTitle) score += 25;
     if (artistInChannel) score += 35;
-    if (RegExp(r'official music video|official video|video oficial|videoclip')
-        .hasMatch(candidateTitle)) score += 18;
-    if (RegExp(r'official audio|audio oficial|lyrics|lyric video')
-        .hasMatch(candidateTitle)) score -= 12;
-    if (candidateAuthor.contains('topic')) score += 5;
+
+    final musicVideo = RegExp(
+      r'\b(official music video|official video|music video|'
+      r'videoclip|video oficial|clipe oficial)\b',
+      caseSensitive: false,
+    ).hasMatch(video.title);
+    final audioOnly = RegExp(
+      r'\b(official audio|audio oficial|lyrics|lyric video|'
+      r'visualizer|visualiser|topic)\b',
+      caseSensitive: false,
+    ).hasMatch('\${video.title} \${video.author}');
+
+    if (musicVideo) score += 30;
+    if (audioOnly) score -= 25;
+    if (candidateAuthor.contains('topic')) score -= 10;
     return score;
   }
 
@@ -1800,8 +1831,8 @@ class _HomeScreenState extends State<HomeScreen>
         ? ['$title $artist short']
         : [
             '$artist $title official music video',
+            '$artist $title music video',
             '$title $artist official video',
-            '$artist $title',
           ];
     yt.Video? best;
     var bestScore = -1000;
@@ -2800,13 +2831,9 @@ class _HomeScreenState extends State<HomeScreen>
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Positioned.fill(
-              child: Image.network(
-                track.coverUrl,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) =>
-                    Container(color: kAmoledBlack),
-              ),
+            // Fundo preto limpo durante o arranque, sem capa estática.
+            const Positioned.fill(
+              child: ColoredBox(color: kAmoledBlack),
             ),
             YoutubePlayer(
               key: _youtubeWidgetKey,
