@@ -1816,8 +1816,9 @@ class _HomeScreenState extends State<HomeScreen>
       {bool forceRefresh = false}) async {
     // Atualizar um URL expirado não exige voltar a pesquisar o vídeo:
     // conserva-se o ID já encontrado e pede-se apenas um novo manifesto.
-    final vid = t.youtubeVideoId ??
-        _idCache['${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}'];
+    final queryKey =
+        '${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}';
+    var vid = t.youtubeVideoId ?? _idCache[queryKey];
     if (forceRefresh && vid != null && vid.isNotEmpty) {
       _streamCache.remove(vid);
     }
