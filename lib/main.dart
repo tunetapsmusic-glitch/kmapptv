@@ -1989,8 +1989,8 @@ class _HomeScreenState extends State<HomeScreen>
               }
               setState(() {});
             });
-            await audio.play().timeout(const Duration(seconds: 8));
             started = true;
+            unawaited(audio.play());
           } catch (error, stackTrace) {
             debugPrint('[KM audio] Player attempt ${attempt + 1} failed: $error');
             debugPrintStack(stackTrace: stackTrace);
@@ -2670,6 +2670,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   double _mediaAspectRatio(KMTrack t, bool ready) {
+    if (!t.isShort) return 1.0;
     if (t.isShort) {
       if (ready && _vc!.value.aspectRatio > 0) {
         final r = _vc!.value.aspectRatio;
@@ -2914,16 +2915,7 @@ class _HomeScreenState extends State<HomeScreen>
                   color: kBluePrimary,
                   size: 32,
                 ),
-                onPressed: !ready
-                    ? null
-                    : () async {
-                        if (_vc!.value.isPlaying) {
-                          await _vc!.pause();
-                        } else {
-                          await _vc!.play();
-                        }
-                        if (mounted) setState(() {});
-                      },
+                onPressed: !ready ? null : _togglePlayback,
               ),
               IconButton(
                 icon: const Icon(Icons.skip_next_rounded, color: Colors.white),
@@ -2950,7 +2942,7 @@ class _HomeScreenState extends State<HomeScreen>
                     }),
                     onChanged: (v) => setState(() => _dragMs = v),
                     onChangeEnd: (v) async {
-                      await _vc!.seekTo(Duration(milliseconds: v.round()));
+                      await _seekPlayback(Duration(milliseconds: v.round()));
                       if (mounted) setState(() => _dragging = false);
                     },
                   ),
