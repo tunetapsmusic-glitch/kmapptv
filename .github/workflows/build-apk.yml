@@ -2,7 +2,7 @@ name: Build KM APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "km-playback-engine-test" ]
   workflow_dispatch:
 
 jobs:
