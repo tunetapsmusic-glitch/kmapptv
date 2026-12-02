@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:http/http.dart' as http;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
 import 'package:video_player/video_player.dart';
+import 'package:just_audio/just_audio.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 const Color kBluePrimary = Color(0xFF00A8FF);
@@ -652,6 +653,11 @@ class _HomeScreenState extends State<HomeScreen>
   int _tab = 0;
 
   VideoPlayerController? _vc;
+  AudioPlayer? _audioPlayer;
+  StreamSubscription<PlayerState>? _audioStateSub;
+  StreamSubscription<Duration>? _audioPositionSub;
+  StreamSubscription<Duration?>? _audioDurationSub;
+  final Map<String, String> _audioStreamCache = {};
   KMTrack? _cur;
 
   @override
@@ -1872,12 +1878,46 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  Future<String?> _resolveAudioUrl(KMTrack t, {bool forceRefresh = false}) async {
+    var vid = t.youtubeVideoId;
+    final queryKey = '${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}';
+    if (vid == null || vid.isEmpty) vid = _idCache[queryKey];
+    if (vid == null || vid.isEmpty) {
+      vid = await _findMatchingVideoId(t).timeout(const Duration(seconds: 24), onTimeout: () => null);
+      if (vid != null && vid.isNotEmpty) {
+        _idCache[queryKey] = vid;
+        t.youtubeVideoId = vid;
+      }
+    }
+    if (vid == null || vid.isEmpty) return null;
+    t.youtubeVideoId = vid;
+    if (!forceRefresh && _audioStreamCache.containsKey(vid)) return _audioStreamCache[vid];
+    try {
+      final manifest = await _yt.videos.streamsClient.getManifest(vid).timeout(const Duration(seconds: 18));
+      final audio = manifest.audioOnly.sortByBitrate();
+      if (audio.isEmpty) return null;
+      final url = audio.first.url.toString();
+      _audioStreamCache[vid] = url;
+      if (_audioStreamCache.length > 30) _audioStreamCache.remove(_audioStreamCache.keys.first);
+      return url;
+    } catch (error, stackTrace) {
+      debugPrint('[KM audio] Audio stream manifest failed for $vid: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      _audioStreamCache.remove(vid);
+      return null;
+    }
+  }
+
   void _prefetchNext(List<KMTrack> list, int idx) {
     // Prepara as duas próximas faixas sem guardar URLs assinados em disco.
     for (var offset = 1; offset <= 2; offset++) {
       final nextIdx = idx + offset;
       if (nextIdx >= 0 && nextIdx < list.length) {
-        unawaited(_resolveStreamUrl(list[nextIdx]));
+        if (list[nextIdx].isShort) {
+          unawaited(_resolveStreamUrl(list[nextIdx]));
+        } else {
+          unawaited(_resolveAudioUrl(list[nextIdx]));
+        }
       }
     }
   }
@@ -1910,12 +1950,58 @@ class _HomeScreenState extends State<HomeScreen>
     final oldVc = _vc;
     _vc = null;
     if (oldVc != null) unawaited(oldVc.dispose());
+    await _audioStateSub?.cancel();
+    await _audioPositionSub?.cancel();
+    await _audioDurationSub?.cancel();
+    final oldAudio = _audioPlayer;
+    _audioPlayer = null;
+    if (oldAudio != null) await oldAudio.dispose();
 
     var started = false;
     try {
-      // A URL guardada pode ter expirado. Se a inicialização falhar,
-      // resolve novamente o vídeo/stream uma única vez.
-      for (var attempt = 0; attempt < 2 && !started; attempt++) {
+      if (!track.isShort) {
+        for (var attempt = 0; attempt < 2 && !started; attempt++) {
+          final audio = AudioPlayer();
+          try {
+            final audioUrl = await _resolveAudioUrl(track, forceRefresh: attempt == 1);
+            if (seq != _playSeq || !mounted) { await audio.dispose(); return; }
+            if (audioUrl == null || audioUrl.isEmpty) { await audio.dispose(); continue; }
+            _audioPlayer = audio;
+            await audio.setUrl(audioUrl).timeout(const Duration(seconds: 18));
+            if (seq != _playSeq || !mounted) { await audio.dispose(); return; }
+            _audioDurationSub = audio.durationStream.listen((_) {
+              if (mounted && _audioPlayer == audio && !_dragging) setState(() {});
+            });
+            _audioPositionSub = audio.positionStream.listen((_) {
+              if (mounted && _audioPlayer == audio && !_dragging) setState(() {});
+            });
+            _audioStateSub = audio.playerStateStream.listen((state) {
+              if (!mounted || _audioPlayer != audio) return;
+              if (state.processingState == ProcessingState.completed && !_advancingOnEnd &&
+                  _qIdx >= 0 && _qIdx + 1 < _queue.length) {
+                _advancingOnEnd = true;
+                final nextIndex = _qIdx + 1;
+                final activeQueue = _queue;
+                final activeTitle = _qTitle;
+                scheduleMicrotask(() {
+                  if (mounted && _audioPlayer == audio) _playAt(activeQueue, nextIndex, title: activeTitle);
+                });
+              }
+              setState(() {});
+            });
+            await audio.play().timeout(const Duration(seconds: 8));
+            started = true;
+          } catch (error, stackTrace) {
+            debugPrint('[KM audio] Player attempt ${attempt + 1} failed: $error');
+            debugPrintStack(stackTrace: stackTrace);
+            if (identical(_audioPlayer, audio)) _audioPlayer = null;
+            await audio.dispose();
+            if (track.youtubeVideoId != null) _audioStreamCache.remove(track.youtubeVideoId);
+          }
+        }
+      } else {
+        // Shorts continuam a usar o leitor de vídeo original.
+        for (var attempt = 0; attempt < 2 && !started; attempt++) {
         VideoPlayerController? controller;
         try {
           final streamUrl = await _resolveStreamUrl(track,
@@ -1962,10 +2048,11 @@ class _HomeScreenState extends State<HomeScreen>
             _streamCache.remove(track.youtubeVideoId);
           }
         }
+        }
       }
       if (!started && seq == _playSeq && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Não foi possível abrir o vídeo desta música. Tenta novamente ou escolhe outra faixa.'),
+          content: Text(track.isShort ? 'Não foi possível abrir este Short. Tenta novamente.' : 'Não foi possível abrir o áudio desta música. Tenta novamente ou escolhe outra faixa.'),
           duration: Duration(seconds: 4),
         ));
       }
@@ -1981,9 +2068,13 @@ class _HomeScreenState extends State<HomeScreen>
     _playSeq++;
     final oldVc = _vc;
     _vc = null;
-    if (oldVc != null) {
-      unawaited(oldVc.dispose());
-    }
+    if (oldVc != null) unawaited(oldVc.dispose());
+    unawaited(_audioStateSub?.cancel());
+    unawaited(_audioPositionSub?.cancel());
+    unawaited(_audioDurationSub?.cancel());
+    final oldAudio = _audioPlayer;
+    _audioPlayer = null;
+    if (oldAudio != null) unawaited(oldAudio.dispose());
     if (mounted) {
       setState(() {
         _cur = null;
@@ -1999,6 +2090,26 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
 
+  bool get _mediaReady => _cur?.isShort == true
+      ? (_vc != null && _vc!.value.isInitialized)
+      : (_audioPlayer != null && _audioPlayer!.duration != null);
+  bool get _mediaPlaying => _cur?.isShort == true ? (_vc?.value.isPlaying ?? false) : (_audioPlayer?.playing ?? false);
+  Duration get _mediaDuration => _cur?.isShort == true ? (_vc?.value.duration ?? Duration.zero) : (_audioPlayer?.duration ?? Duration.zero);
+  Duration get _mediaPosition => _cur?.isShort == true ? (_vc?.value.position ?? Duration.zero) : (_audioPlayer?.position ?? Duration.zero);
+  Future<void> _togglePlayback() async {
+    if (_cur?.isShort == true) {
+      final c = _vc; if (c == null) return;
+      if (c.value.isPlaying) { await c.pause(); } else { await c.play(); }
+    } else {
+      final p = _audioPlayer; if (p == null) return;
+      if (p.playing) { await p.pause(); } else { await p.play(); }
+    }
+    if (mounted) setState(() {});
+  }
+  Future<void> _seekPlayback(Duration position) async {
+    if (_cur?.isShort == true) { await _vc?.seekTo(position); } else { await _audioPlayer?.seek(position); }
+  }
+
   String _fmt(Duration d) {
     final s = d.inSeconds < 0 ? 0 : d.inSeconds;
     return '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
@@ -2013,9 +2124,13 @@ class _HomeScreenState extends State<HomeScreen>
     _searchTimer?.cancel();
     final oldVc = _vc;
     _vc = null;
-    if (oldVc != null) {
-      unawaited(oldVc.dispose());
-    }
+    if (oldVc != null) unawaited(oldVc.dispose());
+    unawaited(_audioStateSub?.cancel());
+    unawaited(_audioPositionSub?.cancel());
+    unawaited(_audioDurationSub?.cancel());
+    final oldAudio = _audioPlayer;
+    _audioPlayer = null;
+    if (oldAudio != null) unawaited(oldAudio.dispose());
     _yt.close();
     super.dispose();
   }
@@ -2645,7 +2760,8 @@ class _HomeScreenState extends State<HomeScreen>
                               borderRadius: BorderRadius.circular(14),
                               child: AspectRatio(
                                 aspectRatio: ar,
-                                child: VideoPlayer(_vc!),
+                                child: t.isShort ? VideoPlayer(_vc!) : Image.network(t.coverUrl, fit: BoxFit.contain,
+                                  errorBuilder: (_, __, ___) => const Icon(Icons.music_note_rounded, color: Colors.white54, size: 72)),
                               ),
                             ),
                     ),
@@ -2678,16 +2794,7 @@ class _HomeScreenState extends State<HomeScreen>
                     color: kBluePrimary,
                     size: 36,
                   ),
-                  onPressed: !ready
-                      ? null
-                      : () async {
-                          if (_vc!.value.isPlaying) {
-                            await _vc!.pause();
-                          } else {
-                            await _vc!.play();
-                          }
-                          if (mounted) setState(() {});
-                        },
+                  onPressed: !ready ? null : _togglePlayback,
                 ),
                 IconButton(
                   icon: const Icon(Icons.skip_next_rounded,
@@ -2713,7 +2820,7 @@ class _HomeScreenState extends State<HomeScreen>
                       }),
                       onChanged: (v) => setState(() => _dragMs = v),
                       onChangeEnd: (v) async {
-                        await _vc!.seekTo(Duration(milliseconds: v.round()));
+                        await _seekPlayback(Duration(milliseconds: v.round()));
                         if (mounted) setState(() => _dragging = false);
                       },
                     ),
@@ -2755,7 +2862,8 @@ class _HomeScreenState extends State<HomeScreen>
                       borderRadius: BorderRadius.circular(12),
                       child: AspectRatio(
                         aspectRatio: ar,
-                        child: VideoPlayer(_vc!),
+                        child: t.isShort ? VideoPlayer(_vc!) : Image.network(t.coverUrl, fit: BoxFit.contain,
+                          errorBuilder: (_, __, ___) => const Icon(Icons.music_note_rounded, color: Colors.white54, size: 72)),
                       ),
                     ),
             ),
@@ -2985,7 +3093,7 @@ class _HomeScreenState extends State<HomeScreen>
   Widget _playerView(BuildContext ctx, bool tv, bool ready, int durMs,
       double maxMs, double posMs) {
     final t = _cur!;
-    final playing = ready && _vc!.value.isPlaying;
+    final playing = ready && _mediaPlaying;
     final col = _activeCollection;
 
     return Padding(
@@ -3073,7 +3181,7 @@ class _HomeScreenState extends State<HomeScreen>
   Widget _miniPlayer(bool tv, bool ready, int durMs, double maxMs, double posMs,
       double ar) {
     final t = _cur!;
-    final playing = ready && _vc!.value.isPlaying;
+    final playing = ready && _mediaPlaying;
     return Padding(
       padding: EdgeInsets.fromLTRB(tv ? 24 : 12, 4, tv ? 24 : 12, 8),
       child: ClipRRect(
@@ -3105,7 +3213,7 @@ class _HomeScreenState extends State<HomeScreen>
                         child: SizedBox(
                           width: t.isShort ? 44 : 64,
                           height: 44,
-                          child: !_loadingPlayer && ready
+                          child: t.isShort && !_loadingPlayer && ready
                               ? FittedBox(
                                   fit: BoxFit.cover,
                                   child: SizedBox(
@@ -3155,16 +3263,7 @@ class _HomeScreenState extends State<HomeScreen>
                                 ? Icons.pause_rounded
                                 : Icons.play_arrow_rounded,
                             color: kBlueSoft),
-                        onPressed: !ready
-                            ? null
-                            : () async {
-                                if (_vc!.value.isPlaying) {
-                                  await _vc!.pause();
-                                } else {
-                                  await _vc!.play();
-                                }
-                                if (mounted) setState(() {});
-                              },
+                        onPressed: !ready ? null : _togglePlayback,
                       ),
                       IconButton(
                         icon: const Icon(Icons.fullscreen_rounded,
@@ -3200,14 +3299,11 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   Widget build(BuildContext context) {
     final tv = MediaQuery.of(context).size.width > 700;
-    final ready = _vc != null && _vc!.value.isInitialized;
+    final ready = _mediaReady;
     final ar = _cur != null ? _mediaAspectRatio(_cur!, ready) : (16 / 9);
-    final durMs = ready ? _vc!.value.duration.inMilliseconds : 0;
+    final durMs = ready ? _mediaDuration.inMilliseconds : 0;
     final maxMs = durMs > 0 ? durMs.toDouble() : 1.0;
-    final posMs = (_dragging
-            ? _dragMs
-            : (ready ? _vc!.value.position.inMilliseconds.toDouble() : 0.0))
-        .clamp(0.0, maxMs);
+    final posMs = (_dragging ? _dragMs : (ready ? _mediaPosition.inMilliseconds.toDouble() : 0.0)).clamp(0.0, maxMs);
 
     final pal = _cur != null
         ? _bluePalette('${_cur!.title}__${_cur!.artist}')
@@ -3455,7 +3551,7 @@ class _HomeScreenState extends State<HomeScreen>
               ),
               if (_cur != null && !_minimized && _fullscreenMode)
                 _fullscreenPlayerOverlay(context, _cur!,
-                    ready && _vc!.value.isPlaying, ready, durMs, maxMs, posMs),
+                    ready && _mediaPlaying, ready, durMs, maxMs, posMs),
             ],
           ),
         ),
