@@ -150,7 +150,16 @@ class _Cache {
       final root = await getApplicationSupportDirectory();
       final d = Directory('${root.path}/km_cache');
       if (!await d.exists()) await d.create(recursive: true);
-      return File('${d.path}/store.json');
+      final target = File('${d.path}/store.json');
+      // Migra os dados da versão anterior, caso ainda estejam na pasta temporária.
+      if (!await target.exists()) {
+        final previous = File(
+            '${Directory.systemTemp.path}/km_cache/store.json');
+        if (await previous.exists()) {
+          await previous.copy(target.path);
+        }
+      }
+      return target;
     } catch (_) {
       return null;
     }
