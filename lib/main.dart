@@ -245,105 +245,37 @@ class _AudioWaveBars extends StatelessWidget {
 }
 
 class _TopCenterStatus extends StatelessWidget {
-  final Animation<double> anim;
-  final bool playing;
-  final bool showGreeting;
+  final int stage;
   final String greetingText;
   final bool tv;
 
   const _TopCenterStatus({
-    required this.anim,
-    required this.playing,
-    required this.showGreeting,
+    required this.stage,
     required this.greetingText,
     required this.tv,
   });
 
   @override
   Widget build(BuildContext context) {
+    final text = stage == 0
+        ? greetingText
+        : (stage == 1 ? 'O que vais ouvir hoje?' : '');
+    if (text.isEmpty) return const SizedBox.shrink();
+
     return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 500),
-      switchInCurve: Curves.easeOutCubic,
-      switchOutCurve: Curves.easeInCubic,
-      child: showGreeting
-          ? Container(
-              key: const ValueKey('greeting_pill'),
-              padding: EdgeInsets.symmetric(
-                horizontal: tv ? 16 : 12,
-                vertical: tv ? 7 : 5,
-              ),
-              decoration: BoxDecoration(
-                color: kGlassPill,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: kBlueSoft.withOpacity(0.32)),
-                boxShadow: [
-                  BoxShadow(
-                    color: kBluePrimary.withOpacity(0.18),
-                    blurRadius: 10,
-                  ),
-                ],
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: kBluePrimary,
-                    ),
-                  ),
-                  const SizedBox(width: 7),
-                  Text(
-                    greetingText,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: tv ? 13 : 12,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.4,
-                    ),
-                  ),
-                ],
-              ),
-            )
-          : Container(
-              key: const ValueKey('live_waves_pill'),
-              padding: EdgeInsets.symmetric(
-                horizontal: tv ? 15 : 11,
-                vertical: tv ? 6 : 5,
-              ),
-              decoration: BoxDecoration(
-                color: kGlassPill,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: kBlueSoft.withOpacity(0.26)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _AudioWaveBars(
-                    anim: anim,
-                    playing: playing,
-                    bars: 5,
-                    height: tv ? 17 : 15,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'KM LIVE',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: kBlueSoft,
-                      fontSize: tv ? 11.5 : 10.5,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.4,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+      duration: const Duration(milliseconds: 350),
+      child: Text(
+        text,
+        key: ValueKey('intro_stage_$stage'),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: stage == 0 ? Colors.white : kBlueSoft,
+          fontSize: tv ? 13 : 12,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
     );
   }
 }
@@ -592,6 +524,31 @@ Widget _subBtn(VoidCallback onTap, {bool compact = false}) => Material(
       ),
     );
 
+Widget _tvExitBtn(VoidCallback onTap) => _CardBtn(
+      radius: 22,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: kCardDark,
+          borderRadius: BorderRadius.circular(22),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.power_settings_new_rounded,
+                color: kBlueSoft, size: 16),
+            SizedBox(width: 5),
+            Text('Sair',
+                style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700)),
+          ],
+        ),
+      ),
+    );
+
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations([
@@ -647,7 +604,7 @@ class _HomeScreenState extends State<HomeScreen>
   final _scrollCtrl = ScrollController();
   late final AnimationController _anim;
   Timer? _searchTimer;
-  Timer? _greetingTimer;
+  Timer? _stageTimer;
 
   final Map<String, String> _idCache = {};
   final Map<String, String> _streamCache = {};
@@ -670,7 +627,7 @@ class _HomeScreenState extends State<HomeScreen>
   String _qTitle = '';
   int _playSeq = 0;
 
-  bool _showGreeting = true;
+  int _introStage = 0;
   late String _greetingText;
 
   bool _loading = true;
@@ -691,8 +648,12 @@ class _HomeScreenState extends State<HomeScreen>
   void initState() {
     super.initState();
     _greetingText = _computeLocalGreeting();
-    _greetingTimer = Timer(const Duration(seconds: 4), () {
-      if (mounted) setState(() => _showGreeting = false);
+    _stageTimer = Timer(const Duration(seconds: 5), () {
+      if (!mounted) return;
+      setState(() => _introStage = 1);
+      _stageTimer = Timer(const Duration(seconds: 5), () {
+        if (mounted) setState(() => _introStage = 2);
+      });
     });
     _anim = AnimationController(
         vsync: this, duration: const Duration(seconds: 12))
@@ -1354,6 +1315,16 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  Future<void> _exitTvApp() async {
+    _closePlayer();
+    try {
+      await SystemNavigator.pop();
+    } catch (_) {}
+    if (Platform.isAndroid) {
+      exit(0);
+    }
+  }
+
   String _fmt(Duration d) {
     final s = d.inSeconds < 0 ? 0 : d.inSeconds;
     return '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
@@ -1361,7 +1332,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void dispose() {
-    _greetingTimer?.cancel();
+    _stageTimer?.cancel();
     _anim.dispose();
     _searchCtrl.dispose();
     _scrollCtrl.dispose();
@@ -2220,7 +2191,6 @@ class _HomeScreenState extends State<HomeScreen>
     final ar = short ? 9 / 16 : 16 / 9;
     final h = tv ? (short ? 310.0 : 240.0) : (short ? 220.0 : 180.0);
     final ready = _vc != null && _vc!.value.isInitialized;
-    final playingNow = ready && _vc!.value.isPlaying;
     final durMs = ready ? _vc!.value.duration.inMilliseconds : 0;
     final maxMs = durMs > 0 ? durMs.toDouble() : 1.0;
     final posMs = (_dragging
@@ -2324,14 +2294,14 @@ class _HomeScreenState extends State<HomeScreen>
                                           ),
                                         ),
                                       ),
-                                    const SizedBox(width: 8),
-                                    _TopCenterStatus(
-                                      anim: _anim,
-                                      playing: playingNow,
-                                      showGreeting: _showGreeting,
-                                      greetingText: _greetingText,
-                                      tv: true,
-                                    ),
+                                    if (_introStage < 2) ...[
+                                      const SizedBox(width: 10),
+                                      _TopCenterStatus(
+                                        stage: _introStage,
+                                        greetingText: _greetingText,
+                                        tv: true,
+                                      ),
+                                    ],
                                     const SizedBox(width: 8),
                                     _subBtn(() => launchUrl(
                                         Uri.parse(kSubscribeUrl),
@@ -2340,6 +2310,10 @@ class _HomeScreenState extends State<HomeScreen>
                                 ),
                               ),
                             ),
+                          ),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: _tvExitBtn(_exitTvApp),
                           ),
                         ],
                       )
@@ -2350,9 +2324,7 @@ class _HomeScreenState extends State<HomeScreen>
                           Expanded(
                             child: Center(
                               child: _TopCenterStatus(
-                                anim: _anim,
-                                playing: playingNow,
-                                showGreeting: _showGreeting,
+                                stage: _introStage,
                                 greetingText: _greetingText,
                                 tv: false,
                               ),
