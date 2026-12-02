@@ -728,6 +728,156 @@ class _HomeScreenState extends State<HomeScreen>
     return author.isNotEmpty ? author : 'YouTube';
   }
 
+  Future<void> _boot() async {
+    final s = await _cache.read();
+    final hasCachedData = s.isNotEmpty;
+    if (hasCachedData && mounted) {
+      setState(() {
+        _favTracks
+          ..clear()
+          ..addAll(((s['favTracks'] as List?) ?? [])
+              .whereType<Map>()
+              .map((e) => KMTrack.fromJson(e)));
+        _favAlbums
+          ..clear()
+          ..addAll(((s['favAlbums'] as List?) ?? [])
+              .whereType<Map>()
+              .map((e) => KMCollectionItem.fromJson(e)));
+        _heardTracks
+          ..clear()
+          ..addAll(((s['heardTracks'] as List?) ?? [])
+              .whereType<Map>()
+              .map((e) => KMTrack.fromJson(e)));
+        if (s['idCache'] is Map) {
+          for (final entry in (s['idCache'] as Map).entries) {
+            final k = entry.key?.toString() ?? '';
+            final v = entry.value?.toString() ?? '';
+            if (k.isNotEmpty && v.isNotEmpty) _idCache[k] = v;
+          }
+        }
+        if (s['streamCache'] is Map) {
+          for (final entry in (s['streamCache'] as Map).entries) {
+            final k = entry.key?.toString() ?? '';
+            final v = entry.value?.toString() ?? '';
+            if (k.isNotEmpty && v.isNotEmpty) _streamCache[k] = v;
+          }
+        }
+        final sh = ((s['shorts'] as List?) ?? [])
+            .whereType<Map>()
+            .map((e) => KMTrack.fromJson(e))
+            .toList();
+        if (sh.isNotEmpty) {
+          _allShorts = sh;
+          _shorts = sh.sublist(0, sh.length < _batch ? sh.length : _batch);
+        }
+        _featuredPlaylists = ((s['playlists'] as List?) ?? [])
+            .whereType<Map>()
+            .map((e) => KMCollectionItem.fromJson(e))
+            .toList();
+        _featuredArtists = ((s['artists'] as List?) ?? [])
+            .whereType<Map>()
+            .map((e) => KMCollectionItem.fromJson(e))
+            .toList();
+        _trendingTracks = ((s['trending'] as List?) ?? [])
+            .whereType<Map>()
+            .map((e) => KMTrack.fromJson(e))
+            .toList();
+        _blocks = ((s['blocks'] as List?) ?? [])
+            .whereType<Map>()
+            .map((e) => KMTopicBlock.fromJson(e))
+            .toList();
+        _loading = false;
+      });
+    }
+    await _loadAll(showSpin: !hasCachedData);
+  }
+
+  Future<void> _loadAll({bool showSpin = false}) async {
+    if (showSpin && mounted) setState(() => _loading = true);
+    final sh = await _fetchShorts();
+    await _fetchCharts(save: false);
+    if (!mounted) return;
+    setState(() {
+      if (sh.isNotEmpty) {
+        _allShorts = sh;
+        _shorts = sh.sublist(0, sh.length < _batch ? sh.length : _batch);
+      }
+      _loading = false;
+    });
+    await _saveCatalog();
+  }
+
+  Future<void> _saveCatalog() => _cache.write({
+        'shorts': _allShorts.map((e) => e.toJson()).toList(),
+        'playlists': _featuredPlaylists.map((e) => e.toJson()).toList(),
+        'artists': _featuredArtists.map((e) => e.toJson()).toList(),
+        'trending': _trendingTracks.map((e) => e.toJson()).toList(),
+        'blocks': _blocks.map((e) => e.toJson()).toList(),
+      });
+
+  Future<void> _saveFavs() => _cache.write({
+        'favTracks': _favTracks.map((e) => e.toJson()).toList(),
+        'favAlbums': _favAlbums.map((e) => e.toJson()).toList(),
+      });
+
+  Future<void> _savePlaybackCache() => _cache.write({
+        'idCache': _idCache,
+        'streamCache': _streamCache,
+        'heardTracks': _heardTracks.take(40).map((e) => e.toJson()).toList(),
+      });
+
+  void _recordHeardTrack(KMTrack t) {
+    _heardTracks.removeWhere((x) => x.favKey == t.favKey);
+    _heardTracks.insert(0, t);
+    if (_heardTracks.length > 40) {
+      _heardTracks.removeRange(40, _heardTracks.length);
+    }
+    unawaited(_savePlaybackCache());
+  }
+
+  bool _isFavTrack(KMTrack t) => _favTracks.any((x) => x.favKey == t.favKey);
+
+  void _toggleFavTrack(KMTrack t) {
+    setState(() {
+      final i = _favTracks.indexWhere((x) => x.favKey == t.favKey);
+      if (i >= 0) {
+        _favTracks.removeAt(i);
+      } else {
+        _favTracks.insert(0, t);
+      }
+    });
+    _saveFavs();
+  }
+
+  bool _isFavAlbum(KMCollectionItem a) =>
+      _favAlbums.any((x) => x.favKey == a.favKey);
+
+  void _toggleFavAlbum(KMCollectionItem a) {
+    setState(() {
+      final i = _favAlbums.indexWhere((x) => x.favKey == a.favKey);
+      if (i >= 0) {
+        _favAlbums.removeAt(i);
+      } else {
+        _favAlbums.insert(0, a);
+      }
+    });
+    _saveFavs();
+  }
+
+  void _onScroll() {
+    if (_tab != 0 || !_scrollCtrl.hasClients || _loadingMore) return;
+    if (_scrollCtrl.position.pixels >=
+            _scrollCtrl.position.maxScrollExtent - 240 &&
+        _shorts.length < _allShorts.length) {
+      setState(() {
+        _loadingMore = true;
+        final next = (_shorts.length + _batch).clamp(0, _allShorts.length);
+        _shorts = _allShorts.sublist(0, next);
+        _loadingMore = false;
+      });
+    }
+  }
+
   Future<List<KMTrack>> _fetchYtPlaylistTracks(
     String playlistId,
     String category, {
@@ -850,9 +1000,11 @@ class _HomeScreenState extends State<HomeScreen>
           final pid = item.id.value.trim();
           final title = _cleanVideoTitle(item.title);
           if (pid.isEmpty || title.isEmpty) continue;
-          final cover = item.thumbnails.isNotEmpty
-              ? item.thumbnails.first.url.toString()
-              : '';
+          final cover = item.thumbnails.highResUrl.isNotEmpty
+              ? item.thumbnails.highResUrl
+              : (item.thumbnails.mediumResUrl.isNotEmpty
+                  ? item.thumbnails.mediumResUrl
+                  : item.thumbnails.lowResUrl);
           out.add(KMCollectionItem(
             id: pid,
             title: title,
@@ -1107,12 +1259,11 @@ class _HomeScreenState extends State<HomeScreen>
 
   List<KMTrack> _tracks(List raw, String cat) => raw
       .where((e) => '${e['title'] ?? ''}'.trim().isNotEmpty)
-      .map((e) => KMTrack(
+      .map<KMTrack>((e) => KMTrack(
             title: '${e['title']}'.trim(),
             artist: '${e['artist']?['name'] ?? 'Artista'}'.trim(),
             coverUrl:
                 '${e['album']?['cover_medium'] ?? e['album']?['cover_big'] ?? ''}',
-            previewUrl: e['preview']?.toString(),
             isShort: false,
             category: cat,
           ))
