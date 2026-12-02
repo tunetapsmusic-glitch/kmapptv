@@ -653,6 +653,7 @@ class _HomeScreenState extends State<HomeScreen>
   bool _loadingMore = false;
   bool _searching = false;
   bool _loadingPlayer = false;
+  bool _advancingOnEnd = false;
   bool _dragging = false;
   bool _minimized = false;
   bool _fullscreenMode = false;
@@ -1438,29 +1439,35 @@ class _HomeScreenState extends State<HomeScreen>
                     ?['uploads']
                 ?.toString();
             if (up != null && up.isNotEmpty) {
-              final pr = await http
-                  .get(Uri.parse(
-                      'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=$up&maxResults=25&key=${_ytKey.trim()}'))
-                  .timeout(const Duration(seconds: 5));
-              if (pr.statusCode == 200) {
-                for (final it
-                    in (json.decode(pr.body)['items'] as List? ?? [])) {
+              String? pageToken;
+              final seenIds = <String>{};
+              // Duas páginas de 50 dão até 100 Shorts recentes sem exceder
+              // o limite máximo da YouTube Data API por pedido.
+              for (var page = 0; page < 2; page++) {
+                final tokenParam = pageToken == null ? '' : '&pageToken=$pageToken';
+                final pr = await http
+                    .get(Uri.parse(
+                        'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=$up&maxResults=50$tokenParam&key=${_ytKey.trim()}'))
+                    .timeout(const Duration(seconds: 8));
+                if (pr.statusCode != 200) break;
+                final body = json.decode(pr.body) as Map<String, dynamic>;
+                for (final it in (body['items'] as List? ?? [])) {
                   final sn = it['snippet'] ?? {};
                   final vid = sn['resourceId']?['videoId']?.toString() ?? '';
-                  if (vid.length == 11) {
+                  if (vid.length == 11 && seenIds.add(vid)) {
                     const artist = 'Kabana Master Music';
                     out.add(KMTrack(
-                      title: _cleanShortTitle(
-                          '${sn['title'] ?? ''}', artist, out.length),
+                      title: _cleanShortTitle('${sn['title'] ?? ''}', artist, out.length),
                       artist: artist,
-                      coverUrl:
-                          '${sn['thumbnails']?['high']?['url'] ?? 'https://i.ytimg.com/vi/$vid/hqdefault.jpg'}',
+                      coverUrl: '${sn['thumbnails']?['high']?['url'] ?? 'https://i.ytimg.com/vi/$vid/hqdefault.jpg'}',
                       isShort: true,
                       category: 'Shorts',
                       youtubeVideoId: vid,
                     ));
                   }
                 }
+                pageToken = body['nextPageToken']?.toString();
+                if (pageToken == null || pageToken.isEmpty) break;
               }
             }
           }
@@ -1486,7 +1493,7 @@ class _HomeScreenState extends State<HomeScreen>
               youtubeVideoId: v.id.value,
             ));
           }
-          if (n >= 25) break;
+          if (n >= 100) break;
         }
       } catch (_) {}
     }
@@ -1507,7 +1514,7 @@ class _HomeScreenState extends State<HomeScreen>
             final id = m.group(1) ?? '';
             if (id.length == 11 && seen.add(id)) {
               ids.add(id);
-              if (ids.length >= 20) break;
+              if (ids.length >= 80) break;
             }
           }
         }
@@ -1803,12 +1810,19 @@ class _HomeScreenState extends State<HomeScreen>
 
     try {
       final manifest = await _yt.videos.streamsClient.getManifest(vid)
-          .timeout(const Duration(seconds: 14));
-      // O player da KM precisa de um stream com vídeo e áudio (muxed).
-      // Um stream apenas de áudio não pode alimentar o ecrã de vídeo.
+          .timeout(const Duration(seconds: 18));
+      // Preferir HLS muxed a 720p ou superior: os streams muxed DASH
+      // tradicionais do YouTube ficam frequentemente limitados a 360p.
+      // O ExoPlayer (Android/Android TV) reproduz HLS diretamente.
+      final hls720 = manifest.streams
+          .whereType<yt.HlsMuxedStreamInfo>()
+          .where((stream) => stream.videoResolution.height >= 720)
+          .toList()
+        ..sortByVideoQuality();
       final muxed = manifest.muxed.sortByVideoQuality();
-      if (muxed.isEmpty) return null;
-      final url = muxed.last.url.toString();
+      final url = hls720.isNotEmpty
+          ? hls720.first.url.toString()
+          : (muxed.isNotEmpty ? muxed.last.url.toString() : '');
       if (url.isEmpty) return null;
       _streamCache[vid] = url;
       unawaited(_savePlaybackCache());
@@ -1830,6 +1844,7 @@ class _HomeScreenState extends State<HomeScreen>
       {String? title, KMCollectionItem? collection}) async {
     if (idx < 0 || idx >= list.length) return;
     final seq = ++_playSeq;
+    _advancingOnEnd = false;
     final track = list[idx];
     setState(() {
       _queue = list;
@@ -1875,7 +1890,21 @@ class _HomeScreenState extends State<HomeScreen>
           }
           _vc = controller;
           controller.addListener(() {
-            if (mounted && _vc == controller && !_dragging) setState(() {});
+            if (!mounted || _vc != controller) return;
+            if (!_dragging) setState(() {});
+            final ended = controller!.value.isCompleted;
+            if (ended && !_advancingOnEnd && !track.isShort &&
+                _qIdx >= 0 && _qIdx + 1 < _queue.length) {
+              _advancingOnEnd = true;
+              final nextIndex = _qIdx + 1;
+              final activeQueue = _queue;
+              final activeTitle = _qTitle;
+              scheduleMicrotask(() {
+                if (mounted && _vc == controller) {
+                  _playAt(activeQueue, nextIndex, title: activeTitle);
+                }
+              });
+            }
           });
           await controller.play().timeout(const Duration(seconds: 5));
           await controller.setLooping(track.isShort);
