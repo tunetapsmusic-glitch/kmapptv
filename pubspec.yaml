@@ -9,6 +9,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  http: ^1.2.2
   youtube_explode_dart: ^2.2.1
   video_player: ^2.8.2
   url_launcher: ^6.2.5
@@ -21,3 +22,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/images/km_logo.png
