@@ -1516,6 +1516,3454 @@ class _HomeScreenState extends State<HomeScreen>
                     caseSensitive: false),
                 '')
             .replaceAll(RegExp(r'\s*[•·]\s*\d{4}
+    final out = <KMTrack>[];
+    final seen = <String>{};
+    for (final t in [
+      ..._trendingTracks,
+      ..._heardTracks,
+      for (final b in _blocks) ...b.tracks,
+    ]) {
+      final key = (t.youtubeVideoId ?? t.favKey).trim();
+      if (key.isNotEmpty && seen.add(key)) {
+        out.add(t);
+      }
+    }
+    return out;
+  }
+
+  List<KMCollectionItem> _catalogCollectionsPool() {
+    final out = <KMCollectionItem>[];
+    final seen = <String>{};
+    for (final c in [
+      ..._featuredPlaylists,
+      ..._featuredArtists,
+      ..._homeAlbums,
+      for (final b in _blocks) ...b.collections,
+      for (final b in _homeBlocks) ...b.collections,
+    ]) {
+      final key = c.favKey.trim();
+      if (key.isNotEmpty && seen.add(key)) {
+        out.add(c);
+      }
+    }
+    return out;
+  }
+
+  void _onSearch(String q) {
+    _searchTimer?.cancel();
+    _searchTimer = Timer(const Duration(milliseconds: 240), () async {
+      final clean = q.trim();
+      if (clean.isEmpty) {
+        if (mounted) {
+          setState(() {
+            _searchTracks = [];
+            _searchAlbums = [];
+          });
+        }
+        return;
+      }
+
+      // Correspondência imediata com as faixas e coleções já carregadas nos Charts
+      final lower = clean.toLowerCase();
+      final localTracks = _catalogTracksPool()
+          .where((t) =>
+              t.title.toLowerCase().contains(lower) ||
+              t.artist.toLowerCase().contains(lower) ||
+              t.category.toLowerCase().contains(lower))
+          .toList();
+      final localCollections = _catalogCollectionsPool()
+          .where((c) =>
+              c.title.toLowerCase().contains(lower) ||
+              c.subtitle.toLowerCase().contains(lower))
+          .toList();
+
+      if (mounted) {
+        setState(() {
+          _searchTracks = localTracks;
+          _searchAlbums = localCollections;
+          _searching = true;
+        });
+      }
+
+      try {
+        final res = await Future.wait([
+          _searchYtMusicTracks('$clean music', limit: 20),
+          _searchYtMusicCollections(clean, KMCollectionType.album, limit: 10),
+          _searchYtMusicCollections(clean, KMCollectionType.playlist, limit: 8),
+        ]);
+        if (!mounted) return;
+
+        final mergedTracks = <KMTrack>[];
+        final seenTracks = <String>{};
+        for (final t in [...localTracks, ...(res[0] as List<KMTrack>)]) {
+          final key = (t.youtubeVideoId ?? t.favKey).trim();
+          if (key.isNotEmpty && seenTracks.add(key)) {
+            mergedTracks.add(t);
+          }
+        }
+
+        final mergedCollections = <KMCollectionItem>[];
+        final seenCols = <String>{};
+        for (final c in [
+          ...localCollections,
+          ...(res[1] as List<KMCollectionItem>),
+          ...(res[2] as List<KMCollectionItem>),
+        ]) {
+          final key = c.favKey.trim();
+          if (key.isNotEmpty && seenCols.add(key)) {
+            mergedCollections.add(c);
+          }
+        }
+
+        setState(() {
+          _searchTracks = mergedTracks;
+          _searchAlbums = mergedCollections;
+          _searching = false;
+        });
+      } catch (_) {
+        if (mounted) setState(() => _searching = false);
+      }
+    });
+  }
+
+  String _cleanQuery(String input) {
+    return input
+        .replaceAll(
+            RegExp(r'\((official.*?|audio|video|lyrics|hd|4k|remaster.*?)\)',
+                caseSensitive: false),
+            '')
+        .replaceAll(
+            RegExp(r'\[(official.*?|audio|video|lyrics|hd|4k)\]',
+                caseSensitive: false),
+            '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  Future<String?> _resolveStreamUrl(KMTrack t) async {
+    var vid = t.youtubeVideoId;
+    final queryKey =
+        '${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}';
+    if (vid == null || vid.isEmpty) {
+      vid = _idCache[queryKey];
+    }
+    if (vid == null || vid.isEmpty) {
+      try {
+        final cleanTitle = _cleanQuery(t.title);
+        final cleanArtist = _cleanQuery(t.artist);
+        final query = t.isShort
+            ? '$cleanTitle $cleanArtist short'
+            : '$cleanArtist $cleanTitle';
+        final res = await _yt.search
+            .search('$query official audio')
+            .timeout(const Duration(seconds: 8));
+        if (res.isNotEmpty) {
+          // Preferir resultados cujo título corresponda à faixa do Deezer,
+          // evitando abrir um cover/remix aleatório que apareça primeiro.
+          final wanted = _cleanQuery(t.title).toLowerCase();
+          final artistWanted = _cleanQuery(t.artist).toLowerCase();
+          var bestId = res.first.id.value;
+          var bestScore = -1;
+          for (final candidate in res.take(10)) {
+            final candidateTitle = _cleanQuery(candidate.title).toLowerCase();
+            final candidateAuthor = _cleanQuery(candidate.author).toLowerCase();
+            var score = 0;
+            if (candidateTitle.contains(wanted) || wanted.contains(candidateTitle)) score += 5;
+            for (final token in artistWanted.split(' ')) {
+              if (token.length > 2 && candidateTitle.contains(token)) score += 1;
+              if (token.length > 2 && candidateAuthor.contains(token)) score += 2;
+            }
+            if (candidateTitle.contains('official')) score += 1;
+            if (score > bestScore) {
+              bestScore = score;
+              bestId = candidate.id.value;
+            }
+          }
+          vid = bestId;
+          _idCache[queryKey] = vid;
+          t.youtubeVideoId = vid;
+        }
+      } catch (_) {}
+    }
+    if (vid == null || vid.isEmpty) return null;
+    t.youtubeVideoId = vid;
+
+    final cachedUrl = _streamCache[vid];
+    if (cachedUrl != null && cachedUrl.isNotEmpty) {
+      return cachedUrl;
+    }
+
+    try {
+      final man = await _yt.videos.streamsClient
+          .getManifest(vid)
+          .timeout(const Duration(seconds: 5));
+
+      // Tenta primeiro um stream muxed rápido/leve e cai para audioOnly se necessário
+      final muxedList = man.muxed.sortByVideoQuality();
+      String? url;
+      if (muxedList.isNotEmpty) {
+        url = muxedList.last.url.toString();
+      } else if (man.audioOnly.isNotEmpty) {
+        url = man.audioOnly.withHighestBitrate().url.toString();
+      }
+
+      if (url != null && url.isNotEmpty) {
+        _streamCache[vid] = url;
+        unawaited(_savePlaybackCache());
+        return url;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  void _prefetchNext(List<KMTrack> list, int idx) {
+    final nextIdx = idx + 1;
+    if (nextIdx >= 0 && nextIdx < list.length) {
+      unawaited(_resolveStreamUrl(list[nextIdx]));
+    }
+  }
+
+  Future<void> _playAt(List<KMTrack> list, int idx,
+      {String? title, KMCollectionItem? collection}) async {
+    if (idx < 0 || idx >= list.length) return;
+    final seq = ++_playSeq;
+    final t = list[idx];
+    setState(() {
+      _queue = list;
+      _qIdx = idx;
+      _cur = t;
+      if (collection != null) {
+        _activeCollection = collection;
+      } else if (title != null && title.isNotEmpty) {
+        _activeCollection = null;
+      }
+      if (title != null && title.isNotEmpty) _qTitle = title;
+      _loadingPlayer = true;
+      _dragging = false;
+      _minimized = false;
+      _dragMs = 0;
+    });
+
+    _recordHeardTrack(t);
+    _prefetchNext(list, idx);
+
+    final oldVc = _vc;
+    _vc = null;
+    if (oldVc != null) {
+      unawaited(oldVc.dispose());
+    }
+
+    try {
+      final streamUrl = await _resolveStreamUrl(t);
+      if (seq != _playSeq || !mounted) return;
+      if (streamUrl != null && streamUrl.isNotEmpty) {
+        final ctrl = VideoPlayerController.networkUrl(Uri.parse(streamUrl));
+        ctrl.addListener(() {
+          if (mounted && _vc == ctrl && !_dragging) setState(() {});
+        });
+        await ctrl.initialize().timeout(const Duration(seconds: 7));
+        if (seq != _playSeq || !mounted) {
+          unawaited(ctrl.dispose());
+          return;
+        }
+        _vc = ctrl;
+        await ctrl.play();
+        await ctrl.setLooping(t.isShort);
+      }
+    } catch (_) {
+      if (t.youtubeVideoId != null) {
+        _streamCache.remove(t.youtubeVideoId);
+      }
+    }
+
+    if (seq == _playSeq && mounted) {
+      setState(() => _loadingPlayer = false);
+    }
+  }
+
+  void _closePlayer() {
+    _playSeq++;
+    final oldVc = _vc;
+    _vc = null;
+    if (oldVc != null) {
+      unawaited(oldVc.dispose());
+    }
+    if (mounted) {
+      setState(() {
+        _cur = null;
+        _queue = [];
+        _activeCollection = null;
+        _qIdx = -1;
+        _qTitle = '';
+        _loadingPlayer = false;
+        _minimized = false;
+        _fullscreenMode = false;
+      });
+    }
+  }
+
+  Future<void> _exitTvApp() async {
+    _closePlayer();
+    try {
+      await SystemNavigator.pop();
+    } catch (_) {}
+    if (Platform.isAndroid) {
+      exit(0);
+    }
+  }
+
+  String _fmt(Duration d) {
+    final s = d.inSeconds < 0 ? 0 : d.inSeconds;
+    return '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
+  }
+
+  @override
+  void dispose() {
+    _stageTimer?.cancel();
+    _anim.dispose();
+    _searchCtrl.dispose();
+    _scrollCtrl.dispose();
+    _searchTimer?.cancel();
+    final oldVc = _vc;
+    _vc = null;
+    if (oldVc != null) {
+      unawaited(oldVc.dispose());
+    }
+    _yt.close();
+    super.dispose();
+  }
+
+  Widget _carouselItems({
+    required String title,
+    required List<KMCollectionItem> items,
+    required bool tv,
+    bool circle = false,
+    bool favAlbum = false,
+    bool autofocusFirst = false,
+  }) {
+    final w = tv ? 186.0 : 142.0;
+    final art = tv ? 166.0 : 124.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 4, bottom: 10),
+          child: Row(
+            children: [
+              Text(title,
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontSize: tv ? 19 : 16.5,
+                      fontWeight: FontWeight.w800)),
+              const SizedBox(width: 4),
+              const Icon(Icons.chevron_right_rounded,
+                  color: kBlueSoft, size: 20),
+            ],
+          ),
+        ),
+        if (items.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+                color: kCardDark, borderRadius: BorderRadius.circular(14)),
+            child: const Text('A carregar...',
+                style: TextStyle(color: Colors.white54, fontSize: 12.5)),
+          )
+        else
+          SizedBox(
+            height: art + 58,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: items.length,
+              itemBuilder: (_, i) {
+                final it = items[i];
+                return Container(
+                  width: w,
+                  margin: const EdgeInsets.only(right: 14),
+                  child: Column(
+                    crossAxisAlignment: circle
+                        ? CrossAxisAlignment.center
+                        : CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: art,
+                        height: art,
+                        child: Stack(
+                          children: [
+                            Positioned.fill(
+                              child: _CardBtn(
+                                autofocus: autofocusFirst && i == 0,
+                                radius: circle ? art / 2 : 16,
+                                onTap: () => _openCollection(it),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(
+                                      circle ? art / 2 : 15),
+                                  child: Image.network(it.coverUrl,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => Container(
+                                          color: const Color(0xFF0A1628),
+                                          child: const Icon(
+                                              Icons.music_note_rounded,
+                                              color: kBlueSoft,
+                                              size: 32))),
+                                ),
+                              ),
+                            ),
+                            if (favAlbum && it.type == KMCollectionType.album)
+                              Positioned(
+                                top: 6,
+                                right: 6,
+                                child: _heart(_isFavAlbum(it),
+                                    () => _toggleFavAlbum(it),
+                                    size: 16),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(it.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign:
+                              circle ? TextAlign.center : TextAlign.start,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700)),
+                      if (it.subtitle.isNotEmpty)
+                        Text(it.subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign:
+                                circle ? TextAlign.center : TextAlign.start,
+                            style: const TextStyle(
+                                color: Colors.white54, fontSize: 11)),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _carouselTracks({
+    required String title,
+    required List<KMTrack> tracks,
+    required bool tv,
+    required String queueTitle,
+  }) {
+    final w = tv ? 186.0 : 142.0;
+    final art = tv ? 166.0 : 124.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 4, bottom: 10),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontSize: tv ? 19 : 16.5,
+                        fontWeight: FontWeight.w800)),
+              ),
+              if (tracks.isNotEmpty)
+                _CardBtn(
+                  radius: 20,
+                  onTap: () => _playAt(tracks, 0, title: queueTitle),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                            colors: [kBluePrimary, kBlueDeep]),
+                        borderRadius: BorderRadius.circular(20)),
+                    child: const Text('Tocar tudo',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700)),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (tracks.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+                color: kCardDark, borderRadius: BorderRadius.circular(14)),
+            child: const Text('A carregar músicas...',
+                style: TextStyle(color: Colors.white54, fontSize: 12.5)),
+          )
+        else
+          SizedBox(
+            height: art + 62,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: tracks.length,
+              itemBuilder: (_, i) {
+                final t = tracks[i];
+                final play = _cur == t;
+                return Container(
+                  width: w,
+                  margin: const EdgeInsets.only(right: 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: art,
+                        height: art,
+                        child: Stack(
+                          children: [
+                            Positioned.fill(
+                              child: _CardBtn(
+                                radius: 16,
+                                active: play,
+                                onTap: () =>
+                                    _playAt(tracks, i, title: queueTitle),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(15),
+                                  child: Image.network(t.coverUrl,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => Container(
+                                          color: const Color(0xFF0A1628),
+                                          child: const Icon(
+                                              Icons.music_note_rounded,
+                                              color: kBlueSoft,
+                                              size: 32))),
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              top: 6,
+                              right: 6,
+                              child: _heart(
+                                  _isFavTrack(t), () => _toggleFavTrack(t),
+                                  size: 16),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(t.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: play ? kBlueSoft : Colors.white,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700)),
+                      Text(t.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white54, fontSize: 11)),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _trackList({
+    required String title,
+    required List<KMTrack> tracks,
+    required bool tv,
+    required String queueTitle,
+  }) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(title,
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontSize: tv ? 20 : 17.5,
+                      fontWeight: FontWeight.w800)),
+              if (tracks.isNotEmpty)
+                _CardBtn(
+                  radius: 22,
+                  onTap: () => _playAt(tracks, 0, title: queueTitle),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+                    decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                            colors: [kBluePrimary, kBlueDeep]),
+                        borderRadius: BorderRadius.circular(22)),
+                    child: const Text('Tocar tudo',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700)),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: tracks.length,
+            itemBuilder: (_, i) {
+              final t = tracks[i];
+              final play = _cur == t;
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: _CardBtn(
+                  radius: 14,
+                  active: play,
+                  onTap: () => _playAt(tracks, i, title: queueTitle),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: play ? const Color(0xFF0A1D37) : kCardDark,
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.network(t.coverUrl,
+                              width: 46,
+                              height: 46,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => Container(
+                                  width: 46, height: 46, color: Colors.white12)),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(t.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      color: play ? kBlueSoft : Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13.5)),
+                              Text(t.artist,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      color: Colors.white54, fontSize: 11.5)),
+                            ],
+                          ),
+                        ),
+                        _heart(_isFavTrack(t), () => _toggleFavTrack(t)),
+                        const SizedBox(width: 8),
+                        play
+                            ? _AudioWaveBars(
+                                anim: _anim,
+                                playing:
+                                    _vc != null && _vc!.value.isPlaying,
+                                bars: 4,
+                                height: 18,
+                              )
+                            : const Icon(Icons.play_circle_fill_rounded,
+                                color: kBlueSoft, size: 24),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      );
+
+  Widget _homeView(bool tv) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Shorts Mais Recentes (${_shorts.length})',
+          style: TextStyle(color: Colors.white, fontSize: tv ? 21 : 18, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 12),
+        if (_shorts.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 28),
+            child: Center(child: Text('A carregar os Shorts de @kmmusichits...', style: TextStyle(color: Colors.white70))),
+          )
+        else
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: _shorts.length,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: tv ? 4 : 2,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 14,
+              childAspectRatio: tv ? 0.85 : 0.82,
+            ),
+            itemBuilder: (_, i) {
+              final s = _shorts[i];
+              return _CardBtn(
+                autofocus: tv && i == 0,
+                radius: 16,
+                active: _cur == s,
+                onTap: () => _playAt(_shorts, i, title: 'Shorts Mais Recentes'),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(15),
+                  child: Stack(fit: StackFit.expand, children: [
+                    Image.network(s.coverUrl, fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(color: kCardDark)),
+                    Container(decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                        colors: [Colors.transparent, kAmoledBlack.withOpacity(0.88)],
+                        stops: const [0.45, 1.0],
+                      ),
+                    )),
+                    Positioned(left: 10, right: 10, bottom: 10,
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(s.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w800)),
+                        Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                      ]),
+                    ),
+                  ]),
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+
+  Widget _chartsView(bool tv) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_refreshing) const Padding(
+          padding: EdgeInsets.only(bottom: 10),
+          child: LinearProgressIndicator(minHeight: 2, color: kBluePrimary, backgroundColor: Colors.white12),
+        ),
+        const Text('Deezer Charts & Playlists',
+          style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 5),
+        const Text('Playlists e rankings obtidos diretamente da API do Deezer · vídeos reproduzidos no player KM',
+          style: TextStyle(color: Colors.white54, fontSize: 11)),
+        const SizedBox(height: 18),
+        if (_blocks.isEmpty && !_refreshing)
+          _CardBtn(
+            onTap: () => _fetchCharts(),
+            child: const Padding(
+              padding: EdgeInsets.all(18),
+              child: Text('Carregar Charts do Deezer', style: TextStyle(color: Colors.white)),
+            ),
+          ),
+        for (final b in _blocks) Container(
+          margin: const EdgeInsets.only(bottom: 22),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: kCardDark.withOpacity(0.88),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: kBlueSoft.withOpacity(0.18)),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(b.name, style: TextStyle(
+              color: kBlueSoft, fontSize: tv ? 20 : 17, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 12),
+            if (b.collections.isNotEmpty)
+              _carouselItems(title: 'Playlists Deezer', items: b.collections, tv: tv),
+            if (b.tracks.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _trackList(title: 'Top faixas Deezer', tracks: b.tracks,
+                tv: tv, queueTitle: 'Deezer Charts'),
+            ],
+            if (b.collections.isEmpty && b.tracks.isEmpty)
+              const Text('Sem resultados do Deezer para esta categoria.',
+                style: TextStyle(color: Colors.white54, fontSize: 12)),
+          ]),
+        ),
+        const SizedBox(height: 6),
+        _carouselItems(title: 'Playlists Deezer Populares', items: _featuredPlaylists, tv: tv),
+      ],
+    );
+  }
+
+  double _mediaAspectRatio(KMTrack t, bool ready) {
+    if (t.isShort) {
+      if (ready && _vc!.value.aspectRatio > 0) {
+        final r = _vc!.value.aspectRatio;
+        return r < 0.72 ? r.clamp(0.56, 0.72) : 0.62;
+      }
+      return 0.62;
+    }
+    if (ready && _vc!.value.aspectRatio > 0) {
+      return _vc!.value.aspectRatio;
+    }
+    return 16 / 9;
+  }
+
+  Widget _fullscreenPlayerOverlay(BuildContext ctx, KMTrack t, bool playing,
+      bool ready, int durMs, double maxMs, double posMs) {
+    final ar = _mediaAspectRatio(t, ready);
+    return Positioned.fill(
+      child: Container(
+        color: kAmoledBlack,
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                _logoBadge(size: 38),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(t.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800)),
+                      Text(t.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: kBlueSoft, fontSize: 12)),
+                    ],
+                  ),
+                ),
+                _CardBtn(
+                  radius: 22,
+                  onTap: () => setState(() => _fullscreenMode = false),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 13, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: kCardDark,
+                      borderRadius: BorderRadius.circular(22),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.fullscreen_exit_rounded,
+                            color: kBlueSoft, size: 18),
+                        SizedBox(width: 5),
+                        Text('Sair ecrã completo',
+                            style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700)),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.chevron_left_rounded,
+                        color: kBlueSoft, size: 36),
+                    onPressed:
+                        _qIdx > 0 ? () => _playAt(_queue, _qIdx - 1) : null,
+                  ),
+                  Expanded(
+                    child: Center(
+                      child: _loadingPlayer || !ready
+                          ? const CircularProgressIndicator(color: kBluePrimary)
+                          : ClipRRect(
+                              borderRadius: BorderRadius.circular(14),
+                              child: AspectRatio(
+                                aspectRatio: ar,
+                                child: VideoPlayer(_vc!),
+                              ),
+                            ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.chevron_right_rounded,
+                        color: kBlueSoft, size: 36),
+                    onPressed: _qIdx < _queue.length - 1
+                        ? () => _playAt(_queue, _qIdx + 1)
+                        : null,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                _heart(_isFavTrack(t), () => _toggleFavTrack(t)),
+                IconButton(
+                  icon: const Icon(Icons.skip_previous_rounded,
+                      color: Colors.white),
+                  onPressed:
+                      _qIdx > 0 ? () => _playAt(_queue, _qIdx - 1) : null,
+                ),
+                IconButton(
+                  icon: Icon(
+                    playing
+                        ? Icons.pause_circle_filled_rounded
+                        : Icons.play_circle_filled_rounded,
+                    color: kBluePrimary,
+                    size: 36,
+                  ),
+                  onPressed: !ready
+                      ? null
+                      : () async {
+                          if (_vc!.value.isPlaying) {
+                            await _vc!.pause();
+                          } else {
+                            await _vc!.play();
+                          }
+                          if (mounted) setState(() {});
+                        },
+                ),
+                IconButton(
+                  icon: const Icon(Icons.skip_next_rounded,
+                      color: Colors.white),
+                  onPressed: _qIdx < _queue.length - 1
+                      ? () => _playAt(_queue, _qIdx + 1)
+                      : null,
+                ),
+                if (ready && durMs > 0) ...[
+                  Text(_fmt(Duration(milliseconds: posMs.round())),
+                      style:
+                          const TextStyle(color: Colors.white70, fontSize: 11)),
+                  Expanded(
+                    child: Slider(
+                      activeColor: kBluePrimary,
+                      inactiveColor: Colors.white24,
+                      min: 0,
+                      max: maxMs,
+                      value: posMs,
+                      onChangeStart: (v) => setState(() {
+                        _dragging = true;
+                        _dragMs = v;
+                      }),
+                      onChanged: (v) => setState(() => _dragMs = v),
+                      onChangeEnd: (v) async {
+                        await _vc!.seekTo(Duration(milliseconds: v.round()));
+                        if (mounted) setState(() => _dragging = false);
+                      },
+                    ),
+                  ),
+                  Text(_fmt(Duration(milliseconds: durMs)),
+                      style:
+                          const TextStyle(color: Colors.white54, fontSize: 11)),
+                ] else
+                  const Expanded(child: SizedBox.shrink()),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _splitPlayerBody(BuildContext ctx, KMTrack t, bool playing, bool ready,
+      int durMs, double maxMs, double posMs, {required bool horizontal}) {
+    final ar = _mediaAspectRatio(t, ready);
+    final playerCard = Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF07172E), kCardDark],
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: kBluePrimary.withOpacity(0.38)),
+      ),
+      child: Column(
+        children: [
+          Expanded(
+            child: Center(
+              child: _loadingPlayer || !ready
+                  ? const CircularProgressIndicator(color: kBluePrimary)
+                  : ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: AspectRatio(
+                        aspectRatio: ar,
+                        child: VideoPlayer(_vc!),
+                      ),
+                    ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.network(t.coverUrl,
+                    width: 40,
+                    height: 40,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) =>
+                        Container(width: 40, height: 40, color: Colors.white12)),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(t.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13.5)),
+                    Text(t.artist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style:
+                            const TextStyle(color: Colors.white60, fontSize: 11.5)),
+                  ],
+                ),
+              ),
+              _heart(_isFavTrack(t), () => _toggleFavTrack(t)),
+              IconButton(
+                icon: const Icon(Icons.skip_previous_rounded,
+                    color: Colors.white),
+                onPressed: _qIdx > 0 ? () => _playAt(_queue, _qIdx - 1) : null,
+              ),
+              IconButton(
+                icon: Icon(
+                  playing
+                      ? Icons.pause_circle_filled_rounded
+                      : Icons.play_circle_filled_rounded,
+                  color: kBluePrimary,
+                  size: 32,
+                ),
+                onPressed: !ready
+                    ? null
+                    : () async {
+                        if (_vc!.value.isPlaying) {
+                          await _vc!.pause();
+                        } else {
+                          await _vc!.play();
+                        }
+                        if (mounted) setState(() {});
+                      },
+              ),
+              IconButton(
+                icon: const Icon(Icons.skip_next_rounded, color: Colors.white),
+                onPressed:
+                    _qIdx < _queue.length - 1 ? () => _playAt(_queue, _qIdx + 1) : null,
+              ),
+            ],
+          ),
+          if (ready && durMs > 0)
+            Row(
+              children: [
+                Text(_fmt(Duration(milliseconds: posMs.round())),
+                    style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                Expanded(
+                  child: Slider(
+                    activeColor: kBluePrimary,
+                    inactiveColor: Colors.white24,
+                    min: 0,
+                    max: maxMs,
+                    value: posMs,
+                    onChangeStart: (v) => setState(() {
+                      _dragging = true;
+                      _dragMs = v;
+                    }),
+                    onChanged: (v) => setState(() => _dragMs = v),
+                    onChangeEnd: (v) async {
+                      await _vc!.seekTo(Duration(milliseconds: v.round()));
+                      if (mounted) setState(() => _dragging = false);
+                    },
+                  ),
+                ),
+                Text(_fmt(Duration(milliseconds: durMs)),
+                    style: const TextStyle(color: Colors.white54, fontSize: 11)),
+              ],
+            ),
+        ],
+      ),
+    );
+
+    final relatedCard = Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: kCardDark.withOpacity(0.95),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: kBlueSoft.withOpacity(0.22)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Músicas relacionadas',
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 14)),
+              Text('${_queue.length} faixas',
+                  style: const TextStyle(
+                      color: kBlueSoft,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 11.5)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: ListView.builder(
+              itemCount: _queue.length,
+              itemBuilder: (_, i) {
+                final item = _queue[i];
+                final act = i == _qIdx;
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: _CardBtn(
+                    radius: 12,
+                    active: act,
+                    onTap: () => _playAt(_queue, i),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: act ? const Color(0xFF0A1D37) : kCardDark,
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      child: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.network(
+                              item.coverUrl,
+                              width: 42,
+                              height: 42,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => Container(
+                                width: 42,
+                                height: 42,
+                                color: const Color(0xFF0C1A2E),
+                                child: const Icon(Icons.music_note_rounded,
+                                    color: kBlueSoft, size: 20),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(item.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                        color: act ? kBlueSoft : Colors.white,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13)),
+                                Text(item.artist,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        color: Colors.white54, fontSize: 11)),
+                              ],
+                            ),
+                          ),
+                          _heart(_isFavTrack(item), () => _toggleFavTrack(item),
+                              size: 17),
+                          const SizedBox(width: 8),
+                          act
+                              ? _AudioWaveBars(
+                                  anim: _anim,
+                                  playing: playing,
+                                  bars: 4,
+                                  height: 16,
+                                )
+                              : const Icon(Icons.play_arrow_rounded,
+                                  color: kBlueSoft),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (horizontal) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(flex: t.isShort ? 5 : 7, child: playerCard),
+          const SizedBox(width: 14),
+          Expanded(flex: t.isShort ? 7 : 5, child: relatedCard),
+        ],
+      );
+    }
+
+    return Column(
+      children: [
+        Expanded(flex: t.isShort ? 6 : 5, child: playerCard),
+        const SizedBox(height: 10),
+        Expanded(flex: 5, child: relatedCard),
+      ],
+    );
+  }
+
+  Widget _playerView(BuildContext ctx, bool tv, bool ready, int durMs,
+      double maxMs, double posMs) {
+    final t = _cur!;
+    final playing = ready && _vc!.value.isPlaying;
+    final col = _activeCollection;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(tv ? 22 : 14, 8, tv ? 22 : 14, 14),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              _CardBtn(
+                autofocus: tv,
+                radius: 20,
+                onTap: () => setState(() {
+                  _minimized = true;
+                  _fullscreenMode = false;
+                }),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  decoration: BoxDecoration(
+                      color: kCardDark,
+                      borderRadius: BorderRadius.circular(20)),
+                  child: const Text('Diminuir',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(_qTitle.isNotEmpty ? _qTitle : t.category,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700)),
+              ),
+              if (col != null && col.type == KMCollectionType.album) ...[
+                _heart(_isFavAlbum(col), () => _toggleFavAlbum(col), size: 18),
+                const SizedBox(width: 8),
+              ],
+              _AudioWaveBars(
+                  anim: _anim, playing: playing, bars: 5, height: 18),
+              const SizedBox(width: 10),
+              _CardBtn(
+                radius: 20,
+                onTap: () => setState(() => _fullscreenMode = true),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                        colors: [kBluePrimary, kBlueDeep]),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.fullscreen_rounded,
+                          color: Colors.white, size: 17),
+                      SizedBox(width: 5),
+                      Text('Ecrã completo',
+                          style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Expanded(
+            child: _splitPlayerBody(
+                ctx, t, playing, ready, durMs, maxMs, posMs,
+                horizontal: tv),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _miniPlayer(bool tv, bool ready, int durMs, double maxMs, double posMs,
+      double ar) {
+    final t = _cur!;
+    final playing = ready && _vc!.value.isPlaying;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(tv ? 24 : 12, 4, tv ? 24 : 12, 8),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                colors: [
+                  const Color(0xFF071933).withOpacity(0.96),
+                  const Color(0xFF040A14).withOpacity(0.96),
+                ],
+              ),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: kBluePrimary.withOpacity(0.45)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 6, 6, 4),
+                  child: Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: SizedBox(
+                          width: t.isShort ? 44 : 64,
+                          height: 44,
+                          child: !_loadingPlayer && ready
+                              ? FittedBox(
+                                  fit: BoxFit.cover,
+                                  child: SizedBox(
+                                      width: ar * 44,
+                                      height: 44,
+                                      child: VideoPlayer(_vc!)),
+                                )
+                              : Image.network(t.coverUrl, fit: BoxFit.cover),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: InkWell(
+                          onTap: () => setState(() => _minimized = false),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(t.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13)),
+                              Text(t.artist,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      color: Colors.white60, fontSize: 11)),
+                            ],
+                          ),
+                        ),
+                      ),
+                      _heart(_isFavTrack(t), () => _toggleFavTrack(t), size: 17),
+                      const SizedBox(width: 4),
+                      _AudioWaveBars(
+                        anim: _anim,
+                        playing: playing,
+                        bars: 5,
+                        height: 18,
+                      ),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        icon: Icon(
+                            playing
+                                ? Icons.pause_rounded
+                                : Icons.play_arrow_rounded,
+                            color: kBlueSoft),
+                        onPressed: !ready
+                            ? null
+                            : () async {
+                                if (_vc!.value.isPlaying) {
+                                  await _vc!.pause();
+                                } else {
+                                  await _vc!.play();
+                                }
+                                if (mounted) setState(() {});
+                              },
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.fullscreen_rounded,
+                            color: Colors.white, size: 19),
+                        onPressed: () => setState(() {
+                          _minimized = false;
+                          _fullscreenMode = true;
+                        }),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded,
+                            color: Colors.white60, size: 18),
+                        onPressed: _closePlayer,
+                      ),
+                    ],
+                  ),
+                ),
+                LinearProgressIndicator(
+                  value: durMs > 0 ? (posMs / maxMs).clamp(0.0, 1.0) : 0.0,
+                  minHeight: 3,
+                  backgroundColor: Colors.white12,
+                  valueColor:
+                      const AlwaysStoppedAnimation<Color>(kBluePrimary),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tv = MediaQuery.of(context).size.width > 700;
+    final ready = _vc != null && _vc!.value.isInitialized;
+    final ar = _cur != null ? _mediaAspectRatio(_cur!, ready) : (16 / 9);
+    final durMs = ready ? _vc!.value.duration.inMilliseconds : 0;
+    final maxMs = durMs > 0 ? durMs.toDouble() : 1.0;
+    final posMs = (_dragging
+            ? _dragMs
+            : (ready ? _vc!.value.position.inMilliseconds.toDouble() : 0.0))
+        .clamp(0.0, maxMs);
+
+    final pal = _cur != null
+        ? _bluePalette('${_cur!.title}__${_cur!.artist}')
+        : (_tab == 0 && _homeBlocks.isNotEmpty)
+            ? _bluePalette(_homeBlocks.first.name)
+            : _bluePalette('km_blue_$_tab');
+
+    return Scaffold(
+      bottomNavigationBar: tv
+          ? null
+          : BottomNavigationBar(
+              type: BottomNavigationBarType.fixed,
+              currentIndex: _tab,
+              onTap: _selectTab,
+              backgroundColor: kAmoledBlack,
+              selectedItemColor: kBluePrimary,
+              unselectedItemColor: Colors.white54,
+              items: const [
+                BottomNavigationBarItem(
+                    icon: Icon(Icons.home_rounded), label: 'Início'),
+                BottomNavigationBarItem(
+                    icon: Icon(Icons.leaderboard_rounded), label: 'Charts'),
+                BottomNavigationBarItem(
+                    icon: Icon(Icons.search_rounded), label: 'Pesquisa'),
+                BottomNavigationBarItem(
+                    icon: Icon(Icons.favorite_rounded), label: 'Favoritos'),
+              ],
+            ),
+      body: _AmoledBlueBg(
+        colors: pal,
+        anim: _anim,
+        child: SafeArea(
+          child: Stack(
+            children: [
+              Column(
+                children: [
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(20, tv ? 16 : 12, 20, 10),
+                    child: tv
+                        ? Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: _logoBadge(size: 46),
+                              ),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(30),
+                                child: BackdropFilter(
+                                  filter: ImageFilter.blur(
+                                      sigmaX: 14, sigmaY: 14),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: kGlassPill,
+                                      borderRadius: BorderRadius.circular(30),
+                                      border: Border.all(
+                                          color: kBlueSoft.withOpacity(0.24)),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        for (final e in [
+                                          'Início',
+                                          'Charts',
+                                          'Pesquisa',
+                                          'Favoritos'
+                                        ].asMap().entries)
+                                          Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 3),
+                                            child: _CardBtn(
+                                              radius: 22,
+                                              active: _tab == e.key,
+                                              onTap: () => _selectTab(e.key),
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 15,
+                                                        vertical: 7),
+                                                decoration: BoxDecoration(
+                                                  color: _tab == e.key
+                                                      ? kBluePrimary
+                                                          .withOpacity(0.25)
+                                                      : Colors.transparent,
+                                                  borderRadius:
+                                                      BorderRadius.circular(22),
+                                                ),
+                                                child: Text(e.value,
+                                                    style: TextStyle(
+                                                        color: _tab == e.key
+                                                            ? Colors.white
+                                                            : Colors.white70,
+                                                        fontSize: 13,
+                                                        fontWeight:
+                                                            _tab == e.key
+                                                                ? FontWeight
+                                                                    .w700
+                                                                : FontWeight
+                                                                    .w500)),
+                                              ),
+                                            ),
+                                          ),
+                                        const SizedBox(width: 8),
+                                        _subBtn(() => launchUrl(
+                                            Uri.parse(kSubscribeUrl),
+                                            mode: LaunchMode
+                                                .externalApplication)),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: _tvExitBtn(_exitTvApp),
+                              ),
+                            ],
+                          )
+                        : Row(
+                            children: [
+                              _logoBadge(size: 40),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Center(
+                                  child: _TopCenterStatus(
+                                    stage: _introStage,
+                                    greetingText: _greetingText,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              _subBtn(
+                                  () => launchUrl(Uri.parse(kSubscribeUrl),
+                                      mode: LaunchMode.externalApplication),
+                                  compact: true),
+                            ],
+                          ),
+                  ),
+                  Expanded(
+                    child: _loading
+                        ? const Center(
+                            child: CircularProgressIndicator(
+                                color: kBluePrimary))
+                        : Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 1280),
+                              child: (_cur != null && !_minimized)
+                                  ? _playerView(
+                                      context, tv, ready, durMs, maxMs, posMs)
+                                  : SingleChildScrollView(
+                                      controller: _scrollCtrl,
+                                      physics: const BouncingScrollPhysics(),
+                                      padding: const EdgeInsets.fromLTRB(
+                                          20, 10, 20, 24),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          if (_tab == 0) _homeView(tv),
+                                          if (_tab == 1) _chartsView(tv),
+                                          if (_tab == 2)
+                                            Container(
+                                              padding: const EdgeInsets.all(18),
+                                              decoration: BoxDecoration(
+                                                  color: kCardDark,
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          18)),
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  TextField(
+                                                    autofocus: tv,
+                                                    controller: _searchCtrl,
+                                                    style: const TextStyle(
+                                                        color: Colors.white),
+                                                    onChanged: _onSearch,
+                                                    decoration: InputDecoration(
+                                                      hintText:
+                                                          'Pesquisar música, artista ou álbum',
+                                                      prefixIcon: const Icon(
+                                                          Icons.search,
+                                                          color: kBlueSoft),
+                                                      filled: true,
+                                                      fillColor: const Color(
+                                                          0xFF0C1829),
+                                                      border: OutlineInputBorder(
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(
+                                                                      30),
+                                                          borderSide:
+                                                              BorderSide.none),
+                                                    ),
+                                                  ),
+                                                  if (_searching)
+                                                    const Padding(
+                                                      padding:
+                                                          EdgeInsets.all(20),
+                                                      child: Center(
+                                                          child:
+                                                              CircularProgressIndicator(
+                                                                  color:
+                                                                      kBluePrimary)),
+                                                    )
+                                                  else ...[
+                                                    if (_searchAlbums
+                                                        .isNotEmpty) ...[
+                                                      const SizedBox(
+                                                          height: 18),
+                                                      _carouselItems(
+                                                          title: 'Álbuns',
+                                                          items: _searchAlbums,
+                                                          tv: tv,
+                                                          favAlbum: true),
+                                                    ],
+                                                    if (_searchTracks
+                                                        .isNotEmpty) ...[
+                                                      const SizedBox(
+                                                          height: 20),
+                                                      _trackList(
+                                                          title: 'Músicas',
+                                                          tracks:
+                                                              _searchTracks,
+                                                          tv: tv,
+                                                          queueTitle:
+                                                              'Pesquisa'),
+                                                    ],
+                                                  ],
+                                                ],
+                                              ),
+                                            ),
+                                          if (_tab == 3) ...[
+                                            _carouselItems(
+                                                title: 'Álbuns Favoritos',
+                                                items: _favAlbums,
+                                                tv: tv,
+                                                favAlbum: true,
+                                                autofocusFirst: tv &&
+                                                    _favAlbums.isNotEmpty),
+                                            const SizedBox(height: 22),
+                                            _trackList(
+                                                title: 'Músicas Favoritas',
+                                                tracks: _favTracks,
+                                                tv: tv,
+                                                queueTitle: 'Favoritos'),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                            ),
+                          ),
+                  ),
+                  if (_cur != null && _minimized)
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1280),
+                      child: _miniPlayer(tv, ready, durMs, maxMs, posMs, ar),
+                    ),
+                ],
+              ),
+              if (_cur != null && !_minimized && _fullscreenMode)
+                _fullscreenPlayerOverlay(context, _cur!,
+                    ready && _vc!.value.isPlaying, ready, durMs, maxMs, posMs),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+), '')
+            .trim();
+        tracks = await _searchYtMusicTracks('${item.title} $sub', limit: 15);
+      }
+    } catch (_) {}
+    if (tracks.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Não foi possível carregar as músicas desta playlist. Tenta novamente.'),
+        ));
+      }
+      return;
+    }
+    await _playAt(tracks, 0, title: item.title, collection: item);
+  }
+
+  List<KMTrack> _catalogTracksPool() {
+    final out = <KMTrack>[];
+    final seen = <String>{};
+    for (final t in [
+      ..._trendingTracks,
+      ..._heardTracks,
+      for (final b in _blocks) ...b.tracks,
+    ]) {
+      final key = (t.youtubeVideoId ?? t.favKey).trim();
+      if (key.isNotEmpty && seen.add(key)) {
+        out.add(t);
+      }
+    }
+    return out;
+  }
+
+  List<KMCollectionItem> _catalogCollectionsPool() {
+    final out = <KMCollectionItem>[];
+    final seen = <String>{};
+    for (final c in [
+      ..._featuredPlaylists,
+      ..._featuredArtists,
+      ..._homeAlbums,
+      for (final b in _blocks) ...b.collections,
+      for (final b in _homeBlocks) ...b.collections,
+    ]) {
+      final key = c.favKey.trim();
+      if (key.isNotEmpty && seen.add(key)) {
+        out.add(c);
+      }
+    }
+    return out;
+  }
+
+  void _onSearch(String q) {
+    _searchTimer?.cancel();
+    _searchTimer = Timer(const Duration(milliseconds: 240), () async {
+      final clean = q.trim();
+      if (clean.isEmpty) {
+        if (mounted) {
+          setState(() {
+            _searchTracks = [];
+            _searchAlbums = [];
+          });
+        }
+        return;
+      }
+
+      // Correspondência imediata com as faixas e coleções já carregadas nos Charts
+      final lower = clean.toLowerCase();
+      final localTracks = _catalogTracksPool()
+          .where((t) =>
+              t.title.toLowerCase().contains(lower) ||
+              t.artist.toLowerCase().contains(lower) ||
+              t.category.toLowerCase().contains(lower))
+          .toList();
+      final localCollections = _catalogCollectionsPool()
+          .where((c) =>
+              c.title.toLowerCase().contains(lower) ||
+              c.subtitle.toLowerCase().contains(lower))
+          .toList();
+
+      if (mounted) {
+        setState(() {
+          _searchTracks = localTracks;
+          _searchAlbums = localCollections;
+          _searching = true;
+        });
+      }
+
+      try {
+        final res = await Future.wait([
+          _searchYtMusicTracks('$clean music', limit: 20),
+          _searchYtMusicCollections(clean, KMCollectionType.album, limit: 10),
+          _searchYtMusicCollections(clean, KMCollectionType.playlist, limit: 8),
+        ]);
+        if (!mounted) return;
+
+        final mergedTracks = <KMTrack>[];
+        final seenTracks = <String>{};
+        for (final t in [...localTracks, ...(res[0] as List<KMTrack>)]) {
+          final key = (t.youtubeVideoId ?? t.favKey).trim();
+          if (key.isNotEmpty && seenTracks.add(key)) {
+            mergedTracks.add(t);
+          }
+        }
+
+        final mergedCollections = <KMCollectionItem>[];
+        final seenCols = <String>{};
+        for (final c in [
+          ...localCollections,
+          ...(res[1] as List<KMCollectionItem>),
+          ...(res[2] as List<KMCollectionItem>),
+        ]) {
+          final key = c.favKey.trim();
+          if (key.isNotEmpty && seenCols.add(key)) {
+            mergedCollections.add(c);
+          }
+        }
+
+        setState(() {
+          _searchTracks = mergedTracks;
+          _searchAlbums = mergedCollections;
+          _searching = false;
+        });
+      } catch (_) {
+        if (mounted) setState(() => _searching = false);
+      }
+    });
+  }
+
+  String _cleanQuery(String input) {
+    return input
+        .replaceAll(
+            RegExp(r'\((official.*?|audio|video|lyrics|hd|4k|remaster.*?)\)',
+                caseSensitive: false),
+            '')
+        .replaceAll(
+            RegExp(r'\[(official.*?|audio|video|lyrics|hd|4k)\]',
+                caseSensitive: false),
+            '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  Future<String?> _resolveStreamUrl(KMTrack t) async {
+    var vid = t.youtubeVideoId;
+    final queryKey =
+        '${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}';
+    if (vid == null || vid.isEmpty) {
+      vid = _idCache[queryKey];
+    }
+    if (vid == null || vid.isEmpty) {
+      try {
+        final cleanTitle = _cleanQuery(t.title);
+        final cleanArtist = _cleanQuery(t.artist);
+        final query = t.isShort
+            ? '$cleanTitle $cleanArtist short'
+            : '$cleanArtist $cleanTitle';
+        final res = await _yt.search
+            .search(query)
+            .timeout(const Duration(seconds: 4));
+        if (res.isNotEmpty) {
+          vid = res.first.id.value;
+          _idCache[queryKey] = vid;
+          t.youtubeVideoId = vid;
+        }
+      } catch (_) {}
+    }
+    if (vid == null || vid.isEmpty) return null;
+    t.youtubeVideoId = vid;
+
+    final cachedUrl = _streamCache[vid];
+    if (cachedUrl != null && cachedUrl.isNotEmpty) {
+      return cachedUrl;
+    }
+
+    try {
+      final man = await _yt.videos.streamsClient
+          .getManifest(vid)
+          .timeout(const Duration(seconds: 5));
+
+      // Tenta primeiro um stream muxed rápido/leve e cai para audioOnly se necessário
+      final muxedList = man.muxed.sortByVideoQuality();
+      String? url;
+      if (muxedList.isNotEmpty) {
+        url = muxedList.last.url.toString();
+      } else if (man.audioOnly.isNotEmpty) {
+        url = man.audioOnly.withHighestBitrate().url.toString();
+      }
+
+      if (url != null && url.isNotEmpty) {
+        _streamCache[vid] = url;
+        unawaited(_savePlaybackCache());
+        return url;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  void _prefetchNext(List<KMTrack> list, int idx) {
+    final nextIdx = idx + 1;
+    if (nextIdx >= 0 && nextIdx < list.length) {
+      unawaited(_resolveStreamUrl(list[nextIdx]));
+    }
+  }
+
+  Future<void> _playAt(List<KMTrack> list, int idx,
+      {String? title, KMCollectionItem? collection}) async {
+    if (idx < 0 || idx >= list.length) return;
+    final seq = ++_playSeq;
+    final t = list[idx];
+    setState(() {
+      _queue = list;
+      _qIdx = idx;
+      _cur = t;
+      if (collection != null) {
+        _activeCollection = collection;
+      } else if (title != null && title.isNotEmpty) {
+        _activeCollection = null;
+      }
+      if (title != null && title.isNotEmpty) _qTitle = title;
+      _loadingPlayer = true;
+      _dragging = false;
+      _minimized = false;
+      _dragMs = 0;
+    });
+
+    _recordHeardTrack(t);
+    _prefetchNext(list, idx);
+
+    final oldVc = _vc;
+    _vc = null;
+    if (oldVc != null) {
+      unawaited(oldVc.dispose());
+    }
+
+    try {
+      final streamUrl = await _resolveStreamUrl(t);
+      if (seq != _playSeq || !mounted) return;
+      if (streamUrl != null && streamUrl.isNotEmpty) {
+        final ctrl = VideoPlayerController.networkUrl(Uri.parse(streamUrl));
+        ctrl.addListener(() {
+          if (mounted && _vc == ctrl && !_dragging) setState(() {});
+        });
+        await ctrl.initialize().timeout(const Duration(seconds: 7));
+        if (seq != _playSeq || !mounted) {
+          unawaited(ctrl.dispose());
+          return;
+        }
+        _vc = ctrl;
+        await ctrl.play();
+        await ctrl.setLooping(t.isShort);
+      }
+    } catch (_) {
+      if (t.youtubeVideoId != null) {
+        _streamCache.remove(t.youtubeVideoId);
+      }
+    }
+
+    if (seq == _playSeq && mounted) {
+      setState(() => _loadingPlayer = false);
+    }
+  }
+
+  void _closePlayer() {
+    _playSeq++;
+    final oldVc = _vc;
+    _vc = null;
+    if (oldVc != null) {
+      unawaited(oldVc.dispose());
+    }
+    if (mounted) {
+      setState(() {
+        _cur = null;
+        _queue = [];
+        _activeCollection = null;
+        _qIdx = -1;
+        _qTitle = '';
+        _loadingPlayer = false;
+        _minimized = false;
+        _fullscreenMode = false;
+      });
+    }
+  }
+
+  Future<void> _exitTvApp() async {
+    _closePlayer();
+    try {
+      await SystemNavigator.pop();
+    } catch (_) {}
+    if (Platform.isAndroid) {
+      exit(0);
+    }
+  }
+
+  String _fmt(Duration d) {
+    final s = d.inSeconds < 0 ? 0 : d.inSeconds;
+    return '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
+  }
+
+  @override
+  void dispose() {
+    _stageTimer?.cancel();
+    _anim.dispose();
+    _searchCtrl.dispose();
+    _scrollCtrl.dispose();
+    _searchTimer?.cancel();
+    final oldVc = _vc;
+    _vc = null;
+    if (oldVc != null) {
+      unawaited(oldVc.dispose());
+    }
+    _yt.close();
+    super.dispose();
+  }
+
+  Widget _carouselItems({
+    required String title,
+    required List<KMCollectionItem> items,
+    required bool tv,
+    bool circle = false,
+    bool favAlbum = false,
+    bool autofocusFirst = false,
+  }) {
+    final w = tv ? 186.0 : 142.0;
+    final art = tv ? 166.0 : 124.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 4, bottom: 10),
+          child: Row(
+            children: [
+              Text(title,
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontSize: tv ? 19 : 16.5,
+                      fontWeight: FontWeight.w800)),
+              const SizedBox(width: 4),
+              const Icon(Icons.chevron_right_rounded,
+                  color: kBlueSoft, size: 20),
+            ],
+          ),
+        ),
+        if (items.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+                color: kCardDark, borderRadius: BorderRadius.circular(14)),
+            child: const Text('A carregar...',
+                style: TextStyle(color: Colors.white54, fontSize: 12.5)),
+          )
+        else
+          SizedBox(
+            height: art + 58,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: items.length,
+              itemBuilder: (_, i) {
+                final it = items[i];
+                return Container(
+                  width: w,
+                  margin: const EdgeInsets.only(right: 14),
+                  child: Column(
+                    crossAxisAlignment: circle
+                        ? CrossAxisAlignment.center
+                        : CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: art,
+                        height: art,
+                        child: Stack(
+                          children: [
+                            Positioned.fill(
+                              child: _CardBtn(
+                                autofocus: autofocusFirst && i == 0,
+                                radius: circle ? art / 2 : 16,
+                                onTap: () => _openCollection(it),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(
+                                      circle ? art / 2 : 15),
+                                  child: Image.network(it.coverUrl,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => Container(
+                                          color: const Color(0xFF0A1628),
+                                          child: const Icon(
+                                              Icons.music_note_rounded,
+                                              color: kBlueSoft,
+                                              size: 32))),
+                                ),
+                              ),
+                            ),
+                            if (favAlbum && it.type == KMCollectionType.album)
+                              Positioned(
+                                top: 6,
+                                right: 6,
+                                child: _heart(_isFavAlbum(it),
+                                    () => _toggleFavAlbum(it),
+                                    size: 16),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(it.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign:
+                              circle ? TextAlign.center : TextAlign.start,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700)),
+                      if (it.subtitle.isNotEmpty)
+                        Text(it.subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign:
+                                circle ? TextAlign.center : TextAlign.start,
+                            style: const TextStyle(
+                                color: Colors.white54, fontSize: 11)),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _carouselTracks({
+    required String title,
+    required List<KMTrack> tracks,
+    required bool tv,
+    required String queueTitle,
+  }) {
+    final w = tv ? 186.0 : 142.0;
+    final art = tv ? 166.0 : 124.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 4, bottom: 10),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontSize: tv ? 19 : 16.5,
+                        fontWeight: FontWeight.w800)),
+              ),
+              if (tracks.isNotEmpty)
+                _CardBtn(
+                  radius: 20,
+                  onTap: () => _playAt(tracks, 0, title: queueTitle),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                            colors: [kBluePrimary, kBlueDeep]),
+                        borderRadius: BorderRadius.circular(20)),
+                    child: const Text('Tocar tudo',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700)),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (tracks.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+                color: kCardDark, borderRadius: BorderRadius.circular(14)),
+            child: const Text('A carregar músicas...',
+                style: TextStyle(color: Colors.white54, fontSize: 12.5)),
+          )
+        else
+          SizedBox(
+            height: art + 62,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: tracks.length,
+              itemBuilder: (_, i) {
+                final t = tracks[i];
+                final play = _cur == t;
+                return Container(
+                  width: w,
+                  margin: const EdgeInsets.only(right: 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: art,
+                        height: art,
+                        child: Stack(
+                          children: [
+                            Positioned.fill(
+                              child: _CardBtn(
+                                radius: 16,
+                                active: play,
+                                onTap: () =>
+                                    _playAt(tracks, i, title: queueTitle),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(15),
+                                  child: Image.network(t.coverUrl,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => Container(
+                                          color: const Color(0xFF0A1628),
+                                          child: const Icon(
+                                              Icons.music_note_rounded,
+                                              color: kBlueSoft,
+                                              size: 32))),
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              top: 6,
+                              right: 6,
+                              child: _heart(
+                                  _isFavTrack(t), () => _toggleFavTrack(t),
+                                  size: 16),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(t.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: play ? kBlueSoft : Colors.white,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700)),
+                      Text(t.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white54, fontSize: 11)),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _trackList({
+    required String title,
+    required List<KMTrack> tracks,
+    required bool tv,
+    required String queueTitle,
+  }) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(title,
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontSize: tv ? 20 : 17.5,
+                      fontWeight: FontWeight.w800)),
+              if (tracks.isNotEmpty)
+                _CardBtn(
+                  radius: 22,
+                  onTap: () => _playAt(tracks, 0, title: queueTitle),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+                    decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                            colors: [kBluePrimary, kBlueDeep]),
+                        borderRadius: BorderRadius.circular(22)),
+                    child: const Text('Tocar tudo',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700)),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: tracks.length,
+            itemBuilder: (_, i) {
+              final t = tracks[i];
+              final play = _cur == t;
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: _CardBtn(
+                  radius: 14,
+                  active: play,
+                  onTap: () => _playAt(tracks, i, title: queueTitle),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: play ? const Color(0xFF0A1D37) : kCardDark,
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.network(t.coverUrl,
+                              width: 46,
+                              height: 46,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => Container(
+                                  width: 46, height: 46, color: Colors.white12)),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(t.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      color: play ? kBlueSoft : Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13.5)),
+                              Text(t.artist,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      color: Colors.white54, fontSize: 11.5)),
+                            ],
+                          ),
+                        ),
+                        _heart(_isFavTrack(t), () => _toggleFavTrack(t)),
+                        const SizedBox(width: 8),
+                        play
+                            ? _AudioWaveBars(
+                                anim: _anim,
+                                playing:
+                                    _vc != null && _vc!.value.isPlaying,
+                                bars: 4,
+                                height: 18,
+                              )
+                            : const Icon(Icons.play_circle_fill_rounded,
+                                color: kBlueSoft, size: 24),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      );
+
+  Widget _homeView(bool tv) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Shorts Mais Recentes (${_shorts.length})',
+          style: TextStyle(color: Colors.white, fontSize: tv ? 21 : 18, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 12),
+        if (_shorts.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 28),
+            child: Center(child: Text('A carregar os Shorts de @kmmusichits...', style: TextStyle(color: Colors.white70))),
+          )
+        else
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: _shorts.length,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: tv ? 4 : 2,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 14,
+              childAspectRatio: tv ? 0.85 : 0.82,
+            ),
+            itemBuilder: (_, i) {
+              final s = _shorts[i];
+              return _CardBtn(
+                autofocus: tv && i == 0,
+                radius: 16,
+                active: _cur == s,
+                onTap: () => _playAt(_shorts, i, title: 'Shorts Mais Recentes'),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(15),
+                  child: Stack(fit: StackFit.expand, children: [
+                    Image.network(s.coverUrl, fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(color: kCardDark)),
+                    Container(decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                        colors: [Colors.transparent, kAmoledBlack.withOpacity(0.88)],
+                        stops: const [0.45, 1.0],
+                      ),
+                    )),
+                    Positioned(left: 10, right: 10, bottom: 10,
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(s.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w800)),
+                        Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                      ]),
+                    ),
+                  ]),
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+
+  Widget _chartsView(bool tv) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_refreshing) const Padding(
+          padding: EdgeInsets.only(bottom: 10),
+          child: LinearProgressIndicator(minHeight: 2, color: kBluePrimary, backgroundColor: Colors.white12),
+        ),
+        const Text('Spotify Charts & Playlists',
+          style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 5),
+        const Text('Playlists públicas como referência · reprodução de vídeo através do YouTube',
+          style: TextStyle(color: Colors.white54, fontSize: 11)),
+        const SizedBox(height: 18),
+        for (final b in _blocks) Container(
+          margin: const EdgeInsets.only(bottom: 22),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: kCardDark.withOpacity(0.88),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: kBlueSoft.withOpacity(0.18)),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Text(b.name, style: TextStyle(
+                color: kBlueSoft, fontSize: tv ? 20 : 17, fontWeight: FontWeight.w800))),
+              _CardBtn(
+                radius: 18,
+                onTap: () {
+                  final section = _chartSections.firstWhere(
+                    (s) => s['id'] == b.id, orElse: () => const <String, String>{});
+                  final spotifyId = section['spotifyId'];
+                  if (spotifyId != null) {
+                    launchUrl(Uri.parse('https://open.spotify.com/playlist/$spotifyId'),
+                      mode: LaunchMode.externalApplication);
+                  }
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1DB954).withOpacity(0.16),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0xFF1DB954).withOpacity(0.5)),
+                  ),
+                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.open_in_new_rounded, color: Color(0xFF1DB954), size: 15),
+                    SizedBox(width: 5),
+                    Text('Spotify', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+                  ]),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 5),
+            const Text('Faixas correspondentes encontradas no YouTube',
+              style: TextStyle(color: Colors.white38, fontSize: 10)),
+            const SizedBox(height: 12),
+            _carouselTracks(title: 'Ouvir na KM', tracks: b.tracks, tv: tv, queueTitle: b.name),
+          ]),
+        ),
+        const SizedBox(height: 6),
+        _carouselItems(title: 'Artistas em Destaque', items: _featuredArtists, tv: tv, circle: true),
+        const SizedBox(height: 22),
+        _carouselItems(title: 'Playlists Públicas Recomendadas', items: _featuredPlaylists, tv: tv),
+      ],
+    );
+  }
+
+  double _mediaAspectRatio(KMTrack t, bool ready) {
+    if (t.isShort) {
+      if (ready && _vc!.value.aspectRatio > 0) {
+        final r = _vc!.value.aspectRatio;
+        return r < 0.72 ? r.clamp(0.56, 0.72) : 0.62;
+      }
+      return 0.62;
+    }
+    if (ready && _vc!.value.aspectRatio > 0) {
+      return _vc!.value.aspectRatio;
+    }
+    return 16 / 9;
+  }
+
+  Widget _fullscreenPlayerOverlay(BuildContext ctx, KMTrack t, bool playing,
+      bool ready, int durMs, double maxMs, double posMs) {
+    final ar = _mediaAspectRatio(t, ready);
+    return Positioned.fill(
+      child: Container(
+        color: kAmoledBlack,
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                _logoBadge(size: 38),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(t.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800)),
+                      Text(t.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: kBlueSoft, fontSize: 12)),
+                    ],
+                  ),
+                ),
+                _CardBtn(
+                  radius: 22,
+                  onTap: () => setState(() => _fullscreenMode = false),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 13, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: kCardDark,
+                      borderRadius: BorderRadius.circular(22),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.fullscreen_exit_rounded,
+                            color: kBlueSoft, size: 18),
+                        SizedBox(width: 5),
+                        Text('Sair ecrã completo',
+                            style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700)),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.chevron_left_rounded,
+                        color: kBlueSoft, size: 36),
+                    onPressed:
+                        _qIdx > 0 ? () => _playAt(_queue, _qIdx - 1) : null,
+                  ),
+                  Expanded(
+                    child: Center(
+                      child: _loadingPlayer || !ready
+                          ? const CircularProgressIndicator(color: kBluePrimary)
+                          : ClipRRect(
+                              borderRadius: BorderRadius.circular(14),
+                              child: AspectRatio(
+                                aspectRatio: ar,
+                                child: VideoPlayer(_vc!),
+                              ),
+                            ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.chevron_right_rounded,
+                        color: kBlueSoft, size: 36),
+                    onPressed: _qIdx < _queue.length - 1
+                        ? () => _playAt(_queue, _qIdx + 1)
+                        : null,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                _heart(_isFavTrack(t), () => _toggleFavTrack(t)),
+                IconButton(
+                  icon: const Icon(Icons.skip_previous_rounded,
+                      color: Colors.white),
+                  onPressed:
+                      _qIdx > 0 ? () => _playAt(_queue, _qIdx - 1) : null,
+                ),
+                IconButton(
+                  icon: Icon(
+                    playing
+                        ? Icons.pause_circle_filled_rounded
+                        : Icons.play_circle_filled_rounded,
+                    color: kBluePrimary,
+                    size: 36,
+                  ),
+                  onPressed: !ready
+                      ? null
+                      : () async {
+                          if (_vc!.value.isPlaying) {
+                            await _vc!.pause();
+                          } else {
+                            await _vc!.play();
+                          }
+                          if (mounted) setState(() {});
+                        },
+                ),
+                IconButton(
+                  icon: const Icon(Icons.skip_next_rounded,
+                      color: Colors.white),
+                  onPressed: _qIdx < _queue.length - 1
+                      ? () => _playAt(_queue, _qIdx + 1)
+                      : null,
+                ),
+                if (ready && durMs > 0) ...[
+                  Text(_fmt(Duration(milliseconds: posMs.round())),
+                      style:
+                          const TextStyle(color: Colors.white70, fontSize: 11)),
+                  Expanded(
+                    child: Slider(
+                      activeColor: kBluePrimary,
+                      inactiveColor: Colors.white24,
+                      min: 0,
+                      max: maxMs,
+                      value: posMs,
+                      onChangeStart: (v) => setState(() {
+                        _dragging = true;
+                        _dragMs = v;
+                      }),
+                      onChanged: (v) => setState(() => _dragMs = v),
+                      onChangeEnd: (v) async {
+                        await _vc!.seekTo(Duration(milliseconds: v.round()));
+                        if (mounted) setState(() => _dragging = false);
+                      },
+                    ),
+                  ),
+                  Text(_fmt(Duration(milliseconds: durMs)),
+                      style:
+                          const TextStyle(color: Colors.white54, fontSize: 11)),
+                ] else
+                  const Expanded(child: SizedBox.shrink()),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _splitPlayerBody(BuildContext ctx, KMTrack t, bool playing, bool ready,
+      int durMs, double maxMs, double posMs, {required bool horizontal}) {
+    final ar = _mediaAspectRatio(t, ready);
+    final playerCard = Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF07172E), kCardDark],
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: kBluePrimary.withOpacity(0.38)),
+      ),
+      child: Column(
+        children: [
+          Expanded(
+            child: Center(
+              child: _loadingPlayer || !ready
+                  ? const CircularProgressIndicator(color: kBluePrimary)
+                  : ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: AspectRatio(
+                        aspectRatio: ar,
+                        child: VideoPlayer(_vc!),
+                      ),
+                    ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.network(t.coverUrl,
+                    width: 40,
+                    height: 40,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) =>
+                        Container(width: 40, height: 40, color: Colors.white12)),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(t.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13.5)),
+                    Text(t.artist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style:
+                            const TextStyle(color: Colors.white60, fontSize: 11.5)),
+                  ],
+                ),
+              ),
+              _heart(_isFavTrack(t), () => _toggleFavTrack(t)),
+              IconButton(
+                icon: const Icon(Icons.skip_previous_rounded,
+                    color: Colors.white),
+                onPressed: _qIdx > 0 ? () => _playAt(_queue, _qIdx - 1) : null,
+              ),
+              IconButton(
+                icon: Icon(
+                  playing
+                      ? Icons.pause_circle_filled_rounded
+                      : Icons.play_circle_filled_rounded,
+                  color: kBluePrimary,
+                  size: 32,
+                ),
+                onPressed: !ready
+                    ? null
+                    : () async {
+                        if (_vc!.value.isPlaying) {
+                          await _vc!.pause();
+                        } else {
+                          await _vc!.play();
+                        }
+                        if (mounted) setState(() {});
+                      },
+              ),
+              IconButton(
+                icon: const Icon(Icons.skip_next_rounded, color: Colors.white),
+                onPressed:
+                    _qIdx < _queue.length - 1 ? () => _playAt(_queue, _qIdx + 1) : null,
+              ),
+            ],
+          ),
+          if (ready && durMs > 0)
+            Row(
+              children: [
+                Text(_fmt(Duration(milliseconds: posMs.round())),
+                    style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                Expanded(
+                  child: Slider(
+                    activeColor: kBluePrimary,
+                    inactiveColor: Colors.white24,
+                    min: 0,
+                    max: maxMs,
+                    value: posMs,
+                    onChangeStart: (v) => setState(() {
+                      _dragging = true;
+                      _dragMs = v;
+                    }),
+                    onChanged: (v) => setState(() => _dragMs = v),
+                    onChangeEnd: (v) async {
+                      await _vc!.seekTo(Duration(milliseconds: v.round()));
+                      if (mounted) setState(() => _dragging = false);
+                    },
+                  ),
+                ),
+                Text(_fmt(Duration(milliseconds: durMs)),
+                    style: const TextStyle(color: Colors.white54, fontSize: 11)),
+              ],
+            ),
+        ],
+      ),
+    );
+
+    final relatedCard = Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: kCardDark.withOpacity(0.95),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: kBlueSoft.withOpacity(0.22)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Músicas relacionadas',
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 14)),
+              Text('${_queue.length} faixas',
+                  style: const TextStyle(
+                      color: kBlueSoft,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 11.5)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: ListView.builder(
+              itemCount: _queue.length,
+              itemBuilder: (_, i) {
+                final item = _queue[i];
+                final act = i == _qIdx;
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: _CardBtn(
+                    radius: 12,
+                    active: act,
+                    onTap: () => _playAt(_queue, i),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: act ? const Color(0xFF0A1D37) : kCardDark,
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      child: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.network(
+                              item.coverUrl,
+                              width: 42,
+                              height: 42,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => Container(
+                                width: 42,
+                                height: 42,
+                                color: const Color(0xFF0C1A2E),
+                                child: const Icon(Icons.music_note_rounded,
+                                    color: kBlueSoft, size: 20),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(item.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                        color: act ? kBlueSoft : Colors.white,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13)),
+                                Text(item.artist,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        color: Colors.white54, fontSize: 11)),
+                              ],
+                            ),
+                          ),
+                          _heart(_isFavTrack(item), () => _toggleFavTrack(item),
+                              size: 17),
+                          const SizedBox(width: 8),
+                          act
+                              ? _AudioWaveBars(
+                                  anim: _anim,
+                                  playing: playing,
+                                  bars: 4,
+                                  height: 16,
+                                )
+                              : const Icon(Icons.play_arrow_rounded,
+                                  color: kBlueSoft),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (horizontal) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(flex: t.isShort ? 5 : 7, child: playerCard),
+          const SizedBox(width: 14),
+          Expanded(flex: t.isShort ? 7 : 5, child: relatedCard),
+        ],
+      );
+    }
+
+    return Column(
+      children: [
+        Expanded(flex: t.isShort ? 6 : 5, child: playerCard),
+        const SizedBox(height: 10),
+        Expanded(flex: 5, child: relatedCard),
+      ],
+    );
+  }
+
+  Widget _playerView(BuildContext ctx, bool tv, bool ready, int durMs,
+      double maxMs, double posMs) {
+    final t = _cur!;
+    final playing = ready && _vc!.value.isPlaying;
+    final col = _activeCollection;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(tv ? 22 : 14, 8, tv ? 22 : 14, 14),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              _CardBtn(
+                autofocus: tv,
+                radius: 20,
+                onTap: () => setState(() {
+                  _minimized = true;
+                  _fullscreenMode = false;
+                }),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  decoration: BoxDecoration(
+                      color: kCardDark,
+                      borderRadius: BorderRadius.circular(20)),
+                  child: const Text('Diminuir',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(_qTitle.isNotEmpty ? _qTitle : t.category,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700)),
+              ),
+              if (col != null && col.type == KMCollectionType.album) ...[
+                _heart(_isFavAlbum(col), () => _toggleFavAlbum(col), size: 18),
+                const SizedBox(width: 8),
+              ],
+              _AudioWaveBars(
+                  anim: _anim, playing: playing, bars: 5, height: 18),
+              const SizedBox(width: 10),
+              _CardBtn(
+                radius: 20,
+                onTap: () => setState(() => _fullscreenMode = true),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                        colors: [kBluePrimary, kBlueDeep]),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.fullscreen_rounded,
+                          color: Colors.white, size: 17),
+                      SizedBox(width: 5),
+                      Text('Ecrã completo',
+                          style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Expanded(
+            child: _splitPlayerBody(
+                ctx, t, playing, ready, durMs, maxMs, posMs,
+                horizontal: tv),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _miniPlayer(bool tv, bool ready, int durMs, double maxMs, double posMs,
+      double ar) {
+    final t = _cur!;
+    final playing = ready && _vc!.value.isPlaying;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(tv ? 24 : 12, 4, tv ? 24 : 12, 8),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                colors: [
+                  const Color(0xFF071933).withOpacity(0.96),
+                  const Color(0xFF040A14).withOpacity(0.96),
+                ],
+              ),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: kBluePrimary.withOpacity(0.45)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 6, 6, 4),
+                  child: Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: SizedBox(
+                          width: t.isShort ? 44 : 64,
+                          height: 44,
+                          child: !_loadingPlayer && ready
+                              ? FittedBox(
+                                  fit: BoxFit.cover,
+                                  child: SizedBox(
+                                      width: ar * 44,
+                                      height: 44,
+                                      child: VideoPlayer(_vc!)),
+                                )
+                              : Image.network(t.coverUrl, fit: BoxFit.cover),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: InkWell(
+                          onTap: () => setState(() => _minimized = false),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(t.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13)),
+                              Text(t.artist,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      color: Colors.white60, fontSize: 11)),
+                            ],
+                          ),
+                        ),
+                      ),
+                      _heart(_isFavTrack(t), () => _toggleFavTrack(t), size: 17),
+                      const SizedBox(width: 4),
+                      _AudioWaveBars(
+                        anim: _anim,
+                        playing: playing,
+                        bars: 5,
+                        height: 18,
+                      ),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        icon: Icon(
+                            playing
+                                ? Icons.pause_rounded
+                                : Icons.play_arrow_rounded,
+                            color: kBlueSoft),
+                        onPressed: !ready
+                            ? null
+                            : () async {
+                                if (_vc!.value.isPlaying) {
+                                  await _vc!.pause();
+                                } else {
+                                  await _vc!.play();
+                                }
+                                if (mounted) setState(() {});
+                              },
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.fullscreen_rounded,
+                            color: Colors.white, size: 19),
+                        onPressed: () => setState(() {
+                          _minimized = false;
+                          _fullscreenMode = true;
+                        }),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded,
+                            color: Colors.white60, size: 18),
+                        onPressed: _closePlayer,
+                      ),
+                    ],
+                  ),
+                ),
+                LinearProgressIndicator(
+                  value: durMs > 0 ? (posMs / maxMs).clamp(0.0, 1.0) : 0.0,
+                  minHeight: 3,
+                  backgroundColor: Colors.white12,
+                  valueColor:
+                      const AlwaysStoppedAnimation<Color>(kBluePrimary),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tv = MediaQuery.of(context).size.width > 700;
+    final ready = _vc != null && _vc!.value.isInitialized;
+    final ar = _cur != null ? _mediaAspectRatio(_cur!, ready) : (16 / 9);
+    final durMs = ready ? _vc!.value.duration.inMilliseconds : 0;
+    final maxMs = durMs > 0 ? durMs.toDouble() : 1.0;
+    final posMs = (_dragging
+            ? _dragMs
+            : (ready ? _vc!.value.position.inMilliseconds.toDouble() : 0.0))
+        .clamp(0.0, maxMs);
+
+    final pal = _cur != null
+        ? _bluePalette('${_cur!.title}__${_cur!.artist}')
+        : (_tab == 0 && _homeBlocks.isNotEmpty)
+            ? _bluePalette(_homeBlocks.first.name)
+            : _bluePalette('km_blue_$_tab');
+
+    return Scaffold(
+      bottomNavigationBar: tv
+          ? null
+          : BottomNavigationBar(
+              type: BottomNavigationBarType.fixed,
+              currentIndex: _tab,
+              onTap: _selectTab,
+              backgroundColor: kAmoledBlack,
+              selectedItemColor: kBluePrimary,
+              unselectedItemColor: Colors.white54,
+              items: const [
+                BottomNavigationBarItem(
+                    icon: Icon(Icons.home_rounded), label: 'Início'),
+                BottomNavigationBarItem(
+                    icon: Icon(Icons.leaderboard_rounded), label: 'Charts'),
+                BottomNavigationBarItem(
+                    icon: Icon(Icons.search_rounded), label: 'Pesquisa'),
+                BottomNavigationBarItem(
+                    icon: Icon(Icons.favorite_rounded), label: 'Favoritos'),
+              ],
+            ),
+      body: _AmoledBlueBg(
+        colors: pal,
+        anim: _anim,
+        child: SafeArea(
+          child: Stack(
+            children: [
+              Column(
+                children: [
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(20, tv ? 16 : 12, 20, 10),
+                    child: tv
+                        ? Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: _logoBadge(size: 46),
+                              ),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(30),
+                                child: BackdropFilter(
+                                  filter: ImageFilter.blur(
+                                      sigmaX: 14, sigmaY: 14),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: kGlassPill,
+                                      borderRadius: BorderRadius.circular(30),
+                                      border: Border.all(
+                                          color: kBlueSoft.withOpacity(0.24)),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        for (final e in [
+                                          'Início',
+                                          'Charts',
+                                          'Pesquisa',
+                                          'Favoritos'
+                                        ].asMap().entries)
+                                          Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 3),
+                                            child: _CardBtn(
+                                              radius: 22,
+                                              active: _tab == e.key,
+                                              onTap: () => _selectTab(e.key),
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 15,
+                                                        vertical: 7),
+                                                decoration: BoxDecoration(
+                                                  color: _tab == e.key
+                                                      ? kBluePrimary
+                                                          .withOpacity(0.25)
+                                                      : Colors.transparent,
+                                                  borderRadius:
+                                                      BorderRadius.circular(22),
+                                                ),
+                                                child: Text(e.value,
+                                                    style: TextStyle(
+                                                        color: _tab == e.key
+                                                            ? Colors.white
+                                                            : Colors.white70,
+                                                        fontSize: 13,
+                                                        fontWeight:
+                                                            _tab == e.key
+                                                                ? FontWeight
+                                                                    .w700
+                                                                : FontWeight
+                                                                    .w500)),
+                                              ),
+                                            ),
+                                          ),
+                                        const SizedBox(width: 8),
+                                        _subBtn(() => launchUrl(
+                                            Uri.parse(kSubscribeUrl),
+                                            mode: LaunchMode
+                                                .externalApplication)),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: _tvExitBtn(_exitTvApp),
+                              ),
+                            ],
+                          )
+                        : Row(
+                            children: [
+                              _logoBadge(size: 40),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Center(
+                                  child: _TopCenterStatus(
+                                    stage: _introStage,
+                                    greetingText: _greetingText,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              _subBtn(
+                                  () => launchUrl(Uri.parse(kSubscribeUrl),
+                                      mode: LaunchMode.externalApplication),
+                                  compact: true),
+                            ],
+                          ),
+                  ),
+                  Expanded(
+                    child: _loading
+                        ? const Center(
+                            child: CircularProgressIndicator(
+                                color: kBluePrimary))
+                        : Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 1280),
+                              child: (_cur != null && !_minimized)
+                                  ? _playerView(
+                                      context, tv, ready, durMs, maxMs, posMs)
+                                  : SingleChildScrollView(
+                                      controller: _scrollCtrl,
+                                      physics: const BouncingScrollPhysics(),
+                                      padding: const EdgeInsets.fromLTRB(
+                                          20, 10, 20, 24),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          if (_tab == 0) _homeView(tv),
+                                          if (_tab == 1) _chartsView(tv),
+                                          if (_tab == 2)
+                                            Container(
+                                              padding: const EdgeInsets.all(18),
+                                              decoration: BoxDecoration(
+                                                  color: kCardDark,
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          18)),
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  TextField(
+                                                    autofocus: tv,
+                                                    controller: _searchCtrl,
+                                                    style: const TextStyle(
+                                                        color: Colors.white),
+                                                    onChanged: _onSearch,
+                                                    decoration: InputDecoration(
+                                                      hintText:
+                                                          'Pesquisar música, artista ou álbum',
+                                                      prefixIcon: const Icon(
+                                                          Icons.search,
+                                                          color: kBlueSoft),
+                                                      filled: true,
+                                                      fillColor: const Color(
+                                                          0xFF0C1829),
+                                                      border: OutlineInputBorder(
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(
+                                                                      30),
+                                                          borderSide:
+                                                              BorderSide.none),
+                                                    ),
+                                                  ),
+                                                  if (_searching)
+                                                    const Padding(
+                                                      padding:
+                                                          EdgeInsets.all(20),
+                                                      child: Center(
+                                                          child:
+                                                              CircularProgressIndicator(
+                                                                  color:
+                                                                      kBluePrimary)),
+                                                    )
+                                                  else ...[
+                                                    if (_searchAlbums
+                                                        .isNotEmpty) ...[
+                                                      const SizedBox(
+                                                          height: 18),
+                                                      _carouselItems(
+                                                          title: 'Álbuns',
+                                                          items: _searchAlbums,
+                                                          tv: tv,
+                                                          favAlbum: true),
+                                                    ],
+                                                    if (_searchTracks
+                                                        .isNotEmpty) ...[
+                                                      const SizedBox(
+                                                          height: 20),
+                                                      _trackList(
+                                                          title: 'Músicas',
+                                                          tracks:
+                                                              _searchTracks,
+                                                          tv: tv,
+                                                          queueTitle:
+                                                              'Pesquisa'),
+                                                    ],
+                                                  ],
+                                                ],
+                                              ),
+                                            ),
+                                          if (_tab == 3) ...[
+                                            _carouselItems(
+                                                title: 'Álbuns Favoritos',
+                                                items: _favAlbums,
+                                                tv: tv,
+                                                favAlbum: true,
+                                                autofocusFirst: tv &&
+                                                    _favAlbums.isNotEmpty),
+                                            const SizedBox(height: 22),
+                                            _trackList(
+                                                title: 'Músicas Favoritas',
+                                                tracks: _favTracks,
+                                                tv: tv,
+                                                queueTitle: 'Favoritos'),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                            ),
+                          ),
+                  ),
+                  if (_cur != null && _minimized)
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1280),
+                      child: _miniPlayer(tv, ready, durMs, maxMs, posMs, ar),
+                    ),
+                ],
+              ),
+              if (_cur != null && !_minimized && _fullscreenMode)
+                _fullscreenPlayerOverlay(context, _cur!,
+                    ready && _vc!.value.isPlaying, ready, durMs, maxMs, posMs),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+), '')
+            .trim();
+        tracks = await _searchYtMusicTracks('${item.title} $sub', limit: 15);
+      }
+    } catch (_) {}
+    if (tracks.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Não foi possível carregar as músicas desta playlist. Tenta novamente.'),
+        ));
+      }
+      return;
+    }
+    await _playAt(tracks, 0, title: item.title, collection: item);
+  }
 
   List<KMTrack> _catalogTracksPool() {
     final out = <KMTrack>[];
