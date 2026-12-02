@@ -266,7 +266,7 @@ class _TopCenterStatus extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = stage == 0
         ? greetingText
-        : (stage == 1 ? 'O que vais ouvir hoje?' : '');
+        : (stage == 1 ? 'O que vamos ouvir hoje?' : '');
     if (text.isEmpty) return const SizedBox.shrink();
 
     return AnimatedSwitcher(
@@ -279,7 +279,7 @@ class _TopCenterStatus extends StatelessWidget {
         textAlign: TextAlign.center,
         style: TextStyle(
           color: stage == 0 ? Colors.white : kBlueSoft,
-          fontSize: 12,
+          fontSize: 14,
           fontWeight: FontWeight.w700,
         ),
       ),
@@ -681,11 +681,7 @@ class _HomeScreenState extends State<HomeScreen>
     _boot();
   }
 
-  String _computeLocalGreeting() {
-    final hour = DateTime.now().hour;
-    if (hour >= 5 && hour < 12) return 'Bom dia!';
-    return 'Boa noite!';
-  }
+  String _computeLocalGreeting() => 'Olá!';
 
   String _decodeHtmlEntities(String input) {
     return input
