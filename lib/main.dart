@@ -2145,9 +2145,8 @@ class _HomeScreenState extends State<HomeScreen>
       await WidgetsBinding.instance.endOfFrame;
       if (seq != _playSeq || !mounted || _ytPlayer != player) return;
       await player.loadVideoById(videoId: videoId);
-      // Preferir sempre a resolução máxima que o YouTube disponibilizar.
-      // O YouTube pode continuar a adaptar a qualidade à ligação/dispositivo.
-      unawaited(player.setPlaybackQuality(PlaybackQuality.highres));
+      // O YouTube IFrame seleciona a melhor qualidade disponível automaticamente.
+      // youtube_player_iframe 5.2.1 não expõe uma API pública para forçar a resolução.
       Future<void>.delayed(const Duration(seconds: 30), () {
         if (!mounted || seq != _playSeq || _ytReady || _ytFailed) return;
         setState(() {
