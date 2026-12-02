@@ -2475,7 +2475,7 @@ class _HomeScreenState extends State<HomeScreen>
                             ? _AudioWaveBars(
                                 anim: _anim,
                                 playing:
-                                    _vc != null && _vc!.value.isPlaying,
+                                    _mediaPlaying,
                                 bars: 4,
                                 height: 18,
                               )
