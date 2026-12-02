@@ -1816,7 +1816,7 @@ class _HomeScreenState extends State<HomeScreen>
       r'\b(official audio|audio oficial|lyrics|lyric video|'
       r'visualizer|visualiser|topic)\b',
       caseSensitive: false,
-    ).hasMatch('\${video.title} \${video.author}');
+    ).hasMatch(video.title + ' ' + video.author);
 
     if (musicVideo) score += 30;
     if (audioOnly) score -= 25;
@@ -1853,7 +1853,7 @@ class _HomeScreenState extends State<HomeScreen>
         // Try the next query; a transient search failure must not block playback.
       }
     }
-    return bestScore >= 65 ? best?.id.value : null;
+    return bestScore >= 95 ? best?.id.value : null;
   }
 
   Future<String?> _resolveStreamUrl(KMTrack t,
