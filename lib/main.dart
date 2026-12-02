@@ -569,6 +569,11 @@ Widget _tvExitBtn(VoidCallback onTap) => _CardBtn(
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // Limite previsível para a cache de imagens: evita crescimento excessivo
+  // de memória em sessões longas, sobretudo em Android TV.
+  final imageCache = PaintingBinding.instance.imageCache;
+  imageCache.maximumSize = 400;
+  imageCache.maximumSizeBytes = 80 * 1024 * 1024;
   SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.landscapeLeft,
@@ -1405,7 +1410,9 @@ class _HomeScreenState extends State<HomeScreen>
         }
       }
     } catch (_) {}
-    return '';
+    // OEmbed pode falhar para vídeos privados, restritos ou Shorts recentes.
+    // Tenta obter o título da página pública antes de usar um nome genérico.
+    return _fetchShortTitleFromWatch(videoId);
   }
 
   Future<String> _fetchShortTitleFromWatch(String videoId) async {
@@ -1875,6 +1882,11 @@ class _HomeScreenState extends State<HomeScreen>
           : (muxed.isNotEmpty ? muxed.first.url.toString() : '');
       if (url.isEmpty) return null;
       _streamCache[vid] = url;
+      // URLs de stream são temporárias: manter apenas as 30 mais recentes
+      // em memória e nunca persistir URLs assinados no armazenamento.
+      if (_streamCache.length > 30) {
+        _streamCache.remove(_streamCache.keys.first);
+      }
       unawaited(_savePlaybackCache());
       return url;
     } catch (_) {
