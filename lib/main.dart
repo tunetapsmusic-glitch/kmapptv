@@ -244,6 +244,110 @@ class _AudioWaveBars extends StatelessWidget {
   }
 }
 
+class _TopCenterStatus extends StatelessWidget {
+  final Animation<double> anim;
+  final bool playing;
+  final bool showGreeting;
+  final String greetingText;
+  final bool tv;
+
+  const _TopCenterStatus({
+    required this.anim,
+    required this.playing,
+    required this.showGreeting,
+    required this.greetingText,
+    required this.tv,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 500),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      child: showGreeting
+          ? Container(
+              key: const ValueKey('greeting_pill'),
+              padding: EdgeInsets.symmetric(
+                horizontal: tv ? 16 : 12,
+                vertical: tv ? 7 : 5,
+              ),
+              decoration: BoxDecoration(
+                color: kGlassPill,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: kBlueSoft.withOpacity(0.32)),
+                boxShadow: [
+                  BoxShadow(
+                    color: kBluePrimary.withOpacity(0.18),
+                    blurRadius: 10,
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: kBluePrimary,
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  Text(
+                    greetingText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: tv ? 13 : 12,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : Container(
+              key: const ValueKey('live_waves_pill'),
+              padding: EdgeInsets.symmetric(
+                horizontal: tv ? 15 : 11,
+                vertical: tv ? 6 : 5,
+              ),
+              decoration: BoxDecoration(
+                color: kGlassPill,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: kBlueSoft.withOpacity(0.26)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _AudioWaveBars(
+                    anim: anim,
+                    playing: playing,
+                    bars: 5,
+                    height: tv ? 17 : 15,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'KM LIVE',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: kBlueSoft,
+                      fontSize: tv ? 11.5 : 10.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.4,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
 Widget _logoBadge({double size = 42}) {
   return Container(
     width: size,
@@ -283,21 +387,6 @@ Widget _logoBadge({double size = 42}) {
           ),
         ),
       ),
-    ),
-  );
-}
-
-Widget _brandHeaderTitle({required bool tv}) {
-  return Text(
-    'MUSIC - SHORTS LYRICS',
-    textAlign: TextAlign.center,
-    maxLines: 1,
-    overflow: TextOverflow.ellipsis,
-    style: TextStyle(
-      color: kBlueSoft,
-      fontSize: tv ? 12.5 : 11.5,
-      fontWeight: FontWeight.w700,
-      letterSpacing: 1.6,
     ),
   );
 }
@@ -558,6 +647,7 @@ class _HomeScreenState extends State<HomeScreen>
   final _scrollCtrl = ScrollController();
   late final AnimationController _anim;
   Timer? _searchTimer;
+  Timer? _greetingTimer;
 
   final Map<String, String> _idCache = {};
   final Map<String, String> _streamCache = {};
@@ -580,6 +670,9 @@ class _HomeScreenState extends State<HomeScreen>
   String _qTitle = '';
   int _playSeq = 0;
 
+  bool _showGreeting = true;
+  late String _greetingText;
+
   bool _loading = true;
   bool _refreshing = false;
   bool _loadingMore = false;
@@ -597,11 +690,21 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void initState() {
     super.initState();
+    _greetingText = _computeLocalGreeting();
+    _greetingTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted) setState(() => _showGreeting = false);
+    });
     _anim = AnimationController(
         vsync: this, duration: const Duration(seconds: 12))
       ..repeat();
     _scrollCtrl.addListener(_onScroll);
     _boot();
+  }
+
+  String _computeLocalGreeting() {
+    final hour = DateTime.now().hour;
+    if (hour >= 5 && hour < 12) return 'Bom dia!';
+    return 'Boa noite!';
   }
 
   String _decodeHtmlEntities(String input) {
@@ -1034,7 +1137,8 @@ class _HomeScreenState extends State<HomeScreen>
               : item.type == KMCollectionType.artist
                   ? 'https://api.deezer.com/artist/${item.id}/top?limit=25'
                   : 'https://api.deezer.com/album/${item.id}/tracks?limit=25');
-      final r = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 7));
+      final r =
+          await http.get(Uri.parse(url)).timeout(const Duration(seconds: 7));
       if (r.statusCode == 200) {
         final data = json.decode(r.body)['data'];
         if (data is List) {
@@ -1132,7 +1236,8 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<String?> _resolveStreamUrl(KMTrack t) async {
     var vid = t.youtubeVideoId;
-    final queryKey = '${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}';
+    final queryKey =
+        '${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}';
     if (vid == null || vid.isEmpty) {
       vid = _idCache[queryKey];
     }
@@ -1256,6 +1361,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void dispose() {
+    _greetingTimer?.cancel();
     _anim.dispose();
     _searchCtrl.dispose();
     _scrollCtrl.dispose();
@@ -2114,6 +2220,7 @@ class _HomeScreenState extends State<HomeScreen>
     final ar = short ? 9 / 16 : 16 / 9;
     final h = tv ? (short ? 310.0 : 240.0) : (short ? 220.0 : 180.0);
     final ready = _vc != null && _vc!.value.isInitialized;
+    final playingNow = ready && _vc!.value.isPlaying;
     final durMs = ready ? _vc!.value.duration.inMilliseconds : 0;
     final maxMs = durMs > 0 ? durMs.toDouble() : 1.0;
     final posMs = (_dragging
@@ -2157,91 +2264,100 @@ class _HomeScreenState extends State<HomeScreen>
               Padding(
                 padding: EdgeInsets.fromLTRB(20, tv ? 16 : 12, 20, 10),
                 child: tv
-                    ? Column(
+                    ? Stack(
+                        alignment: Alignment.center,
                         children: [
-                          _brandHeaderTitle(tv: true),
-                          const SizedBox(height: 10),
-                          Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: _logoBadge(size: 46),
-                              ),
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(30),
-                                child: BackdropFilter(
-                                  filter:
-                                      ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 6),
-                                    decoration: BoxDecoration(
-                                      color: kGlassPill,
-                                      borderRadius: BorderRadius.circular(30),
-                                      border: Border.all(
-                                          color: kBlueSoft.withOpacity(0.24)),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        for (final e in [
-                                          'Início',
-                                          'Charts',
-                                          'Pesquisa',
-                                          'Favoritos'
-                                        ].asMap().entries)
-                                          Padding(
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: _logoBadge(size: 46),
+                          ),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(30),
+                            child: BackdropFilter(
+                              filter:
+                                  ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: kGlassPill,
+                                  borderRadius: BorderRadius.circular(30),
+                                  border: Border.all(
+                                      color: kBlueSoft.withOpacity(0.24)),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    for (final e in [
+                                      'Início',
+                                      'Charts',
+                                      'Pesquisa',
+                                      'Favoritos'
+                                    ].asMap().entries)
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 3),
+                                        child: _CardBtn(
+                                          radius: 22,
+                                          active: _tab == e.key,
+                                          onTap: () => _selectTab(e.key),
+                                          child: Container(
                                             padding: const EdgeInsets.symmetric(
-                                                horizontal: 3),
-                                            child: _CardBtn(
-                                              radius: 22,
-                                              active: _tab == e.key,
-                                              onTap: () => _selectTab(e.key),
-                                              child: Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 15,
-                                                        vertical: 7),
-                                                decoration: BoxDecoration(
-                                                  color: _tab == e.key
-                                                      ? kBluePrimary
-                                                          .withOpacity(0.25)
-                                                      : Colors.transparent,
-                                                  borderRadius:
-                                                      BorderRadius.circular(22),
-                                                ),
-                                                child: Text(e.value,
-                                                    style: TextStyle(
-                                                        color: _tab == e.key
-                                                            ? Colors.white
-                                                            : Colors.white70,
-                                                        fontSize: 13,
-                                                        fontWeight: _tab == e.key
-                                                            ? FontWeight.w700
-                                                            : FontWeight.w500)),
-                                              ),
+                                                horizontal: 15, vertical: 7),
+                                            decoration: BoxDecoration(
+                                              color: _tab == e.key
+                                                  ? kBluePrimary
+                                                      .withOpacity(0.25)
+                                                  : Colors.transparent,
+                                              borderRadius:
+                                                  BorderRadius.circular(22),
                                             ),
+                                            child: Text(e.value,
+                                                style: TextStyle(
+                                                    color: _tab == e.key
+                                                        ? Colors.white
+                                                        : Colors.white70,
+                                                    fontSize: 13,
+                                                    fontWeight: _tab == e.key
+                                                        ? FontWeight.w700
+                                                        : FontWeight.w500)),
                                           ),
-                                        const SizedBox(width: 6),
-                                        _subBtn(() => launchUrl(
-                                            Uri.parse(kSubscribeUrl),
-                                            mode: LaunchMode
-                                                .externalApplication)),
-                                      ],
+                                        ),
+                                      ),
+                                    const SizedBox(width: 8),
+                                    _TopCenterStatus(
+                                      anim: _anim,
+                                      playing: playingNow,
+                                      showGreeting: _showGreeting,
+                                      greetingText: _greetingText,
+                                      tv: true,
                                     ),
-                                  ),
+                                    const SizedBox(width: 8),
+                                    _subBtn(() => launchUrl(
+                                        Uri.parse(kSubscribeUrl),
+                                        mode: LaunchMode.externalApplication)),
+                                  ],
                                 ),
                               ),
-                            ],
+                            ),
                           ),
                         ],
                       )
                     : Row(
                         children: [
                           _logoBadge(size: 40),
-                          const SizedBox(width: 10),
-                          Expanded(child: _brandHeaderTitle(tv: false)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Center(
+                              child: _TopCenterStatus(
+                                anim: _anim,
+                                playing: playingNow,
+                                showGreeting: _showGreeting,
+                                greetingText: _greetingText,
+                                tv: false,
+                              ),
+                            ),
+                          ),
                           const SizedBox(width: 8),
                           _subBtn(
                               () => launchUrl(Uri.parse(kSubscribeUrl),
