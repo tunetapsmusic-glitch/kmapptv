@@ -652,6 +652,8 @@ class _HomeScreenState extends State<HomeScreen>
   int _tab = 0;
 
   YoutubePlayerController? _ytPlayer;
+  // Reutiliza a mesma instância visual ao passar do player normal para fullscreen.
+  final GlobalKey _youtubeWidgetKey = GlobalKey();
   StreamSubscription<dynamic>? _ytStateSub;
   StreamSubscription<dynamic>? _ytPositionSub;
   bool _ytReady = false;
@@ -1941,6 +1943,7 @@ class _HomeScreenState extends State<HomeScreen>
           showControls: false,
           showFullscreenButton: false,
           enableCaption: false,
+          captionLanguage: 'en',
           playsInline: true,
           strictRelatedVideos: true,
           showVideoAnnotations: false,
@@ -2628,7 +2631,7 @@ class _HomeScreenState extends State<HomeScreen>
           fit: StackFit.expand,
           children: [
             YoutubePlayer(
-              key: ValueKey('km_youtube_${track.youtubeVideoId ?? track.favKey}'),
+              key: _youtubeWidgetKey,
               controller: controller,
               aspectRatio: ratio,
             ),
