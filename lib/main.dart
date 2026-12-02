@@ -612,7 +612,7 @@ class _HomeScreenState extends State<HomeScreen>
     {'id':'viralglobal','name':'Viral 50 Global','query':'Spotify Viral 50 Global playlist','spotifyId':'37i9dQZEVXbLiRSasKsNU9'},
     {'id':'todayhits','name':"Today's Top Hits",'query':"Spotify Today's Top Hits playlist",'spotifyId':'37i9dQZF1DXcBWIGoYBM5M'},
     {'id':'newmusic','name':'New Music Friday','query':'Spotify New Music Friday playlist','spotifyId':'37i9dQZF1DX4JAvHpjipBk'},
-    {'id':'pop','name':'Pop Hits','query':'Spotify Pop Hits playlist','spotifyId':'37i9dQZF1DX0XUsuxWHRQd'},
+    {'id':'pop','name':'Pop Rising','query':'Spotify Pop Rising playlist','spotifyId':'37i9dQZF1DWUa8ZRTfalHk'},
     {'id':'dance','name':'Dance & Electronic','query':'Spotify Dance Electronic Hits playlist','spotifyId':'37i9dQZF1DX4dyzvuaRJ0n'},
     {'id':'hiphop','name':'Hip-Hop','query':'Spotify RapCaviar playlist','spotifyId':'37i9dQZF1DX0XUsuxWHRQd'},
   ];
