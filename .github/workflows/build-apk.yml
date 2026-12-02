@@ -53,6 +53,7 @@ jobs:
 
       - name: Gerar ícone AMOLED preto com KM a branco
         run: |
+          pip install --break-system-packages pillow
           python3 -c '
           import os
           from PIL import Image, ImageDraw, ImageFont
@@ -75,11 +76,7 @@ jobs:
               "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
               "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
           ]
-          chosen_font = None
-          for fp in font_paths:
-              if os.path.exists(fp):
-                  chosen_font = fp
-                  break
+          chosen_font = next((fp for fp in font_paths if os.path.exists(fp)), None)
 
           canvas_px = 1024
           for folder, px in mipmap_sizes.items():
