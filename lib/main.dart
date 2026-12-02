@@ -1562,7 +1562,27 @@ class _HomeScreenState extends State<HomeScreen>
     // Corrige títulos vazios/IDs devolvidos por alguns uploads na API.
     final missingTitles = out.where((t) =>
         t.title.trim().isEmpty ||
-        RegExp(r'^Kabana Master Music · Short #\d+(KMCollectionItem item) async {
+        RegExp(r'^Kabana Master Music · Short #\\d+').hasMatch(t.title));
+    for (final track in missingTitles.toList()) {
+      final id = track.youtubeVideoId;
+      if (id == null || id.isEmpty) continue;
+      final resolvedTitle = await _fetchShortTitleFromOEmbed(id);
+      if (resolvedTitle.isNotEmpty) {
+        final index = out.indexOf(track);
+        out[index] = KMTrack(
+          title: resolvedTitle,
+          artist: track.artist,
+          coverUrl: track.coverUrl,
+          isShort: true,
+          category: track.category,
+          youtubeVideoId: id,
+        );
+      }
+    }
+    return out;
+  }
+
+  Future<void> _openCollection(KMCollectionItem item) async {
     var tracks = <KMTrack>[];
     try {
       // As playlists da aba Charts vêm do Deezer; carregar a tracklist real.
