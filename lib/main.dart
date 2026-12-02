@@ -455,6 +455,8 @@ class _CardBtnState extends State<_CardBtn> {
         if (ev is KeyDownEvent &&
             (ev.logicalKey == LogicalKeyboardKey.select ||
                 ev.logicalKey == LogicalKeyboardKey.enter ||
+                ev.logicalKey == LogicalKeyboardKey.numpadEnter ||
+                ev.logicalKey == LogicalKeyboardKey.space ||
                 ev.logicalKey == LogicalKeyboardKey.gameButtonA)) {
           widget.onTap();
           return KeyEventResult.handled;
@@ -1379,6 +1381,37 @@ class _HomeScreenState extends State<HomeScreen>
       }
     });
     if (idx == 1) _fetchCharts();
+  }
+
+  // Android TV: recua um nível sem terminar a aplicação.
+  void _handleBack() {
+    if (_fullscreenMode) {
+      setState(() => _fullscreenMode = false);
+      return;
+    }
+    if (_cur != null && !_minimized) {
+      setState(() => _minimized = true);
+      return;
+    }
+    if (_cur != null && _minimized) {
+      _closePlayer();
+      return;
+    }
+    if (_tab != 0) {
+      _selectTab(0);
+    }
+  }
+
+  KeyEventResult _handleTvKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent &&
+        (event.logicalKey == LogicalKeyboardKey.goBack ||
+            event.logicalKey == LogicalKeyboardKey.escape ||
+            event.logicalKey == LogicalKeyboardKey.browserBack)) {
+      _handleBack();
+      return KeyEventResult.handled;
+    }
+    // As setas seguem para o focus traversal; OK/Enter é tratado pelo controlo focado.
+    return KeyEventResult.ignored;
   }
 
   Future<String> _fetchShortTitleFromOEmbed(String videoId) async {
@@ -3472,7 +3505,14 @@ class _HomeScreenState extends State<HomeScreen>
             ? _bluePalette(_homeBlocks.first.name)
             : _bluePalette('km_blue_$_tab');
 
-    return Scaffold(
+    return PopScope(
+      canPop: _cur == null && _tab == 0,
+      onPopInvoked: (didPop) {
+        if (!didPop) _handleBack();
+      },
+      child: Focus(
+        onKeyEvent: _handleTvKeyEvent,
+        child: Scaffold(
       bottomNavigationBar: tv
           ? null
           : BottomNavigationBar(
@@ -3717,6 +3757,8 @@ class _HomeScreenState extends State<HomeScreen>
                     ready && _mediaPlaying, ready, durMs, maxMs, posMs),
             ],
           ),
+        ),
+      ),
         ),
       ),
     );
