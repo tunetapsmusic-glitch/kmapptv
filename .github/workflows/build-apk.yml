@@ -1,5 +1,5 @@
 name: Build KM APK
-# Trigger validation for the corrected Shorts/cache test branch
+# Build APK for the stable KM player with Shorts and cache fixes
 
 on:
   push:
