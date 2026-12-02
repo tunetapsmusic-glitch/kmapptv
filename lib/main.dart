@@ -1864,7 +1864,9 @@ class _HomeScreenState extends State<HomeScreen>
       }
       unawaited(_savePlaybackCache());
       return url;
-    } catch (_) {
+    } catch (error, stackTrace) {
+      debugPrint('[KM playback] Stream manifest failed for $vid: $error');
+      debugPrintStack(stackTrace: stackTrace);
       _streamCache.remove(vid);
       return null;
     }
@@ -1949,7 +1951,9 @@ class _HomeScreenState extends State<HomeScreen>
           await controller.play().timeout(const Duration(seconds: 5));
           await controller.setLooping(track.isShort);
           started = true;
-        } catch (_) {
+        } catch (error, stackTrace) {
+          debugPrint('[KM playback] Player attempt ${attempt + 1} failed: $error');
+          debugPrintStack(stackTrace: stackTrace);
           if (controller != null) {
             if (identical(_vc, controller)) _vc = null;
             unawaited(controller.dispose());
