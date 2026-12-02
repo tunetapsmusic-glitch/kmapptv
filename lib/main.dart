@@ -1403,14 +1403,26 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   KeyEventResult _handleTvKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is KeyDownEvent &&
-        (event.logicalKey == LogicalKeyboardKey.goBack ||
-            event.logicalKey == LogicalKeyboardKey.escape ||
-            event.logicalKey == LogicalKeyboardKey.browserBack)) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+
+    if (event.logicalKey == LogicalKeyboardKey.goBack ||
+        event.logicalKey == LogicalKeyboardKey.escape ||
+        event.logicalKey == LogicalKeyboardKey.browserBack) {
       _handleBack();
       return KeyEventResult.handled;
     }
-    // As setas seguem para o focus traversal; OK/Enter é tratado pelo controlo focado.
+
+    // Fallback para comandos OK em controlos Flutter que não sejam cartões KM.
+    if (event.logicalKey == LogicalKeyboardKey.select ||
+        event.logicalKey == LogicalKeyboardKey.gameButtonA) {
+      final focusedContext = FocusManager.instance.primaryFocus?.context;
+      if (focusedContext != null) {
+        Actions.maybeInvoke(focusedContext, const ActivateIntent());
+        return KeyEventResult.handled;
+      }
+    }
+
+    // As setas seguem para o focus traversal; Enter/Space mantêm a ativação nativa.
     return KeyEventResult.ignored;
   }
 
