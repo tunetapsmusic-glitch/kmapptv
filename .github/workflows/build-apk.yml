@@ -1,9 +1,9 @@
 name: Build KM APK
-# Build APK for the stable KM player with Shorts and cache fixes
+# Build APK for stable KM player and isolated startup optimizations
 
 on:
   push:
-    branches: [ "main", "km-shorts-cache-fix" ]
+    branches: [ "main", "km-shorts-cache-fix", "km-video-startup-optimization" ]
   workflow_dispatch:
 
 jobs:
