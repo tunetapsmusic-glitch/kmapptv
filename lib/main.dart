@@ -2804,7 +2804,7 @@ class _HomeScreenState extends State<HomeScreen>
         children: [
           Expanded(
             child: Center(
-              child: _loadingPlayer || !ready
+              child: _ytPlayer == null
                   ? const CircularProgressIndicator(color: kBluePrimary)
                   : ClipRRect(
                       borderRadius: BorderRadius.circular(12),
