@@ -1944,6 +1944,10 @@ class _HomeScreenState extends State<HomeScreen>
           playsInline: true,
           strictRelatedVideos: true,
           showVideoAnnotations: false,
+          // Android WebView não tem uma origem HTTP própria. Declarar a origem
+          // do player privacy-enhanced evita pedidos IFrame sem identificação.
+          origin: 'https://www.youtube-nocookie.com',
+          privacyEnhancedMode: true,
           loop: track.isShort,
         ),
       );
