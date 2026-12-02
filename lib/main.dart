@@ -559,6 +559,9 @@ class _HomeScreenState extends State<HomeScreen>
   late final AnimationController _anim;
   Timer? _searchTimer;
 
+  final Map<String, String> _idCache = {};
+  final Map<String, String> _streamCache = {};
+
   List<KMTrack> _allShorts = [];
   List<KMTrack> _shorts = [];
   List<KMTrack> _trendingTracks = [];
@@ -572,8 +575,10 @@ class _HomeScreenState extends State<HomeScreen>
   final List<KMCollectionItem> _favAlbums = [];
 
   List<KMTrack> _queue = [];
+  KMCollectionItem? _activeCollection;
   int _qIdx = -1;
   String _qTitle = '';
+  int _playSeq = 0;
 
   bool _loading = true;
   bool _refreshing = false;
@@ -663,8 +668,11 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _loadAll({bool showSpin = false}) async {
     if (showSpin && mounted) setState(() => _loading = true);
-    final sh = await _fetchShorts();
-    await _fetchCharts(save: false);
+    final results = await Future.wait([
+      _fetchShorts(),
+      _fetchCharts(save: false),
+    ]);
+    final sh = results[0] as List<KMTrack>;
     if (!mounted) return;
     setState(() {
       if (sh.isNotEmpty) {
@@ -685,10 +693,12 @@ class _HomeScreenState extends State<HomeScreen>
       var ar = _featuredArtists;
       var tr = _trendingTracks;
 
-      final r = await http.get(
-        Uri.parse('https://api.deezer.com/chart?limit=20&_=$ts'),
-        headers: const {'Cache-Control': 'no-cache'},
-      );
+      final r = await http
+          .get(
+            Uri.parse('https://api.deezer.com/chart?limit=20&_=$ts'),
+            headers: const {'Cache-Control': 'no-cache'},
+          )
+          .timeout(const Duration(seconds: 7));
       if (r.statusCode == 200) {
         final d = json.decode(r.body);
         if (d['tracks']?['data'] is List) {
@@ -731,10 +741,14 @@ class _HomeScreenState extends State<HomeScreen>
         var cols = <KMCollectionItem>[];
         try {
           final res = await Future.wait([
-            http.get(Uri.parse(
-                'https://api.deezer.com/search?q=$q&order=RANKING&limit=10&_=$ts')),
-            http.get(Uri.parse(
-                'https://api.deezer.com/search/playlist?q=$q&limit=8&_=$ts')),
+            http
+                .get(Uri.parse(
+                    'https://api.deezer.com/search?q=$q&order=RANKING&limit=10&_=$ts'))
+                .timeout(const Duration(seconds: 7)),
+            http
+                .get(Uri.parse(
+                    'https://api.deezer.com/search/playlist?q=$q&limit=8&_=$ts'))
+                .timeout(const Duration(seconds: 7)),
           ]);
           if (res[0].statusCode == 200 &&
               json.decode(res[0].body)['data'] is List) {
@@ -848,10 +862,12 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<String> _fetchShortTitleFromWatch(String videoId) async {
     try {
-      final res = await http.get(
-        Uri.parse('https://www.youtube.com/watch?v=$videoId'),
-        headers: const {'Accept-Language': 'pt-PT,pt;q=0.9,en;q=0.8'},
-      );
+      final res = await http
+          .get(
+            Uri.parse('https://www.youtube.com/watch?v=$videoId'),
+            headers: const {'Accept-Language': 'pt-PT,pt;q=0.9,en;q=0.8'},
+          )
+          .timeout(const Duration(seconds: 4));
       if (res.statusCode == 200) {
         final ogMatch = RegExp(
           r'''<meta\s+property=["']og:title["']\s+content=["']([^"']+)["']''',
@@ -869,7 +885,8 @@ class _HomeScreenState extends State<HomeScreen>
         ).firstMatch(res.body);
         if (titleMatch != null) {
           var cand = _decodeHtmlEntities(titleMatch.group(1) ?? '').trim();
-          cand = cand.replaceAll(RegExp(r'\s*-\s*YouTube$', caseSensitive: false), '');
+          cand = cand.replaceAll(
+              RegExp(r'\s*-\s*YouTube$', caseSensitive: false), '');
           if (cand.isNotEmpty && cand.toLowerCase() != 'youtube') {
             return cand;
           }
@@ -883,8 +900,10 @@ class _HomeScreenState extends State<HomeScreen>
     final out = <KMTrack>[];
     if (_ytKey.trim().isNotEmpty) {
       try {
-        final r = await http.get(Uri.parse(
-            'https://www.googleapis.com/youtube/v3/channels?part=contentDetails,snippet&forHandle=kmmusichits&key=${_ytKey.trim()}'));
+        final r = await http
+            .get(Uri.parse(
+                'https://www.googleapis.com/youtube/v3/channels?part=contentDetails,snippet&forHandle=kmmusichits&key=${_ytKey.trim()}'))
+            .timeout(const Duration(seconds: 6));
         if (r.statusCode == 200) {
           final items = json.decode(r.body)['items'] as List? ?? [];
           if (items.isNotEmpty) {
@@ -892,8 +911,10 @@ class _HomeScreenState extends State<HomeScreen>
                     ?['uploads']
                 ?.toString();
             if (up != null && up.isNotEmpty) {
-              final pr = await http.get(Uri.parse(
-                  'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=$up&maxResults=25&key=${_ytKey.trim()}'));
+              final pr = await http
+                  .get(Uri.parse(
+                      'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=$up&maxResults=25&key=${_ytKey.trim()}'))
+                  .timeout(const Duration(seconds: 6));
               if (pr.statusCode == 200) {
                 for (final it
                     in (json.decode(pr.body)['items'] as List? ?? [])) {
@@ -922,7 +943,9 @@ class _HomeScreenState extends State<HomeScreen>
 
     if (out.isEmpty) {
       try {
-        final ch = await _yt.channels.getByHandle('@kmmusichits');
+        final ch = await _yt.channels
+            .getByHandle('@kmmusichits')
+            .timeout(const Duration(seconds: 6));
         var n = 0;
         await for (final v in _yt.channels.getUploads(ch.id)) {
           n++;
@@ -945,10 +968,12 @@ class _HomeScreenState extends State<HomeScreen>
       final seen = <String>{};
       final ids = <String>[];
       try {
-        final r = await http.get(
-          Uri.parse('https://www.youtube.com/@kmmusichits/shorts'),
-          headers: const {'Accept-Language': 'pt-PT,pt;q=0.9'},
-        );
+        final r = await http
+            .get(
+              Uri.parse('https://www.youtube.com/@kmmusichits/shorts'),
+              headers: const {'Accept-Language': 'pt-PT,pt;q=0.9'},
+            )
+            .timeout(const Duration(seconds: 6));
         if (r.statusCode == 200) {
           for (final m
               in RegExp(r'/shorts/([A-Za-z0-9_-]{11})').allMatches(r.body)) {
@@ -962,17 +987,20 @@ class _HomeScreenState extends State<HomeScreen>
       } catch (_) {}
 
       const artist = 'Kabana Master Music';
-      for (final id in ids) {
-        var resolvedTitle = '';
+      final titles = await Future.wait(ids.map((id) async {
         try {
-          final meta = await _yt.videos.get(id);
-          resolvedTitle = meta.title.trim();
+          final meta = await _yt.videos
+              .get(id)
+              .timeout(const Duration(seconds: 4));
+          if (meta.title.trim().isNotEmpty) return meta.title.trim();
         } catch (_) {}
-        if (resolvedTitle.isEmpty) {
-          resolvedTitle = await _fetchShortTitleFromWatch(id);
-        }
+        return _fetchShortTitleFromWatch(id);
+      }));
+
+      for (var i = 0; i < ids.length; i++) {
+        final id = ids[i];
         out.add(KMTrack(
-          title: _cleanShortTitle(resolvedTitle, artist, out.length),
+          title: _cleanShortTitle(titles[i], artist, out.length),
           artist: artist,
           coverUrl: 'https://i.ytimg.com/vi/$id/hqdefault.jpg',
           isShort: true,
@@ -1006,7 +1034,7 @@ class _HomeScreenState extends State<HomeScreen>
               : item.type == KMCollectionType.artist
                   ? 'https://api.deezer.com/artist/${item.id}/top?limit=25'
                   : 'https://api.deezer.com/album/${item.id}/tracks?limit=25');
-      final r = await http.get(Uri.parse(url));
+      final r = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 7));
       if (r.statusCode == 200) {
         final data = json.decode(r.body)['data'];
         if (data is List) {
@@ -1037,12 +1065,12 @@ class _HomeScreenState extends State<HomeScreen>
         ),
       ];
     }
-    await _playAt(tracks, 0, title: item.title);
+    await _playAt(tracks, 0, title: item.title, collection: item);
   }
 
   void _onSearch(String q) {
     _searchTimer?.cancel();
-    _searchTimer = Timer(const Duration(milliseconds: 450), () async {
+    _searchTimer = Timer(const Duration(milliseconds: 350), () async {
       final clean = q.trim();
       if (clean.isEmpty) {
         if (mounted) {
@@ -1057,9 +1085,13 @@ class _HomeScreenState extends State<HomeScreen>
       try {
         final enc = Uri.encodeComponent(clean);
         final r = await Future.wait([
-          http.get(Uri.parse('https://api.deezer.com/search?q=$enc&limit=25')),
-          http.get(Uri.parse(
-              'https://api.deezer.com/search/album?q=$enc&index=0&limit=40')),
+          http
+              .get(Uri.parse('https://api.deezer.com/search?q=$enc&limit=25'))
+              .timeout(const Duration(seconds: 7)),
+          http
+              .get(Uri.parse(
+                  'https://api.deezer.com/search/album?q=$enc&index=0&limit=40'))
+              .timeout(const Duration(seconds: 7)),
         ]);
         if (!mounted) return;
         final seenAlbums = <String>{};
@@ -1098,13 +1130,65 @@ class _HomeScreenState extends State<HomeScreen>
     });
   }
 
-  Future<void> _playAt(List<KMTrack> list, int idx, {String? title}) async {
+  Future<String?> _resolveStreamUrl(KMTrack t) async {
+    var vid = t.youtubeVideoId;
+    final queryKey = '${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}';
+    if (vid == null || vid.isEmpty) {
+      vid = _idCache[queryKey];
+    }
+    if (vid == null || vid.isEmpty) {
+      try {
+        final res = await _yt.search
+            .search('${t.title} ${t.artist} official')
+            .timeout(const Duration(seconds: 5));
+        if (res.isNotEmpty) {
+          vid = res.first.id.value;
+          _idCache[queryKey] = vid;
+          t.youtubeVideoId = vid;
+        }
+      } catch (_) {}
+    }
+    if (vid == null || vid.isEmpty) return null;
+    t.youtubeVideoId = vid;
+
+    final cachedUrl = _streamCache[vid];
+    if (cachedUrl != null && cachedUrl.isNotEmpty) {
+      return cachedUrl;
+    }
+
+    try {
+      final man = await _yt.videos.streamsClient
+          .getManifest(vid)
+          .timeout(const Duration(seconds: 6));
+      final url = man.muxed.withHighestBitrate().url.toString();
+      _streamCache[vid] = url;
+      return url;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _prefetchNext(List<KMTrack> list, int idx) {
+    final nextIdx = idx + 1;
+    if (nextIdx >= 0 && nextIdx < list.length) {
+      unawaited(_resolveStreamUrl(list[nextIdx]));
+    }
+  }
+
+  Future<void> _playAt(List<KMTrack> list, int idx,
+      {String? title, KMCollectionItem? collection}) async {
     if (idx < 0 || idx >= list.length) return;
+    final seq = ++_playSeq;
     final t = list[idx];
     setState(() {
       _queue = list;
       _qIdx = idx;
       _cur = t;
+      if (collection != null) {
+        _activeCollection = collection;
+      } else if (title != null && title.isNotEmpty) {
+        _activeCollection = null;
+      }
       if (title != null && title.isNotEmpty) _qTitle = title;
       _loadingPlayer = true;
       _dragging = false;
@@ -1113,41 +1197,49 @@ class _HomeScreenState extends State<HomeScreen>
       _dragMs = 0;
     });
 
-    await _vc?.dispose();
+    _prefetchNext(list, idx);
+
+    final oldVc = _vc;
     _vc = null;
+    if (oldVc != null) {
+      unawaited(oldVc.dispose());
+    }
 
     try {
-      var vid = t.youtubeVideoId;
-      if (vid == null || vid.isEmpty) {
-        final res = await _yt.search.search('${t.title} ${t.artist} official');
-        if (res.isNotEmpty) {
-          vid = res.first.id.value;
-          t.youtubeVideoId = vid;
-        }
-      }
-      if (vid != null && vid.isNotEmpty) {
-        final man = await _yt.videos.streamsClient.getManifest(vid);
-        final ctrl = VideoPlayerController.networkUrl(
-            Uri.parse(man.muxed.withHighestBitrate().url.toString()));
-        _vc = ctrl;
+      final streamUrl = await _resolveStreamUrl(t);
+      if (seq != _playSeq || !mounted) return;
+      if (streamUrl != null && streamUrl.isNotEmpty) {
+        final ctrl = VideoPlayerController.networkUrl(Uri.parse(streamUrl));
         ctrl.addListener(() {
           if (mounted && _vc == ctrl && !_dragging) setState(() {});
         });
-        await ctrl.initialize();
+        await ctrl.initialize().timeout(const Duration(seconds: 8));
+        if (seq != _playSeq || !mounted) {
+          unawaited(ctrl.dispose());
+          return;
+        }
+        _vc = ctrl;
         await ctrl.play();
         await ctrl.setLooping(t.isShort);
       }
     } catch (_) {}
-    if (mounted) setState(() => _loadingPlayer = false);
+    if (seq == _playSeq && mounted) {
+      setState(() => _loadingPlayer = false);
+    }
   }
 
-  void _closePlayer() async {
-    await _vc?.dispose();
+  void _closePlayer() {
+    _playSeq++;
+    final oldVc = _vc;
+    _vc = null;
+    if (oldVc != null) {
+      unawaited(oldVc.dispose());
+    }
     if (mounted) {
       setState(() {
-        _vc = null;
         _cur = null;
         _queue = [];
+        _activeCollection = null;
         _qIdx = -1;
         _qTitle = '';
         _loadingPlayer = false;
@@ -1168,7 +1260,11 @@ class _HomeScreenState extends State<HomeScreen>
     _searchCtrl.dispose();
     _scrollCtrl.dispose();
     _searchTimer?.cancel();
-    _vc?.dispose();
+    final oldVc = _vc;
+    _vc = null;
+    if (oldVc != null) {
+      unawaited(oldVc.dispose());
+    }
     _yt.close();
     super.dispose();
   }
@@ -1608,6 +1704,7 @@ class _HomeScreenState extends State<HomeScreen>
       double maxMs, double posMs, double h, double ar) {
     final t = _cur!;
     final playing = ready && _vc!.value.isPlaying;
+    final col = _activeCollection;
     final effH = _expanded
         ? (MediaQuery.of(ctx).size.height * 0.54).clamp(260.0, 520.0)
         : h;
@@ -1645,6 +1742,10 @@ class _HomeScreenState extends State<HomeScreen>
                         fontSize: 13.5,
                         fontWeight: FontWeight.w700)),
               ),
+              if (col != null && col.type == KMCollectionType.album) ...[
+                _heart(_isFavAlbum(col), () => _toggleFavAlbum(col), size: 18),
+                const SizedBox(width: 8),
+              ],
               _AudioWaveBars(
                   anim: _anim, playing: playing, bars: 5, height: 18),
               const SizedBox(width: 10),
@@ -1854,6 +1955,8 @@ class _HomeScreenState extends State<HomeScreen>
                               ],
                             ),
                           ),
+                          _heart(_isFavTrack(item), () => _toggleFavTrack(item),
+                              size: 17),
                           const SizedBox(width: 8),
                           act
                               ? _AudioWaveBars(
@@ -1947,6 +2050,8 @@ class _HomeScreenState extends State<HomeScreen>
                           ),
                         ),
                       ),
+                      _heart(_isFavTrack(t), () => _toggleFavTrack(t), size: 17),
+                      const SizedBox(width: 4),
                       _AudioWaveBars(
                         anim: _anim,
                         playing: playing,
