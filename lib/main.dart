@@ -2758,33 +2758,48 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Widget _youtubeSurface(KMTrack track) {
-    final controller = _ytPlayer;
-    if (track.isShort) { /* Shorts use the restored native video player. */ }
-    else if (controller == null) {
-      return const Center(child: CircularProgressIndicator(color: kBluePrimary));
-    }
+    // Shorts keep the original native VideoPlayer implementation.
     if (track.isShort) {
       final video = _vc;
       if (video == null || !video.value.isInitialized) {
         return Stack(fit: StackFit.expand, children: [
-          Image.network(track.coverUrl, fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => Container(color: kAmoledBlack)),
-          if (_loadingPlayer) const Center(child: CircularProgressIndicator(color: kBluePrimary)),
+          Image.network(
+            track.coverUrl,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => Container(color: kAmoledBlack),
+          ),
+          if (_loadingPlayer)
+            const Center(child: CircularProgressIndicator(color: kBluePrimary)),
         ]);
       }
-      return ClipRRect(borderRadius: BorderRadius.circular(12),
-        child: FittedBox(fit: BoxFit.contain,
-          child: SizedBox(width: video.value.size.width, height: video.value.size.height,
-            child: VideoPlayer(video))));
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: FittedBox(
+          fit: BoxFit.contain,
+          child: SizedBox(
+            width: video.value.size.width,
+            height: video.value.size.height,
+            child: VideoPlayer(video),
+          ),
+        ),
+      );
     }
-    final ratio = 16 / 9;
+
+    // Music uses the official YouTube iframe. Keep the controller non-null
+    // in this scope so the YoutubePlayer constructor receives a valid value.
+    final controller = _ytPlayer;
+    if (controller == null) {
+      return const Center(
+        child: CircularProgressIndicator(color: kBluePrimary),
+      );
+    }
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
       child: SizedBox.expand(
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // Artwork KM underneath the iframe while YouTube initializes.
             Positioned.fill(
               child: Image.network(
                 track.coverUrl,
@@ -2796,15 +2811,19 @@ class _HomeScreenState extends State<HomeScreen>
             YoutubePlayer(
               key: _youtubeWidgetKey,
               controller: controller,
-              aspectRatio: ratio,
+              aspectRatio: 16 / 9,
             ),
-        if (_loadingPlayer)
-          const Center(child: CircularProgressIndicator(color: kBluePrimary)),
+            if (_loadingPlayer)
+              const Center(
+                child: CircularProgressIndicator(color: kBluePrimary),
+              ),
             if (_ytFailed)
               const Center(
-                child: Text('YouTube não conseguiu carregar este vídeo.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.white70)),
+                child: Text(
+                  'YouTube não conseguiu carregar este vídeo.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white70),
+                ),
               ),
           ],
         ),
