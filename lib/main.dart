@@ -2628,7 +2628,8 @@ class _HomeScreenState extends State<HomeScreen>
               crossAxisCount: tv ? 4 : 2,
               crossAxisSpacing: 12,
               mainAxisSpacing: 14,
-              childAspectRatio: tv ? 0.85 : 0.82,
+              // Moldura vertical 9:16, igual à proporção nativa dos YouTube Shorts.
+              childAspectRatio: 9 / 16,
             ),
             itemBuilder: (_, i) {
               final s = _shorts[i];
