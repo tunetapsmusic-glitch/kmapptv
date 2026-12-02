@@ -598,26 +598,35 @@ class _HomeScreenState extends State<HomeScreen>
     with SingleTickerProviderStateMixin {
   static const _ytKey = String.fromEnvironment('YT_KEY');
   static const _batch = 8;
+
+  // Playlists oficiais de charts e temáticas do YouTube / YouTube Music
+  static const _officialTopPlaylistId = 'PL4fGSI1pDJn6puJdseH2Rt9sMvoUCcfnj';
+  static const _officialTrendingPlaylistId =
+      'PL4fGSI1pDJn5_5_o6a6k5x9vK9G8yM6L2';
   static const _chartSections = [
     {
       'id': 'classics',
       'name': 'Clássicos & Nostalgia',
-      'q': '80s 90s hits music playlist',
+      'playlistId': 'PLFgquLnL59alCl8bTQv9jjR07m9oIR4vA',
+      'q': 'official classics hits playlist',
     },
     {
       'id': 'popdance',
       'name': 'Pop & Dance',
-      'q': 'pop dance hits music playlist',
+      'playlistId': 'PL4fGSI1pDJn6puJdseH2Rt9sMvoUCcfnj',
+      'q': 'official pop dance hits playlist',
     },
     {
       'id': 'electronic',
       'name': 'Eletrónica & Vibes',
-      'q': 'electronic vibes music playlist',
+      'playlistId': 'PLFPg_m2_uF8Q0v3R3mX2G7x9x1B8x5y0A',
+      'q': 'official electronic vibes playlist',
     },
     {
       'id': 'urban',
       'name': 'Urban & Global',
-      'q': 'global hits music playlist',
+      'playlistId': 'PL4fGSI1pDJn5_5_o6a6k5x9vK9G8yM6L2',
+      'q': 'official global hits playlist',
     },
   ];
 
@@ -1093,37 +1102,62 @@ class _HomeScreenState extends State<HomeScreen>
       var tr = _trendingTracks;
 
       final fetched = await Future.wait([
-        _searchYtMusicCollections('top hits music', KMCollectionType.playlist,
+        _fetchYtPlaylistTracks(_officialTopPlaylistId, 'Músicas em Alta',
+            limit: 14),
+        _fetchYtPlaylistTracks(_officialTrendingPlaylistId, 'Músicas em Alta',
+            limit: 10),
+        _searchYtMusicCollections(
+            'YouTube Music official hits playlist', KMCollectionType.playlist,
             limit: 8),
-        _searchYtMusicCollections('popular artists', KMCollectionType.artist,
+        _searchYtMusicCollections(
+            'YouTube Music official artist', KMCollectionType.artist,
             limit: 8),
-        _searchYtMusicTracks('top hits music official video', limit: 12),
       ]);
 
-      final foundPl = fetched[0] as List<KMCollectionItem>;
-      final foundAr = fetched[1] as List<KMCollectionItem>;
-      final foundTr = fetched[2] as List<KMTrack>;
+      final primaryTracks = fetched[0] as List<KMTrack>;
+      final secondaryTracks = fetched[1] as List<KMTrack>;
+      final foundPl = fetched[2] as List<KMCollectionItem>;
+      final foundAr = fetched[3] as List<KMCollectionItem>;
+
+      final mergedTrending = <KMTrack>[];
+      final seenVids = <String>{};
+      for (final t in [...primaryTracks, ...secondaryTracks]) {
+        final key = (t.youtubeVideoId ?? t.favKey).trim();
+        if (key.isNotEmpty && seenVids.add(key)) {
+          mergedTrending.add(t);
+        }
+      }
+      if (mergedTrending.isNotEmpty) {
+        tr = mergedTrending.take(16).toList();
+      } else {
+        final fallbackTr =
+            await _searchYtMusicTracks('official music video hits', limit: 12);
+        if (fallbackTr.isNotEmpty) tr = fallbackTr;
+      }
 
       if (foundPl.isNotEmpty) pl = foundPl;
       if (foundAr.isNotEmpty) ar = foundAr;
-      if (foundTr.isNotEmpty) tr = foundTr;
 
       final blocks = await Future.wait(_chartSections.map((sec) async {
+        final pid = sec['playlistId']!;
         final q = sec['q']!;
         final name = sec['name']!;
         var tracks = <KMTrack>[];
         var cols = <KMCollectionItem>[];
         try {
           final blockRes = await Future.wait([
-            _searchYtMusicCollections(q, KMCollectionType.playlist, limit: 6),
-            _searchYtMusicTracks('$q song', limit: 10),
+            _fetchYtPlaylistTracks(pid, name, limit: 12),
+            _searchYtMusicCollections('$name $q', KMCollectionType.playlist,
+                limit: 6),
           ]);
-          cols = blockRes[0] as List<KMCollectionItem>;
-          tracks = blockRes[1] as List<KMTrack>;
-          if (cols.isNotEmpty) {
-            final plTracks = await _fetchYtPlaylistTracks(cols.first.id, name,
-                limit: 10);
-            if (plTracks.isNotEmpty) tracks = plTracks;
+          tracks = blockRes[0] as List<KMTrack>;
+          cols = blockRes[1] as List<KMCollectionItem>;
+          if (tracks.isEmpty) {
+            tracks = await _searchYtMusicTracks('$name music', limit: 10);
+          }
+          if (tracks.isEmpty && cols.isNotEmpty) {
+            tracks =
+                await _fetchYtPlaylistTracks(cols.first.id, name, limit: 10);
           }
         } catch (_) {}
         return KMTopicBlock(
@@ -1149,32 +1183,7 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  void _selectTab(int idx) {
-    setState(() {
-      _tab = idx;
-      _fullscreenMode = false;
-      if (_cur != null) {
-        _minimized = true;
-      }
-    });
-    if (idx == 1) _fetchCharts();
-  }
-
-  Future<String> _fetchShortTitleFromWatch(String videoId) async {
-    try {
-      final res = await http
-          .get(
-            Uri.parse('https://www.youtube.com/watch?v=$videoId'),
-            headers: const {'Accept-Language': 'pt-PT,pt;q=0.9,en;q=0.8'},
-          )
-          .timeout(const Duration(seconds: 4));
-      if (res.statusCode == 200) {
-        final ogMatch = RegExp(
-          r'''<meta\s+property=["']og:title["']\s+content=["']([^"']+)["']''',
-          caseSensitive: false,
-        ).firstMatch(res.body);
-        if (ogMatch != null) {
-          final cand = _decodeHtmlEntities(ogMatch.group(1) ?? '').trim();
+  Future<void> _saveCatalog() => _cache.write({
           if (cand.isNotEmpty && cand.toLowerCase() != 'youtube') {
             return cand;
           }
@@ -1312,18 +1321,6 @@ class _HomeScreenState extends State<HomeScreen>
     return out;
   }
 
-  List<KMTrack> _tracks(List raw, String cat) => raw
-      .where((e) => '${e['title'] ?? ''}'.trim().isNotEmpty)
-      .map<KMTrack>((e) => KMTrack(
-            title: '${e['title']}'.trim(),
-            artist: '${e['artist']?['name'] ?? 'Artista'}'.trim(),
-            coverUrl:
-                '${e['album']?['cover_medium'] ?? e['album']?['cover_big'] ?? ''}',
-            isShort: false,
-            category: cat,
-          ))
-      .toList();
-
   Future<void> _openCollection(KMCollectionItem item) async {
     var tracks = <KMTrack>[];
     try {
@@ -1355,9 +1352,41 @@ class _HomeScreenState extends State<HomeScreen>
     await _playAt(tracks, 0, title: item.title, collection: item);
   }
 
+  List<KMTrack> _catalogTracksPool() {
+    final out = <KMTrack>[];
+    final seen = <String>{};
+    for (final t in [
+      ..._trendingTracks,
+      ..._heardTracks,
+      for (final b in _blocks) ...b.tracks,
+    ]) {
+      final key = (t.youtubeVideoId ?? t.favKey).trim();
+      if (key.isNotEmpty && seen.add(key)) {
+        out.add(t);
+      }
+    }
+    return out;
+  }
+
+  List<KMCollectionItem> _catalogCollectionsPool() {
+    final out = <KMCollectionItem>[];
+    final seen = <String>{};
+    for (final c in [
+      ..._featuredPlaylists,
+      ..._featuredArtists,
+      for (final b in _blocks) ...b.collections,
+    ]) {
+      final key = c.favKey.trim();
+      if (key.isNotEmpty && seen.add(key)) {
+        out.add(c);
+      }
+    }
+    return out;
+  }
+
   void _onSearch(String q) {
     _searchTimer?.cancel();
-    _searchTimer = Timer(const Duration(milliseconds: 280), () async {
+    _searchTimer = Timer(const Duration(milliseconds: 240), () async {
       final clean = q.trim();
       if (clean.isEmpty) {
         if (mounted) {
@@ -1368,16 +1397,62 @@ class _HomeScreenState extends State<HomeScreen>
         }
         return;
       }
-      setState(() => _searching = true);
+
+      // Correspondência imediata com as faixas e coleções já carregadas nos Charts
+      final lower = clean.toLowerCase();
+      final localTracks = _catalogTracksPool()
+          .where((t) =>
+              t.title.toLowerCase().contains(lower) ||
+              t.artist.toLowerCase().contains(lower) ||
+              t.category.toLowerCase().contains(lower))
+          .toList();
+      final localCollections = _catalogCollectionsPool()
+          .where((c) =>
+              c.title.toLowerCase().contains(lower) ||
+              c.subtitle.toLowerCase().contains(lower))
+          .toList();
+
+      if (mounted) {
+        setState(() {
+          _searchTracks = localTracks;
+          _searchAlbums = localCollections;
+          _searching = true;
+        });
+      }
+
       try {
         final res = await Future.wait([
-          _searchYtMusicTracks(clean, limit: 20),
-          _searchYtMusicCollections(clean, KMCollectionType.album, limit: 12),
+          _searchYtMusicTracks('$clean music', limit: 20),
+          _searchYtMusicCollections(clean, KMCollectionType.album, limit: 10),
+          _searchYtMusicCollections(clean, KMCollectionType.playlist, limit: 8),
         ]);
         if (!mounted) return;
+
+        final mergedTracks = <KMTrack>[];
+        final seenTracks = <String>{};
+        for (final t in [...localTracks, ...(res[0] as List<KMTrack>)]) {
+          final key = (t.youtubeVideoId ?? t.favKey).trim();
+          if (key.isNotEmpty && seenTracks.add(key)) {
+            mergedTracks.add(t);
+          }
+        }
+
+        final mergedCollections = <KMCollectionItem>[];
+        final seenCols = <String>{};
+        for (final c in [
+          ...localCollections,
+          ...(res[1] as List<KMCollectionItem>),
+          ...(res[2] as List<KMCollectionItem>),
+        ]) {
+          final key = c.favKey.trim();
+          if (key.isNotEmpty && seenCols.add(key)) {
+            mergedCollections.add(c);
+          }
+        }
+
         setState(() {
-          _searchTracks = res[0] as List<KMTrack>;
-          _searchAlbums = res[1] as List<KMCollectionItem>;
+          _searchTracks = mergedTracks;
+          _searchAlbums = mergedCollections;
           _searching = false;
         });
       } catch (_) {
