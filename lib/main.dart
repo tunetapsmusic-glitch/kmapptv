@@ -599,23 +599,8 @@ class _HomeScreenState extends State<HomeScreen>
   static const _ytKey = String.fromEnvironment('YT_KEY');
   static const _batch = 8;
 
-  // Playlists oficiais do YouTube Music (usadas em "Músicas em Alta")
-  static const _officialTopPlaylistId =
-      'RDCLAK5uy_nhWPsiJmKTuV7R_p1N3I9Xzs82i4GHTpY';
-  static const _officialTrendingPlaylistId =
-      'RDCLAK5uy_lBNUteBRencHzKelu5iDHwLF6mYqjL-JU';
-
-  // Playlists pesquisadas diretamente na API pública do Deezer.
-  static const _chartSections = [
-    {'id':'global50','name':'Top 50 Global','query':'Top 50 Global'},
-    {'id':'portugal50','name':'Top 50 Portugal','query':'Top 50 Portugal'},
-    {'id':'viralglobal','name':'Viral 50 Global','query':'Viral 50'},
-    {'id':'todayhits','name':"Today's Top Hits",'query':"Today's Top Hits"},
-    {'id':'newmusic','name':'New Music Friday','query':'New Music Friday'},
-    {'id':'pop','name':'Pop Rising','query':'Pop Rising'},
-    {'id':'dance','name':'Dance & Electronic','query':'Dance Electronic Hits'},
-    {'id':'hiphop','name':'Hip-Hop','query':'Rap Hip Hop Hits'},
-  ];
+  // Charts carregados dos endpoints oficiais /chart da API pública Deezer.
+  // O ID 174 identifica Portugal na API do Deezer.
 
   // Aba Início: playlists do YouTube Music por pesquisa
   static const _homeSections = [
@@ -640,8 +625,10 @@ class _HomeScreenState extends State<HomeScreen>
   List<KMTrack> _allShorts = [];
   List<KMTrack> _shorts = [];
   List<KMTrack> _trendingTracks = [];
+  List<KMTrack> _portugalTracks = [];
   List<KMCollectionItem> _featuredPlaylists = [];
   List<KMCollectionItem> _featuredArtists = [];
+  List<KMCollectionItem> _featuredAlbums = [];
   List<KMTopicBlock> _blocks = [];
   List<KMTopicBlock> _homeBlocks = [];
   List<KMCollectionItem> _homeAlbums = [];
@@ -784,6 +771,14 @@ class _HomeScreenState extends State<HomeScreen>
         _featuredArtists = ((s['artists'] as List?) ?? [])
             .whereType<Map>()
             .map((e) => KMCollectionItem.fromJson(e))
+            .toList();
+        _featuredAlbums = ((s['chartAlbums'] as List?) ?? [])
+            .whereType<Map>()
+            .map((e) => KMCollectionItem.fromJson(e))
+            .toList();
+        _portugalTracks = ((s['portugalTrending'] as List?) ?? [])
+            .whereType<Map>()
+            .map((e) => KMTrack.fromJson(e))
             .toList();
         _trendingTracks = ((s['trending'] as List?) ?? [])
             .whereType<Map>()
@@ -1154,6 +1149,61 @@ class _HomeScreenState extends State<HomeScreen>
     return null;
   }
 
+  List<KMTrack> _mapDeezerTracks(List rows, String category) {
+    final out = <KMTrack>[];
+    for (final raw in rows) {
+      if (raw is! Map || raw['readable'] == false) continue;
+      final artist = (raw['artist'] as Map?) ?? const {};
+      final album = (raw['album'] as Map?) ?? const {};
+      final title = '${raw['title'] ?? ''}'.trim();
+      if (title.isEmpty) continue;
+      out.add(KMTrack(
+        title: title,
+        artist: '${artist['name'] ?? 'Deezer'}',
+        coverUrl: '${album['cover_xl'] ?? album['cover_big'] ?? album['cover_medium'] ?? ''}',
+        isShort: false,
+        category: category,
+      ));
+    }
+    return out;
+  }
+
+  List<KMCollectionItem> _mapDeezerCollections(List rows, KMCollectionType type) {
+    final out = <KMCollectionItem>[];
+    for (final raw in rows) {
+      if (raw is! Map) continue;
+      final id = '${raw['id'] ?? ''}';
+      final title = '${raw['title'] ?? raw['name'] ?? ''}'.trim();
+      if (id.isEmpty || title.isEmpty) continue;
+      final artist = (raw['artist'] as Map?) ?? const {};
+      final user = (raw['user'] as Map?) ?? const {};
+      final cover = '${raw['picture_xl'] ?? raw['picture_big'] ?? raw['picture_medium'] ?? raw['cover_xl'] ?? raw['cover_big'] ?? raw['cover_medium'] ?? raw['cover'] ?? ''}';
+      final subtitle = type == KMCollectionType.artist
+          ? '${raw['nb_fan'] ?? ''} fãs'
+          : type == KMCollectionType.album
+              ? '${artist['name'] ?? ''}'
+              : '${user['name'] ?? 'Deezer'}';
+      final tracklist = type == KMCollectionType.artist
+          ? 'https://api.deezer.com/artist/$id/top'
+          : type == KMCollectionType.album
+              ? 'https://api.deezer.com/album/$id/tracks'
+              : '${raw['tracklist'] ?? 'https://api.deezer.com/playlist/$id/tracks'}';
+      out.add(KMCollectionItem(
+        id: id, title: title, subtitle: subtitle, coverUrl: cover,
+        type: type, tracklistUrl: tracklist,
+      ));
+    }
+    return out;
+  }
+
+  Future<List<KMCollectionItem>> _searchDeezerAlbums(
+      String query, {int limit = 12}) async {
+    final data = await _deezerGet('search/album',
+        query: {'q': query, 'limit': '$limit'});
+    return _mapDeezerCollections(
+        (data?['data'] as List?) ?? const [], KMCollectionType.album);
+  }
+
   Future<List<KMCollectionItem>> _searchDeezerPlaylists(
     String query, {int limit = 8}) async {
     final data = await _deezerGet('search/playlist',
@@ -1180,80 +1230,57 @@ class _HomeScreenState extends State<HomeScreen>
     return out;
   }
 
-  Future<List<KMTrack>> _fetchDeezerPlaylistTracks(
+  Future<List<KMTrack>> _fetchDeezerCollectionTracks(
     KMCollectionItem item, {int limit = 40}) async {
-    final data = await _deezerGet('playlist/${item.id}/tracks',
-        query: {'limit': '$limit'});
-    final rows = (data?['data'] as List?) ?? const [];
-    final out = <KMTrack>[];
-    for (final raw in rows) {
-      if (raw is! Map || raw['readable'] == false) continue;
-      final artist = (raw['artist'] as Map?) ?? const {};
-      final album = (raw['album'] as Map?) ?? const {};
-      final title = '${raw['title'] ?? ''}'.trim();
-      final artistName = '${artist['name'] ?? ''}'.trim();
-      if (title.isEmpty) continue;
-      final cover = '${album['cover_xl'] ?? album['cover_big'] ?? album['cover_medium'] ?? item.coverUrl}';
-      out.add(KMTrack(
-        title: title,
-        artist: artistName.isEmpty ? item.subtitle : artistName,
-        coverUrl: cover,
-        isShort: false,
-        category: item.title,
-      ));
-    }
-    return out;
+    final path = item.type == KMCollectionType.artist
+        ? 'artist/${item.id}/top'
+        : item.type == KMCollectionType.album
+            ? 'album/${item.id}/tracks'
+            : 'playlist/${item.id}/tracks';
+    final data = await _deezerGet(path, query: {'limit': '$limit'});
+    return _mapDeezerTracks(
+        (data?['data'] as List?) ?? const [], item.title);
   }
 
   Future<void> _fetchCharts({bool save = true}) async {
     if (_refreshing) return;
     if (mounted) setState(() => _refreshing = true);
     try {
-      final results = await Future.wait(
-        _chartSections.map((section) => _searchDeezerPlaylists(
-          section['query']!, limit: 8)),
-      );
-      final chartData = await _deezerGet('chart/0/tracks',
-          query: {'limit': '30'});
-      final chartRows = (chartData?['data'] as List?) ?? const [];
-      final topTracks = <KMTrack>[];
-      for (final raw in chartRows) {
-        if (raw is! Map) continue;
-        final artist = (raw['artist'] as Map?) ?? const {};
-        final album = (raw['album'] as Map?) ?? const {};
-        final title = '${raw['title'] ?? ''}'.trim();
-        if (title.isEmpty) continue;
-        topTracks.add(KMTrack(
-          title: title,
-          artist: '${artist['name'] ?? 'Deezer'}',
-          coverUrl: '${album['cover_xl'] ?? album['cover_big'] ?? album['cover_medium'] ?? ''}',
-          isShort: false,
-          category: 'Deezer Charts',
-        ));
-      }
-
-      final blocks = <KMTopicBlock>[];
-      final allPlaylists = <KMCollectionItem>[];
-      for (var i = 0; i < _chartSections.length; i++) {
-        final items = results[i];
-        allPlaylists.addAll(items);
-        blocks.add(KMTopicBlock(
-          id: _chartSections[i]['id']!,
-          name: _chartSections[i]['name']!,
-          tracks: i == 0 ? topTracks : <KMTrack>[],
-          collections: items,
-        ));
-      }
-      final uniquePlaylists = <KMCollectionItem>[];
-      final seen = <String>{};
-      for (final item in allPlaylists) {
-        if (seen.add(item.id)) uniquePlaylists.add(item);
-      }
+      // Usar os endpoints chart do Deezer em vez de pesquisas textuais
+      // que devolvem playlists sem relação com o ranking pretendido.
+      final responses = await Future.wait([
+        _deezerGet('chart/0/tracks', query: {'limit': '40'}),
+        _deezerGet('chart/174/tracks', query: {'limit': '40'}),
+        _deezerGet('chart/0/albums', query: {'limit': '24'}),
+        _deezerGet('chart/0/artists', query: {'limit': '24'}),
+        _deezerGet('chart/0/playlists', query: {'limit': '24'}),
+      ]);
+      final globalTracks = _mapDeezerTracks(
+          (responses[0]?['data'] as List?) ?? const [], 'Top Global');
+      final portugalTracks = _mapDeezerTracks(
+          (responses[1]?['data'] as List?) ?? const [], 'Top Portugal');
+      final albums = _mapDeezerCollections(
+          (responses[2]?['data'] as List?) ?? const [], KMCollectionType.album);
+      final artists = _mapDeezerCollections(
+          (responses[3]?['data'] as List?) ?? const [], KMCollectionType.artist);
+      final playlists = _mapDeezerCollections(
+          (responses[4]?['data'] as List?) ?? const [], KMCollectionType.playlist);
+      final blocks = <KMTopicBlock>[
+        if (globalTracks.isNotEmpty)
+          KMTopicBlock(id: 'deezer-global', name: 'Em Alta no Mundo',
+              tracks: globalTracks, collections: const []),
+        if (portugalTracks.isNotEmpty)
+          KMTopicBlock(id: 'deezer-portugal', name: 'Top Portugal',
+              tracks: portugalTracks, collections: const []),
+      ];
       if (mounted) {
         setState(() {
+          if (globalTracks.isNotEmpty) _trendingTracks = globalTracks;
+          _portugalTracks = portugalTracks;
+          _featuredAlbums = albums;
+          _featuredArtists = artists;
+          _featuredPlaylists = playlists;
           _blocks = blocks;
-          if (uniquePlaylists.isNotEmpty) _featuredPlaylists = uniquePlaylists;
-          if (topTracks.isNotEmpty) _trendingTracks = topTracks;
           _refreshing = false;
         });
       }
@@ -1267,6 +1294,8 @@ class _HomeScreenState extends State<HomeScreen>
         'shorts': _allShorts.map((e) => e.toJson()).toList(),
         'playlists': _featuredPlaylists.map((e) => e.toJson()).toList(),
         'artists': _featuredArtists.map((e) => e.toJson()).toList(),
+        'chartAlbums': _featuredAlbums.map((e) => e.toJson()).toList(),
+        'portugalTrending': _portugalTracks.map((e) => e.toJson()).toList(),
         'trending': _trendingTracks.map((e) => e.toJson()).toList(),
         'blocks': _blocks.map((e) => e.toJson()).toList(),
         'homeBlocks': _homeBlocks.map((e) => e.toJson()).toList(),
@@ -1505,7 +1534,7 @@ class _HomeScreenState extends State<HomeScreen>
       // As playlists da aba Charts vêm do Deezer; carregar a tracklist real.
       if (item.tracklistUrl != null &&
           item.tracklistUrl!.contains('api.deezer.com')) {
-        tracks = await _fetchDeezerPlaylistTracks(item, limit: 40);
+        tracks = await _fetchDeezerCollectionTracks(item, limit: 40);
       } else if (item.id.trim().isNotEmpty && !item.id.startsWith('MPREb')) {
         tracks = await _fetchYtPlaylistTracks(item.id, item.title, limit: 20);
       }
@@ -1606,6 +1635,7 @@ class _HomeScreenState extends State<HomeScreen>
           _searchYtMusicTracks('$clean music', limit: 20),
           _searchYtMusicCollections(clean, KMCollectionType.album, limit: 10),
           _searchYtMusicCollections(clean, KMCollectionType.playlist, limit: 8),
+          _searchDeezerAlbums(clean, limit: 12),
         ]);
         if (!mounted) return;
 
@@ -1624,6 +1654,7 @@ class _HomeScreenState extends State<HomeScreen>
           ...localCollections,
           ...(res[1] as List<KMCollectionItem>),
           ...(res[2] as List<KMCollectionItem>),
+          ...(res[3] as List<KMCollectionItem>),
         ]) {
           final key = c.favKey.trim();
           if (key.isNotEmpty && seenCols.add(key)) {
@@ -2247,65 +2278,117 @@ class _HomeScreenState extends State<HomeScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Row(children: [
+          const Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Charts Deezer',
+                  style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
+              SizedBox(height: 4),
+              Text('Tendências e rankings oficiais · reprodução na KM',
+                  style: TextStyle(color: Colors.white54, fontSize: 11)),
+            ]),
+          ),
+          _CardBtn(
+            radius: 20, onTap: () => _fetchCharts(),
+            child: Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: kCardDark, borderRadius: BorderRadius.circular(20)),
+              child: Icon(Icons.refresh_rounded,
+                  color: _refreshing ? kBlueSoft.withOpacity(0.45) : kBlueSoft, size: 20),
+            ),
+          ),
+        ]),
         if (_refreshing) const Padding(
-          padding: EdgeInsets.only(bottom: 10),
+          padding: EdgeInsets.only(top: 12),
           child: LinearProgressIndicator(minHeight: 2, color: kBluePrimary, backgroundColor: Colors.white12),
         ),
-        const Text('Spotify Charts & Playlists',
-          style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 5),
-        const Text('Playlists públicas como referência · reprodução de vídeo através do YouTube',
-          style: TextStyle(color: Colors.white54, fontSize: 11)),
-        const SizedBox(height: 18),
-        for (final b in _blocks) Container(
-          margin: const EdgeInsets.only(bottom: 22),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: kCardDark.withOpacity(0.88),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: kBlueSoft.withOpacity(0.18)),
+        const SizedBox(height: 20),
+        if (_trendingTracks.isNotEmpty)
+          _carouselTracks(title: 'Em Alta no Mundo', tracks: _trendingTracks,
+              tv: tv, queueTitle: 'Em Alta no Mundo'),
+        if (_portugalTracks.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          _carouselTracks(title: 'Top Portugal', tracks: _portugalTracks,
+              tv: tv, queueTitle: 'Top Portugal'),
+        ],
+        if (_featuredAlbums.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          _carouselItems(title: 'Álbuns em Destaque', items: _featuredAlbums,
+              tv: tv, favAlbum: true),
+        ],
+        if (_featuredArtists.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          _carouselItems(title: 'Artistas em Destaque', items: _featuredArtists,
+              tv: tv, circle: true),
+        ],
+        if (_featuredPlaylists.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          _carouselItems(title: 'Playlists em Alta', items: _featuredPlaylists,
+              tv: tv),
+        ],
+        if (!_refreshing && _trendingTracks.isEmpty &&
+            _portugalTracks.isEmpty && _featuredAlbums.isEmpty &&
+            _featuredArtists.isEmpty && _featuredPlaylists.isEmpty)
+          Container(
+            width: double.infinity, padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(color: kCardDark, borderRadius: BorderRadius.circular(16)),
+            child: const Text('Não foi possível carregar os Charts do Deezer. Verifica a ligação e tenta atualizar.',
+                style: TextStyle(color: Colors.white70, fontSize: 13)),
           ),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Expanded(child: Text(b.name, style: TextStyle(
-                color: kBlueSoft, fontSize: tv ? 20 : 17, fontWeight: FontWeight.w800))),
-              _CardBtn(
-                radius: 18,
-                onTap: () {
-                  final section = _chartSections.firstWhere(
-                    (s) => s['id'] == b.id, orElse: () => const <String, String>{});
-                  final spotifyId = section['spotifyId'];
-                  if (spotifyId != null) {
-                    launchUrl(Uri.parse('https://open.spotify.com/playlist/$spotifyId'),
-                      mode: LaunchMode.externalApplication);
-                  }
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1DB954).withOpacity(0.16),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: const Color(0xFF1DB954).withOpacity(0.5)),
-                  ),
-                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.open_in_new_rounded, color: Color(0xFF1DB954), size: 15),
-                    SizedBox(width: 5),
-                    Text('Spotify', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
-                  ]),
-                ),
-              ),
+      ],
+    );
+  }
+
+  Widget _favoritesView(bool tv) {
+    final total = _favAlbums.length + _favTracks.length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(children: [
+          const Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('A tua biblioteca',
+                  style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
+              SizedBox(height: 4),
+              Text('Tudo o que guardaste num só lugar',
+                  style: TextStyle(color: Colors.white54, fontSize: 11)),
+            ],
+          )),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(color: kCardDark, borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: kBlueSoft.withOpacity(0.2))),
+            child: Text('$total guardados',
+                style: const TextStyle(color: kBlueSoft, fontSize: 11, fontWeight: FontWeight.w800)),
+          ),
+        ]),
+        const SizedBox(height: 20),
+        if (_favAlbums.isEmpty && _favTracks.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 34),
+            decoration: BoxDecoration(color: kCardDark, borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: Colors.white.withOpacity(0.06))),
+            child: const Column(children: [
+              Icon(Icons.favorite_border_rounded, color: kBlueSoft, size: 38),
+              SizedBox(height: 12),
+              Text('Ainda não tens favoritos',
+                  style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
+              SizedBox(height: 6),
+              Text('Usa o coração nos álbuns e nas músicas para os guardar aqui.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white54, fontSize: 12)),
             ]),
-            const SizedBox(height: 5),
-            const Text('Faixas correspondentes encontradas no YouTube',
-              style: TextStyle(color: Colors.white38, fontSize: 10)),
-            const SizedBox(height: 12),
-            _carouselTracks(title: 'Ouvir na KM', tracks: b.tracks, tv: tv, queueTitle: b.name),
-          ]),
-        ),
-        const SizedBox(height: 6),
-        _carouselItems(title: 'Artistas em Destaque', items: _featuredArtists, tv: tv, circle: true),
-        const SizedBox(height: 22),
-        _carouselItems(title: 'Playlists Públicas Recomendadas', items: _featuredPlaylists, tv: tv),
+          ),
+        if (_favAlbums.isNotEmpty)
+          _carouselItems(title: 'Os meus álbuns', items: _favAlbums,
+              tv: tv, favAlbum: true, autofocusFirst: tv),
+        if (_favAlbums.isNotEmpty && _favTracks.isNotEmpty)
+          const SizedBox(height: 26),
+        if (_favTracks.isNotEmpty)
+          _trackList(title: 'As minhas músicas', tracks: _favTracks,
+              tv: tv, queueTitle: 'Favoritos'),
       ],
     );
   }
@@ -3199,21 +3282,7 @@ class _HomeScreenState extends State<HomeScreen>
                                                 ],
                                               ),
                                             ),
-                                          if (_tab == 3) ...[
-                                            _carouselItems(
-                                                title: 'Álbuns Favoritos',
-                                                items: _favAlbums,
-                                                tv: tv,
-                                                favAlbum: true,
-                                                autofocusFirst: tv &&
-                                                    _favAlbums.isNotEmpty),
-                                            const SizedBox(height: 22),
-                                            _trackList(
-                                                title: 'Músicas Favoritas',
-                                                tracks: _favTracks,
-                                                tv: tv,
-                                                queueTitle: 'Favoritos'),
-                                          ],
+                                          if (_tab == 3) _favoritesView(tv),
                                         ],
                                       ),
                                     ),
