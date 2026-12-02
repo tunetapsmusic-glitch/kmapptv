@@ -1686,59 +1686,126 @@ class _HomeScreenState extends State<HomeScreen>
         .trim();
   }
 
-  Future<String?> _resolveStreamUrl(KMTrack t) async {
-    var vid = t.youtubeVideoId;
+  String _normaliseVideoText(String value) {
+    return _cleanQuery(value)
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9 ]'), ' ')
+        .replaceAll(RegExp(r'\\s+'), ' ')
+        .trim();
+  }
+
+  int _scoreVideoCandidate(KMTrack track, yt.Video video) {
+    if (video.isLive || video.duration == null) return -1000;
+    final wantedTitle = _normaliseVideoText(track.title);
+    final wantedArtist = _normaliseVideoText(track.artist);
+    final candidateTitle = _normaliseVideoText(video.title);
+    final candidateAuthor = _normaliseVideoText(video.author);
+    if (wantedTitle.isEmpty || candidateTitle.isEmpty) return -1000;
+
+    final titleWords = wantedTitle.split(' ').where((w) => w.length > 1).toSet();
+    final candidateWords = candidateTitle.split(' ').where((w) => w.length > 1).toSet();
+    final titleRatio = titleWords.isEmpty
+        ? 0.0
+        : titleWords.intersection(candidateWords).length / titleWords.length;
+    final titleExact = candidateTitle == wantedTitle ||
+        candidateTitle.startsWith('$wantedTitle ') ||
+        candidateTitle.contains(wantedTitle);
+    final artistWords = wantedArtist.split(' ').where((w) => w.length > 1).toSet();
+    final artistInTitle = artistWords.isNotEmpty &&
+        artistWords.every((w) => candidateWords.contains(w));
+    final artistInChannel = wantedArtist.isNotEmpty &&
+        (candidateAuthor.contains(wantedArtist) ||
+            wantedArtist.split(' ').where((w) => w.length > 1).every(
+                (w) => candidateAuthor.contains(w)));
+    if (!titleExact && titleRatio < 0.60) return -1000;
+    if (!artistInTitle && !artistInChannel && !candidateTitle.contains(wantedArtist)) {
+      return -1000;
+    }
+
+    var score = titleExact ? 70 : (titleRatio * 55).round();
+    if (artistInTitle) score += 30;
+    if (artistInChannel) score += 35;
+    if (RegExp(r'official music video|official video|video oficial|videoclip')
+        .hasMatch(candidateTitle)) score += 18;
+    if (RegExp(r'official audio|audio oficial|lyrics|lyric video')
+        .hasMatch(candidateTitle)) score -= 12;
+    if (candidateAuthor.contains('topic')) score += 5;
+    return score;
+  }
+
+  Future<String?> _findMatchingVideoId(KMTrack track) async {
+    final artist = _cleanQuery(track.artist);
+    final title = _cleanQuery(track.title);
+    final queries = track.isShort
+        ? ['$title $artist short']
+        : [
+            '$artist $title official music video',
+            '$title $artist official video',
+            '$artist $title',
+          ];
+    yt.Video? best;
+    var bestScore = -1000;
+    for (final query in queries) {
+      try {
+        final results = await _yt.search.search(query)
+            .timeout(const Duration(seconds: 9));
+        for (final video in results) {
+          final score = _scoreVideoCandidate(track, video);
+          if (score > bestScore) {
+            best = video;
+            bestScore = score;
+          }
+        }
+        // An exact title/artist match with official-video wording is sufficient.
+        if (bestScore >= 118) break;
+      } catch (_) {
+        // Try the next query; a transient search failure must not block playback.
+      }
+    }
+    return bestScore >= 65 ? best?.id.value : null;
+  }
+
+  Future<String?> _resolveStreamUrl(KMTrack t,
+      {bool forceRefresh = false}) async {
+    var vid = forceRefresh ? null : t.youtubeVideoId;
     final queryKey =
         '${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}';
-    if (vid == null || vid.isEmpty) {
-      vid = _idCache[queryKey];
+    if (forceRefresh) {
+      if (t.youtubeVideoId != null) _streamCache.remove(t.youtubeVideoId);
+      t.youtubeVideoId = null;
+      _idCache.remove(queryKey);
     }
+    if (vid == null || vid.isEmpty) vid = _idCache[queryKey];
     if (vid == null || vid.isEmpty) {
-      try {
-        final cleanTitle = _cleanQuery(t.title);
-        final cleanArtist = _cleanQuery(t.artist);
-        final query = t.isShort
-            ? '$cleanTitle $cleanArtist short'
-            : '$cleanArtist $cleanTitle';
-        final res = await _yt.search
-            .search(query)
-            .timeout(const Duration(seconds: 4));
-        if (res.isNotEmpty) {
-          vid = res.first.id.value;
-          _idCache[queryKey] = vid;
-          t.youtubeVideoId = vid;
-        }
-      } catch (_) {}
+      vid = await _findMatchingVideoId(t)
+          .timeout(const Duration(seconds: 24), onTimeout: () => null);
+      if (vid != null && vid.isNotEmpty) {
+        _idCache[queryKey] = vid;
+        t.youtubeVideoId = vid;
+      }
     }
     if (vid == null || vid.isEmpty) return null;
     t.youtubeVideoId = vid;
 
-    final cachedUrl = _streamCache[vid];
-    if (cachedUrl != null && cachedUrl.isNotEmpty) {
-      return cachedUrl;
-    }
+    final cachedUrl = forceRefresh ? null : _streamCache[vid];
+    if (cachedUrl != null && cachedUrl.isNotEmpty) return cachedUrl;
 
     try {
-      final man = await _yt.videos.streamsClient
-          .getManifest(vid)
-          .timeout(const Duration(seconds: 5));
-
-      // Tenta primeiro um stream muxed rápido/leve e cai para audioOnly se necessário
-      final muxedList = man.muxed.sortByVideoQuality();
-      String? url;
-      if (muxedList.isNotEmpty) {
-        url = muxedList.last.url.toString();
-      } else if (man.audioOnly.isNotEmpty) {
-        url = man.audioOnly.withHighestBitrate().url.toString();
-      }
-
-      if (url != null && url.isNotEmpty) {
-        _streamCache[vid] = url;
-        unawaited(_savePlaybackCache());
-        return url;
-      }
-    } catch (_) {}
-    return null;
+      final manifest = await _yt.videos.streamsClient.getManifest(vid)
+          .timeout(const Duration(seconds: 14));
+      // O player da KM precisa de um stream com vídeo e áudio (muxed).
+      // Um stream apenas de áudio não pode alimentar o ecrã de vídeo.
+      final muxed = manifest.muxed.sortByVideoQuality();
+      if (muxed.isEmpty) return null;
+      final url = muxed.last.url.toString();
+      if (url.isEmpty) return null;
+      _streamCache[vid] = url;
+      unawaited(_savePlaybackCache());
+      return url;
+    } catch (_) {
+      _streamCache.remove(vid);
+      return null;
+    }
   }
 
   void _prefetchNext(List<KMTrack> list, int idx) {
@@ -1752,11 +1819,11 @@ class _HomeScreenState extends State<HomeScreen>
       {String? title, KMCollectionItem? collection}) async {
     if (idx < 0 || idx >= list.length) return;
     final seq = ++_playSeq;
-    final t = list[idx];
+    final track = list[idx];
     setState(() {
       _queue = list;
       _qIdx = idx;
-      _cur = t;
+      _cur = track;
       if (collection != null) {
         _activeCollection = collection;
       } else if (title != null && title.isNotEmpty) {
@@ -1769,40 +1836,60 @@ class _HomeScreenState extends State<HomeScreen>
       _dragMs = 0;
     });
 
-    _recordHeardTrack(t);
+    _recordHeardTrack(track);
     _prefetchNext(list, idx);
 
     final oldVc = _vc;
     _vc = null;
-    if (oldVc != null) {
-      unawaited(oldVc.dispose());
-    }
+    if (oldVc != null) unawaited(oldVc.dispose());
 
+    var started = false;
     try {
-      final streamUrl = await _resolveStreamUrl(t);
-      if (seq != _playSeq || !mounted) return;
-      if (streamUrl != null && streamUrl.isNotEmpty) {
-        final ctrl = VideoPlayerController.networkUrl(Uri.parse(streamUrl));
-        ctrl.addListener(() {
-          if (mounted && _vc == ctrl && !_dragging) setState(() {});
-        });
-        await ctrl.initialize().timeout(const Duration(seconds: 7));
-        if (seq != _playSeq || !mounted) {
-          unawaited(ctrl.dispose());
-          return;
-        }
-        _vc = ctrl;
-        await ctrl.play();
-        await ctrl.setLooping(t.isShort);
-      }
-    } catch (_) {
-      if (t.youtubeVideoId != null) {
-        _streamCache.remove(t.youtubeVideoId);
-      }
-    }
+      // A URL guardada pode ter expirado. Se a inicialização falhar,
+      // resolve novamente o vídeo/stream uma única vez.
+      for (var attempt = 0; attempt < 2 && !started; attempt++) {
+        VideoPlayerController? controller;
+        try {
+          final streamUrl = await _resolveStreamUrl(track,
+              forceRefresh: attempt == 1);
+          if (seq != _playSeq || !mounted) return;
+          if (streamUrl == null || streamUrl.isEmpty) continue;
 
-    if (seq == _playSeq && mounted) {
-      setState(() => _loadingPlayer = false);
+          controller = VideoPlayerController.networkUrl(Uri.parse(streamUrl));
+          await controller.initialize()
+              .timeout(const Duration(seconds: 18));
+          if (seq != _playSeq || !mounted) {
+            await controller.dispose();
+            return;
+          }
+          _vc = controller;
+          controller.addListener(() {
+            if (mounted && _vc == controller && !_dragging) setState(() {});
+          });
+          await controller.play().timeout(const Duration(seconds: 5));
+          await controller.setLooping(track.isShort);
+          started = true;
+        } catch (_) {
+          if (controller != null) {
+            if (identical(_vc, controller)) _vc = null;
+            unawaited(controller.dispose());
+          }
+          if (track.youtubeVideoId != null) {
+            _streamCache.remove(track.youtubeVideoId);
+          }
+        }
+      }
+      if (!started && seq == _playSeq && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Não foi possível abrir o vídeo desta música. Tenta novamente ou escolhe outra faixa.'),
+          duration: Duration(seconds: 4),
+        ));
+      }
+    } finally {
+      // O indicador nunca fica preso: cada pedido limpa apenas o seu próprio estado.
+      if (seq == _playSeq && mounted) {
+        setState(() => _loadingPlayer = false);
+      }
     }
   }
 
