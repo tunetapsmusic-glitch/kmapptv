@@ -1031,20 +1031,38 @@ class _HomeScreenState extends State<HomeScreen>
             if (flexCols is List && flexCols.isNotEmpty && browseId.isNotEmpty) {
               String title = '';
               String subtitle = '';
+              // Read YouTube Music's nested JSON defensively. Keeping each
+              // map lookup separate avoids ambiguous null-aware indexing in
+              // a conditional expression and tolerates missing API fields.
               final firstCol = flexCols[0];
-              final firstRun = firstCol is Map
+              final firstRenderer = firstCol is Map
                   ? firstCol['musicResponsiveListItemRenderer']
-                      ?['flexColumnOne']?['text']?['runs']
                   : null;
+              final firstFlex = firstRenderer is Map
+                  ? firstRenderer['flexColumnOne']
+                  : null;
+              final firstText = firstFlex is Map ? firstFlex['text'] : null;
+              final firstRun =
+                  firstText is Map ? firstText['runs'] : null;
+
               if (firstRun is List && firstRun.isNotEmpty) {
                 title = firstRun
                     .map((r) => r is Map ? '${r['text'] ?? ''}' : '')
                     .join()
                     .trim();
               }
+
               if (flexCols.length > 1 && flexCols[1] is Map) {
-                final subRun = flexCols[1]['musicResponsiveListItemRenderer']
-                    ?['flexColumnTwo']?['text']?['runs'];
+                final secondRenderer =
+                    flexCols[1]['musicResponsiveListItemRenderer'];
+                final secondFlex = secondRenderer is Map
+                    ? secondRenderer['flexColumnTwo']
+                    : null;
+                final secondText =
+                    secondFlex is Map ? secondFlex['text'] : null;
+                final subRun =
+                    secondText is Map ? secondText['runs'] : null;
+
                 if (subRun is List && subRun.isNotEmpty) {
                   subtitle = subRun
                       .map((r) => r is Map ? '${r['text'] ?? ''}' : '')
@@ -1054,8 +1072,16 @@ class _HomeScreenState extends State<HomeScreen>
               }
 
               String cover = '';
-              final thumbRoot = node['thumbnail']?['musicThumbnailRenderer']
-                  ?['thumbnail']?['thumbnails'];
+              final thumbnail = node['thumbnail'];
+              final musicThumbnail = thumbnail is Map
+                  ? thumbnail['musicThumbnailRenderer']
+                  : null;
+              final thumbnailData = musicThumbnail is Map
+                  ? musicThumbnail['thumbnail']
+                  : null;
+              final thumbRoot = thumbnailData is Map
+                  ? thumbnailData['thumbnails']
+                  : null;
               if (thumbRoot is List && thumbRoot.isNotEmpty) {
                 final lastThumb = thumbRoot.last;
                 if (lastThumb is Map) {
