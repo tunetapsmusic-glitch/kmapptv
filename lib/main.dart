@@ -457,8 +457,8 @@ Widget _subBtn(VoidCallback onTap, {bool compact = false}) => Material(
           padding: EdgeInsets.symmetric(
               horizontal: compact ? 11 : 14, vertical: compact ? 6 : 8),
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
-                colors: [kBlueDeep, Color(0xFF091B36)]),
+            gradient:
+                const LinearGradient(colors: [kBlueDeep, Color(0xFF091B36)]),
             borderRadius: BorderRadius.circular(24),
             border: Border.all(color: kBlueSoft.withOpacity(0.65)),
           ),
@@ -582,6 +582,15 @@ class _HomeScreenState extends State<HomeScreen>
       ..repeat();
     _scrollCtrl.addListener(_onScroll);
     _boot();
+  }
+
+  String _cleanShortTitle(String rawTitle, String fallbackArtist, int index) {
+    final t = rawTitle.trim();
+    final looksLikeId = RegExp(r'^[A-Za-z0-9_-]{10,12}$').hasMatch(t);
+    if (t.isEmpty || looksLikeId) {
+      return '$fallbackArtist · Short #${index + 1}';
+    }
+    return t;
   }
 
   Future<void> _boot() async {
@@ -833,9 +842,11 @@ class _HomeScreenState extends State<HomeScreen>
                   final sn = it['snippet'] ?? {};
                   final vid = sn['resourceId']?['videoId']?.toString() ?? '';
                   if (vid.length == 11) {
+                    const artist = 'Kabana Master Music';
                     out.add(KMTrack(
-                      title: '${sn['title'] ?? vid}'.trim(),
-                      artist: 'Kabana Master Music',
+                      title: _cleanShortTitle(
+                          '${sn['title'] ?? ''}', artist, out.length),
+                      artist: artist,
                       coverUrl:
                           '${sn['thumbnails']?['high']?['url'] ?? 'https://i.ytimg.com/vi/$vid/hqdefault.jpg'}',
                       isShort: true,
@@ -859,7 +870,7 @@ class _HomeScreenState extends State<HomeScreen>
           n++;
           if ((v.duration?.inSeconds ?? 0) <= 180) {
             out.add(KMTrack(
-              title: v.title.trim().isNotEmpty ? v.title.trim() : v.id.value,
+              title: _cleanShortTitle(v.title, ch.title, out.length),
               artist: ch.title,
               coverUrl: v.thumbnails.highResUrl,
               isShort: true,
@@ -884,9 +895,10 @@ class _HomeScreenState extends State<HomeScreen>
               in RegExp(r'/shorts/([A-Za-z0-9_-]{11})').allMatches(r.body)) {
             final id = m.group(1) ?? '';
             if (id.length == 11 && seen.add(id)) {
+              const artist = 'Kabana Master Music';
               out.add(KMTrack(
-                title: id,
-                artist: 'Kabana Master Music',
+                title: _cleanShortTitle('', artist, out.length),
+                artist: artist,
                 coverUrl: 'https://i.ytimg.com/vi/$id/hqdefault.jpg',
                 isShort: true,
                 category: 'Shorts',
@@ -1971,12 +1983,12 @@ class _HomeScreenState extends State<HomeScreen>
                               children: [
                                 _logoBadge(size: 46),
                                 const SizedBox(width: 10),
-                                Text('KM MUSIC',
+                                Text('MUSIC - SHORTS LYRICS',
                                     style: TextStyle(
                                         color: kBlueSoft.withOpacity(0.9),
                                         fontSize: 13,
                                         fontWeight: FontWeight.w800,
-                                        letterSpacing: 1.4)),
+                                        letterSpacing: 1.2)),
                               ],
                             ),
                           ),
@@ -2048,12 +2060,12 @@ class _HomeScreenState extends State<HomeScreen>
                           _logoBadge(size: 40),
                           const SizedBox(width: 10),
                           const Expanded(
-                            child: Text('KM MUSIC',
+                            child: Text('MUSIC - SHORTS LYRICS',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                     color: Colors.white,
-                                    fontSize: 15,
+                                    fontSize: 14.5,
                                     fontWeight: FontWeight.w800)),
                           ),
                           const SizedBox(width: 8),
