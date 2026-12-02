@@ -750,13 +750,9 @@ class _HomeScreenState extends State<HomeScreen>
             if (k.isNotEmpty && v.isNotEmpty) _idCache[k] = v;
           }
         }
-        if (s['streamCache'] is Map) {
-          for (final entry in (s['streamCache'] as Map).entries) {
-            final k = entry.key?.toString() ?? '';
-            final v = entry.value?.toString() ?? '';
-            if (k.isNotEmpty && v.isNotEmpty) _streamCache[k] = v;
-          }
-        }
+        // Não reutilizar URLs antigas: podem estar limitadas a 360p ou expiradas.
+        // Os streams passam a ser resolvidos novamente com preferência por HLS 720p+.
+        _streamCache.clear();
         final sh = ((s['shorts'] as List?) ?? [])
             .whereType<Map>()
             .map((e) => KMTrack.fromJson(e))
