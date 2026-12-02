@@ -25,7 +25,6 @@ class KMTrack {
   final String title;
   final String artist;
   final String coverUrl;
-  final String? previewUrl;
   final bool isShort;
   final String category;
   String? youtubeVideoId;
@@ -34,7 +33,6 @@ class KMTrack {
     required this.title,
     required this.artist,
     required this.coverUrl,
-    this.previewUrl,
     required this.isShort,
     this.category = 'Chart',
     this.youtubeVideoId,
@@ -47,7 +45,6 @@ class KMTrack {
         'title': title,
         'artist': artist,
         'coverUrl': coverUrl,
-        'previewUrl': previewUrl,
         'isShort': isShort,
         'category': category,
         'youtubeVideoId': youtubeVideoId,
@@ -57,7 +54,6 @@ class KMTrack {
         title: (j['title'] ?? '').toString(),
         artist: (j['artist'] ?? '').toString(),
         coverUrl: (j['coverUrl'] ?? '').toString(),
-        previewUrl: j['previewUrl']?.toString(),
         isShort: j['isShort'] == true,
         category: (j['category'] ?? 'Chart').toString(),
         youtubeVideoId: j['youtubeVideoId']?.toString(),
@@ -603,10 +599,26 @@ class _HomeScreenState extends State<HomeScreen>
   static const _ytKey = String.fromEnvironment('YT_KEY');
   static const _batch = 8;
   static const _chartSections = [
-    {'id': 'classics', 'name': 'Clássicos & Nostalgia', 'q': '80s 90s hits'},
-    {'id': 'popdance', 'name': 'Pop & Dance', 'q': 'pop dance hits'},
-    {'id': 'electronic', 'name': 'Eletrónica & Vibes', 'q': 'electronic chill'},
-    {'id': 'urban', 'name': 'Urban & Global', 'q': 'global hits'},
+    {
+      'id': 'classics',
+      'name': 'Clássicos & Nostalgia',
+      'q': '80s 90s hits playlist',
+    },
+    {
+      'id': 'popdance',
+      'name': 'Pop & Dance',
+      'q': 'pop dance hits playlist',
+    },
+    {
+      'id': 'electronic',
+      'name': 'Eletrónica & Vibes',
+      'q': 'electronic chill playlist',
+    },
+    {
+      'id': 'urban',
+      'name': 'Urban & Global',
+      'q': 'global hits playlist',
+    },
   ];
 
   final yt.YoutubeExplode _yt = yt.YoutubeExplode();
@@ -699,172 +711,212 @@ class _HomeScreenState extends State<HomeScreen>
     return t;
   }
 
-  Future<void> _boot() async {
-    final s = await _cache.read();
-    final hasCachedData = s.isNotEmpty;
-    if (hasCachedData && mounted) {
-      setState(() {
-        _favTracks
-          ..clear()
-          ..addAll(((s['favTracks'] as List?) ?? [])
-              .whereType<Map>()
-              .map((e) => KMTrack.fromJson(e)));
-        _favAlbums
-          ..clear()
-          ..addAll(((s['favAlbums'] as List?) ?? [])
-              .whereType<Map>()
-              .map((e) => KMCollectionItem.fromJson(e)));
-        _heardTracks
-          ..clear()
-          ..addAll(((s['heardTracks'] as List?) ?? [])
-              .whereType<Map>()
-              .map((e) => KMTrack.fromJson(e)));
-        if (s['idCache'] is Map) {
-          for (final entry in (s['idCache'] as Map).entries) {
-            final k = entry.key?.toString() ?? '';
-            final v = entry.value?.toString() ?? '';
-            if (k.isNotEmpty && v.isNotEmpty) _idCache[k] = v;
-          }
-        }
-        if (s['streamCache'] is Map) {
-          for (final entry in (s['streamCache'] as Map).entries) {
-            final k = entry.key?.toString() ?? '';
-            final v = entry.value?.toString() ?? '';
-            if (k.isNotEmpty && v.isNotEmpty) _streamCache[k] = v;
-          }
-        }
-        final sh = ((s['shorts'] as List?) ?? [])
-            .whereType<Map>()
-            .map((e) => KMTrack.fromJson(e))
-            .toList();
-        if (sh.isNotEmpty) {
-          _allShorts = sh;
-          _shorts = sh.sublist(0, sh.length < _batch ? sh.length : _batch);
-        }
-        _featuredPlaylists = ((s['playlists'] as List?) ?? [])
-            .whereType<Map>()
-            .map((e) => KMCollectionItem.fromJson(e))
-            .toList();
-        _featuredArtists = ((s['artists'] as List?) ?? [])
-            .whereType<Map>()
-            .map((e) => KMCollectionItem.fromJson(e))
-            .toList();
-        _trendingTracks = ((s['trending'] as List?) ?? [])
-            .whereType<Map>()
-            .map((e) => KMTrack.fromJson(e))
-            .toList();
-        _blocks = ((s['blocks'] as List?) ?? [])
-            .whereType<Map>()
-            .map((e) => KMTopicBlock.fromJson(e))
-            .toList();
-        _loading = false;
-      });
-    }
-    await _loadAll(showSpin: !hasCachedData);
+  String _cleanVideoTitle(String rawTitle) {
+    return _decodeHtmlEntities(rawTitle).trim();
   }
 
-  Future<void> _loadAll({bool showSpin = false}) async {
-    if (showSpin && mounted) setState(() => _loading = true);
-    final results = await Future.wait([
-      _fetchShorts(),
-      _fetchCharts(save: false),
-    ]);
-    final sh = results[0] as List<KMTrack>;
-    if (!mounted) return;
-    setState(() {
-      if (sh.isNotEmpty) {
-        _allShorts = sh;
-        _shorts = sh.sublist(0, sh.length < _batch ? sh.length : _batch);
+  String _splitArtistFromTitle(String rawTitle, String fallbackAuthor) {
+    final clean = _cleanVideoTitle(rawTitle);
+    for (final sep in [' - ', ' – ', ' — ', ' | ']) {
+      final idx = clean.indexOf(sep);
+      if (idx > 0 && idx < clean.length - 1) {
+        final left = clean.substring(0, idx).trim();
+        if (left.isNotEmpty) return left;
       }
-      _loading = false;
-    });
-    await _saveCatalog();
+    }
+    final author = _decodeHtmlEntities(fallbackAuthor).trim();
+    return author.isNotEmpty ? author : 'YouTube';
   }
 
+  Future<List<KMTrack>> _fetchYtPlaylistTracks(
+    String playlistId,
+    String category, {
+    int limit = 12,
+  }) async {
+    final cleanId = playlistId.trim();
+    if (cleanId.isEmpty) return [];
+
+    if (_ytKey.trim().isNotEmpty) {
+      try {
+        final pr = await http
+            .get(Uri.parse(
+                'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=$cleanId&maxResults=$limit&key=${_ytKey.trim()}'))
+            .timeout(const Duration(seconds: 6));
+        if (pr.statusCode == 200) {
+          final items = (json.decode(pr.body)['items'] as List?) ?? [];
+          final list = <KMTrack>[];
+          for (final it in items) {
+            final sn = (it['snippet'] as Map?) ?? {};
+            final vid = sn['resourceId']?['videoId']?.toString().trim() ?? '';
+            final rawTitle = '${sn['title'] ?? ''}'.trim();
+            if (vid.length != 11 ||
+                rawTitle.isEmpty ||
+                rawTitle.toLowerCase() == 'private video' ||
+                rawTitle.toLowerCase() == 'deleted video') {
+              continue;
+            }
+            final owner =
+                '${sn['videoOwnerChannelTitle'] ?? sn['channelTitle'] ?? 'YouTube'}'
+                    .trim();
+            final thumbs = (sn['thumbnails'] as Map?) ?? {};
+            final cover =
+                '${thumbs['high']?['url'] ?? thumbs['medium']?['url'] ?? thumbs['default']?['url'] ?? 'https://i.ytimg.com/vi/$vid/hqdefault.jpg'}';
+            list.add(KMTrack(
+              title: _cleanVideoTitle(rawTitle),
+              artist: _splitArtistFromTitle(rawTitle, owner),
+              coverUrl: cover,
+              isShort: false,
+              category: category,
+              youtubeVideoId: vid,
+            ));
+          }
+          if (list.isNotEmpty) return list;
+        }
+      } catch (_) {}
+    }
+
+    try {
+      final list = <KMTrack>[];
+      await for (final v in _yt.playlists.getVideos(cleanId)) {
+        final vid = v.id.value.trim();
+        final rawTitle = v.title.trim();
+        if (vid.length != 11 || rawTitle.isEmpty) continue;
+        final cover = v.thumbnails.highResUrl.isNotEmpty
+            ? v.thumbnails.highResUrl
+            : (v.thumbnails.mediumResUrl.isNotEmpty
+                ? v.thumbnails.mediumResUrl
+                : 'https://i.ytimg.com/vi/$vid/hqdefault.jpg');
+        list.add(KMTrack(
+          title: _cleanVideoTitle(rawTitle),
+          artist: _splitArtistFromTitle(rawTitle, v.author),
+          coverUrl: cover,
+          isShort: false,
+          category: category,
+          youtubeVideoId: vid,
+        ));
+        if (list.length >= limit) break;
+      }
+      return list;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<List<KMCollectionItem>> _searchYtPlaylists(
+    String query, {
+    int limit = 6,
+  }) async {
+    final cleanQuery = query.trim();
+    if (cleanQuery.isEmpty) return [];
+
+    if (_ytKey.trim().isNotEmpty) {
+      try {
+        final r = await http
+            .get(Uri.parse(
+                'https://www.googleapis.com/youtube/v3/search?part=snippet&type=playlist&q=${Uri.encodeComponent(cleanQuery)}&maxResults=$limit&key=${_ytKey.trim()}'))
+            .timeout(const Duration(seconds: 6));
+        if (r.statusCode == 200) {
+          final items = (json.decode(r.body)['items'] as List?) ?? [];
+          final out = <KMCollectionItem>[];
+          for (final it in items) {
+            final pid = it['id']?['playlistId']?.toString().trim() ?? '';
+            final sn = (it['snippet'] as Map?) ?? {};
+            final title = _cleanVideoTitle('${sn['title'] ?? ''}');
+            if (pid.isEmpty || title.isEmpty) continue;
+            final thumbs = (sn['thumbnails'] as Map?) ?? {};
+            final cover =
+                '${thumbs['high']?['url'] ?? thumbs['medium']?['url'] ?? thumbs['default']?['url'] ?? ''}';
+            out.add(KMCollectionItem(
+              id: pid,
+              title: title,
+              subtitle:
+                  '${sn['channelTitle'] ?? 'Playlist YouTube'}'.trim(),
+              coverUrl: cover,
+              type: KMCollectionType.playlist,
+            ));
+          }
+          if (out.isNotEmpty) return out;
+        }
+      } catch (_) {}
+    }
+
+    try {
+      final res = await _yt.search
+          .search(cleanQuery, filter: yt.TypeFilters.playlist)
+          .timeout(const Duration(seconds: 6));
+      final out = <KMCollectionItem>[];
+      for (final item in res) {
+        if (item is yt.SearchPlaylist) {
+          final pid = item.id.value.trim();
+          final title = _cleanVideoTitle(item.title);
+          if (pid.isEmpty || title.isEmpty) continue;
+          final cover = item.thumbnails.isNotEmpty
+              ? item.thumbnails.first.url.toString()
+              : '';
+          out.add(KMCollectionItem(
+            id: pid,
+            title: title,
+            subtitle: item.author.trim().isNotEmpty
+                ? item.author.trim()
+                : 'Playlist YouTube',
+            coverUrl: cover,
+            type: KMCollectionType.playlist,
+          ));
+          if (out.length >= limit) break;
+        }
+      }
+      return out;
+    } catch (_) {
+      return [];
+    }
+  }
   Future<void> _fetchCharts({bool save = true}) async {
     if (_refreshing) return;
     if (mounted) setState(() => _refreshing = true);
     try {
-      final ts = DateTime.now().millisecondsSinceEpoch;
       var pl = _featuredPlaylists;
       var ar = _featuredArtists;
       var tr = _trendingTracks;
 
-      final r = await http
-          .get(
-            Uri.parse('https://api.deezer.com/chart?limit=20&_=$ts'),
-            headers: const {'Cache-Control': 'no-cache'},
-          )
-          .timeout(const Duration(seconds: 6));
-      if (r.statusCode == 200) {
-        final d = json.decode(r.body);
-        if (d['tracks']?['data'] is List) {
-          tr = _tracks(d['tracks']['data'], 'Músicas em Alta');
-        }
-        if (d['playlists']?['data'] is List) {
-          pl = (d['playlists']['data'] as List)
-              .where((e) => '${e['title'] ?? ''}'.trim().isNotEmpty)
-              .map((e) => KMCollectionItem(
-                    id: '${e['id'] ?? ''}',
-                    title: '${e['title']}'.trim(),
-                    subtitle: '${e['user']?['name'] ?? 'Playlist'}'.trim(),
-                    coverUrl:
-                        '${e['picture_medium'] ?? e['picture_big'] ?? ''}',
-                    type: KMCollectionType.playlist,
-                    tracklistUrl: e['tracklist']?.toString(),
-                  ))
-              .toList();
-        }
-        if (d['artists']?['data'] is List) {
-          ar = (d['artists']['data'] as List)
-              .where((e) => '${e['name'] ?? ''}'.trim().isNotEmpty)
-              .map((e) => KMCollectionItem(
-                    id: '${e['id'] ?? ''}',
-                    title: '${e['name']}'.trim(),
-                    subtitle: 'Artista em Destaque',
-                    coverUrl:
-                        '${e['picture_medium'] ?? e['picture_big'] ?? ''}',
-                    type: KMCollectionType.artist,
-                    tracklistUrl: e['tracklist']?.toString(),
-                  ))
-              .toList();
+      final featuredCols = await _searchYtPlaylists(
+        'top music hits official playlist',
+        limit: 8,
+      );
+      if (featuredCols.isNotEmpty) {
+        pl = featuredCols;
+        ar = featuredCols
+            .take(6)
+            .map((c) => KMCollectionItem(
+                  id: c.id,
+                  title: c.subtitle.isNotEmpty ? c.subtitle : c.title,
+                  subtitle: 'Curadoria YouTube',
+                  coverUrl: c.coverUrl,
+                  type: KMCollectionType.artist,
+                ))
+            .toList();
+        final topTracks = await _fetchYtPlaylistTracks(
+          featuredCols.first.id,
+          'Músicas em Alta',
+          limit: 12,
+        );
+        if (topTracks.isNotEmpty) {
+          tr = topTracks;
         }
       }
 
       final blocks = await Future.wait(_chartSections.map((sec) async {
-        final q = Uri.encodeComponent(sec['q']!);
+        final q = sec['q']!;
         final name = sec['name']!;
         var tracks = <KMTrack>[];
         var cols = <KMCollectionItem>[];
         try {
-          final res = await Future.wait([
-            http
-                .get(Uri.parse(
-                    'https://api.deezer.com/search?q=$q&order=RANKING&limit=10&_=$ts'))
-                .timeout(const Duration(seconds: 6)),
-            http
-                .get(Uri.parse(
-                    'https://api.deezer.com/search/playlist?q=$q&limit=8&_=$ts'))
-                .timeout(const Duration(seconds: 6)),
-          ]);
-          if (res[0].statusCode == 200 &&
-              json.decode(res[0].body)['data'] is List) {
-            tracks = _tracks(json.decode(res[0].body)['data'], name);
-          }
-          if (res[1].statusCode == 200 &&
-              json.decode(res[1].body)['data'] is List) {
-            cols = (json.decode(res[1].body)['data'] as List)
-                .where((e) => '${e['title'] ?? ''}'.trim().isNotEmpty)
-                .map((e) => KMCollectionItem(
-                      id: '${e['id'] ?? ''}',
-                      title: '${e['title']}'.trim(),
-                      subtitle: '${e['user']?['name'] ?? name}'.trim(),
-                      coverUrl:
-                          '${e['picture_medium'] ?? e['picture_big'] ?? ''}',
-                      type: KMCollectionType.playlist,
-                      tracklistUrl: e['tracklist']?.toString(),
-                    ))
-                .toList();
+          cols = await _searchYtPlaylists(q, limit: 6);
+          if (cols.isNotEmpty) {
+            tracks = await _fetchYtPlaylistTracks(
+              cols.first.id,
+              name,
+              limit: 10,
+            );
           }
         } catch (_) {}
         return KMTopicBlock(
@@ -887,77 +939,6 @@ class _HomeScreenState extends State<HomeScreen>
       if (save) await _saveCatalog();
     } catch (_) {
       if (mounted) setState(() => _refreshing = false);
-    }
-  }
-
-  Future<void> _saveCatalog() => _cache.write({
-        'shorts': _allShorts.map((e) => e.toJson()).toList(),
-        'playlists': _featuredPlaylists.map((e) => e.toJson()).toList(),
-        'artists': _featuredArtists.map((e) => e.toJson()).toList(),
-        'trending': _trendingTracks.map((e) => e.toJson()).toList(),
-        'blocks': _blocks.map((e) => e.toJson()).toList(),
-      });
-
-  Future<void> _saveFavs() => _cache.write({
-        'favTracks': _favTracks.map((e) => e.toJson()).toList(),
-        'favAlbums': _favAlbums.map((e) => e.toJson()).toList(),
-      });
-
-  Future<void> _savePlaybackCache() => _cache.write({
-        'idCache': _idCache,
-        'streamCache': _streamCache,
-        'heardTracks': _heardTracks.take(40).map((e) => e.toJson()).toList(),
-      });
-
-  void _recordHeardTrack(KMTrack t) {
-    _heardTracks.removeWhere((x) => x.favKey == t.favKey);
-    _heardTracks.insert(0, t);
-    if (_heardTracks.length > 40) {
-      _heardTracks.removeRange(40, _heardTracks.length);
-    }
-    unawaited(_savePlaybackCache());
-  }
-
-  bool _isFavTrack(KMTrack t) => _favTracks.any((x) => x.favKey == t.favKey);
-
-  void _toggleFavTrack(KMTrack t) {
-    setState(() {
-      final i = _favTracks.indexWhere((x) => x.favKey == t.favKey);
-      if (i >= 0) {
-        _favTracks.removeAt(i);
-      } else {
-        _favTracks.insert(0, t);
-      }
-    });
-    _saveFavs();
-  }
-
-  bool _isFavAlbum(KMCollectionItem a) =>
-      _favAlbums.any((x) => x.favKey == a.favKey);
-
-  void _toggleFavAlbum(KMCollectionItem a) {
-    setState(() {
-      final i = _favAlbums.indexWhere((x) => x.favKey == a.favKey);
-      if (i >= 0) {
-        _favAlbums.removeAt(i);
-      } else {
-        _favAlbums.insert(0, a);
-      }
-    });
-    _saveFavs();
-  }
-
-  void _onScroll() {
-    if (_tab != 0 || !_scrollCtrl.hasClients || _loadingMore) return;
-    if (_scrollCtrl.position.pixels >=
-            _scrollCtrl.position.maxScrollExtent - 240 &&
-        _shorts.length < _allShorts.length) {
-      setState(() {
-        _loadingMore = true;
-        final next = (_shorts.length + _batch).clamp(0, _allShorts.length);
-        _shorts = _allShorts.sublist(0, next);
-        _loadingMore = false;
-      });
     }
   }
 
@@ -1140,32 +1121,24 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _openCollection(KMCollectionItem item) async {
     var tracks = <KMTrack>[];
     try {
-      final url = (item.tracklistUrl != null && item.tracklistUrl!.isNotEmpty)
-          ? item.tracklistUrl!
-          : (item.type == KMCollectionType.playlist
-              ? 'https://api.deezer.com/playlist/${item.id}/tracks?limit=25'
-              : item.type == KMCollectionType.artist
-                  ? 'https://api.deezer.com/artist/${item.id}/top?limit=25'
-                  : 'https://api.deezer.com/album/${item.id}/tracks?limit=25');
-      final r =
-          await http.get(Uri.parse(url)).timeout(const Duration(seconds: 6));
-      if (r.statusCode == 200) {
-        final data = json.decode(r.body)['data'];
-        if (data is List) {
-          tracks = data
-              .where((x) => '${x['title'] ?? ''}'.trim().isNotEmpty)
-              .map((x) => KMTrack(
-                    title: '${x['title']}'.trim(),
-                    artist:
-                        '${x['artist']?['name'] ?? (item.type == KMCollectionType.artist ? item.title : item.subtitle)}'
-                            .trim(),
-                    coverUrl:
-                        '${x['album']?['cover_medium'] ?? x['album']?['cover_big'] ?? item.coverUrl}',
-                    previewUrl: x['preview']?.toString(),
-                    isShort: false,
-                    category: item.title,
-                  ))
-              .toList();
+      if (item.id.trim().isNotEmpty) {
+        tracks = await _fetchYtPlaylistTracks(
+          item.id,
+          item.title,
+          limit: 20,
+        );
+      }
+      if (tracks.isEmpty) {
+        final found = await _searchYtPlaylists(
+          '${item.title} ${item.subtitle}',
+          limit: 1,
+        );
+        if (found.isNotEmpty) {
+          tracks = await _fetchYtPlaylistTracks(
+            found.first.id,
+            item.title,
+            limit: 20,
+          );
         }
       }
     } catch (_) {}
@@ -1260,164 +1233,56 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<String?> _resolveStreamUrl(KMTrack t) async {
-    // Shorts mantêm o fluxo original intacto
-    if (t.isShort) {
-      var vid = t.youtubeVideoId;
-      final queryKey =
-          '${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}';
-      if (vid == null || vid.isEmpty) {
-        vid = _idCache[queryKey];
-      }
-      if (vid == null || vid.isEmpty) {
-        try {
-          final cleanTitle = _cleanQuery(t.title);
-          final cleanArtist = _cleanQuery(t.artist);
-          final res = await _yt.search
-              .search('$cleanTitle $cleanArtist short')
-              .timeout(const Duration(seconds: 4));
-          if (res.isNotEmpty) {
-            vid = res.first.id.value;
-            _idCache[queryKey] = vid;
-            t.youtubeVideoId = vid;
-          }
-        } catch (_) {}
-      }
-      if (vid == null || vid.isEmpty) return null;
-      t.youtubeVideoId = vid;
-
-      final cachedUrl = _streamCache[vid];
-      if (cachedUrl != null && cachedUrl.isNotEmpty) {
-        return cachedUrl;
-      }
-
-      try {
-        final man = await _yt.videos.streamsClient
-            .getManifest(vid)
-            .timeout(const Duration(seconds: 5));
-
-        final muxedStreams = man.muxed.sortByVideoQuality();
-        String? url;
-        if (muxedStreams.isNotEmpty) {
-          url = muxedStreams.first.url.toString();
-        } else if (man.audioOnly.isNotEmpty) {
-          url = man.audioOnly.withHighestBitrate().url.toString();
-        }
-
-        if (url != null && url.isNotEmpty) {
-          _streamCache[vid] = url;
-          unawaited(_savePlaybackCache());
-          return url;
-        }
-      } catch (_) {}
-      return null;
-    }
-
-    // Para músicas vindas da Deezer: tenta stream direto rápido (Piped / Invidious / YT)
-    // e garante fallback imediato para o preview MP3 direto da Deezer sem ficar em buffering.
+    var vid = t.youtubeVideoId;
     final queryKey =
         '${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}';
-    final cleanTitle = _cleanQuery(t.title);
-    final cleanArtist = _cleanQuery(t.artist);
-    final searchTerm = '$cleanArtist $cleanTitle';
-
-    // 1) Tenta endpoints alternativos leves (Piped / Invidious) com timeout curto
-    final altMirrors = [
-      'https://pipedapi.kavin.rocks',
-      'https://pipedapi.adminforge.de',
-      'https://inv.nadeko.net',
-    ];
-
-    for (final base in altMirrors) {
+    if (vid == null || vid.isEmpty) {
+      vid = _idCache[queryKey];
+    }
+    if (vid == null || vid.isEmpty) {
       try {
-        if (base.contains('pipedapi')) {
-          final r = await http
-              .get(Uri.parse(
-                  '$base/search?q=${Uri.encodeComponent(searchTerm)}&filter=videos'))
-              .timeout(const Duration(seconds: 3));
-          if (r.statusCode == 200) {
-            final data = json.decode(r.body);
-            final items = (data['items'] as List?) ?? [];
-            for (final it in items) {
-              final rawUrl = (it['url'] ?? '').toString();
-              final match = RegExp(r'v=([A-Za-z0-9_-]{11})').firstMatch(rawUrl);
-              final vid = match?.group(1) ?? '';
-              if (vid.length == 11) {
-                t.youtubeVideoId = vid;
-                _idCache[queryKey] = vid;
-                final wr = await http
-                    .get(Uri.parse('$base/streams/$vid'))
-                    .timeout(const Duration(seconds: 3));
-                if (wr.statusCode == 200) {
-                  final wData = json.decode(wr.body);
-                  final vidStreams = (wData['videoStreams'] as List?) ?? [];
-                  for (final vs in vidStreams) {
-                    final vUrl = (vs['url'] ?? '').toString();
-                    final mime = (vs['mimeType'] ?? '').toString();
-                    if (vUrl.startsWith('http') &&
-                        (mime.contains('mp4') || vUrl.contains('mp4'))) {
-                      _streamCache[vid] = vUrl;
-                      unawaited(_savePlaybackCache());
-                      return vUrl;
-                    }
-                  }
-                }
-                break;
-              }
-            }
-          }
-        } else {
-          final r = await http
-              .get(Uri.parse(
-                  '$base/api/v1/search?q=${Uri.encodeComponent(searchTerm)}&type=video'))
-              .timeout(const Duration(seconds: 3));
-          if (r.statusCode == 200) {
-            final items = json.decode(r.body);
-            if (items is List && items.isNotEmpty) {
-              final vid = (items.first['videoId'] ?? '').toString();
-              if (vid.length == 11) {
-                t.youtubeVideoId = vid;
-                _idCache[queryKey] = vid;
-                final vr = await http
-                    .get(Uri.parse('$base/api/v1/videos/$vid'))
-                    .timeout(const Duration(seconds: 3));
-                if (vr.statusCode == 200) {
-                  final vData = json.decode(vr.body);
-                  final fmtStreams = (vData['formatStreams'] as List?) ?? [];
-                  for (final fs in fmtStreams) {
-                    final fUrl = (fs['url'] ?? '').toString();
-                    if (fUrl.startsWith('http')) {
-                      _streamCache[vid] = fUrl;
-                      unawaited(_savePlaybackCache());
-                      return fUrl;
-                    }
-                  }
-                }
-              }
-            }
-          }
+        final cleanTitle = _cleanQuery(t.title);
+        final cleanArtist = _cleanQuery(t.artist);
+        final query = t.isShort
+            ? '$cleanTitle $cleanArtist short'
+            : '$cleanArtist $cleanTitle official video';
+        final res = await _yt.search
+            .search(query)
+            .timeout(const Duration(seconds: 4));
+        if (res.isNotEmpty) {
+          vid = res.first.id.value;
+          _idCache[queryKey] = vid;
+          t.youtubeVideoId = vid;
         }
       } catch (_) {}
     }
+    if (vid == null || vid.isEmpty) return null;
+    t.youtubeVideoId = vid;
 
-    // 2) Fallback direto para o áudio MP3 da Deezer (abre rápido sem travar em buffering)
-    if (t.previewUrl != null && t.previewUrl!.trim().isNotEmpty) {
-      return t.previewUrl!.trim();
+    final cachedUrl = _streamCache[vid];
+    if (cachedUrl != null && cachedUrl.isNotEmpty) {
+      return cachedUrl;
     }
 
     try {
-      final dr = await http
-          .get(Uri.parse(
-              'https://api.deezer.com/search?q=${Uri.encodeComponent(searchTerm)}&limit=1'))
-          .timeout(const Duration(seconds: 4));
-      if (dr.statusCode == 200) {
-        final list = json.decode(dr.body)['data'] as List?;
-        if (list != null && list.isNotEmpty) {
-          final pUrl = list.first['preview']?.toString() ?? '';
-          if (pUrl.isNotEmpty) return pUrl;
-        }
+      final man = await _yt.videos.streamsClient
+          .getManifest(vid)
+          .timeout(const Duration(seconds: 5));
+
+      final muxedStreams = man.muxed.sortByVideoQuality();
+      String? url;
+      if (muxedStreams.isNotEmpty) {
+        url = muxedStreams.first.url.toString();
+      } else if (man.audioOnly.isNotEmpty) {
+        url = man.audioOnly.withHighestBitrate().url.toString();
+      }
+
+      if (url != null && url.isNotEmpty) {
+        _streamCache[vid] = url;
+        unawaited(_savePlaybackCache());
+        return url;
       }
     } catch (_) {}
-
     return null;
   }
 
