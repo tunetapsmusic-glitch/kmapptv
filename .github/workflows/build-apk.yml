@@ -1,5 +1,5 @@
 name: Build KM APK
-     
+
 on:
   push:
     branches: [ "main" ]
@@ -50,6 +50,34 @@ jobs:
           with open(manifest_path, "w", encoding="utf-8") as f:
               f.write(content)
           '
+
+      - name: Preparar imagem do logo e ícones Android
+        run: |
+          TARGET_IMG="Screenshot 2026-12-01 23.57.12.png"
+          ALT_IMG="Screenshot 2026-12-01 23.57.12_2.png"
+          FOUND=""
+
+          for cand in "$TARGET_IMG" "$ALT_IMG" "assets/images/$TARGET_IMG" "assets/images/$ALT_IMG"; do
+            if [ -f "$cand" ]; then
+              FOUND="$cand"
+              break
+            fi
+          done
+
+          if [ -n "$FOUND" ]; then
+            if [ "$FOUND" != "$TARGET_IMG" ]; then
+              cp "$FOUND" "$TARGET_IMG"
+            fi
+            rm -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher*.xml
+            for dir in android/app/src/main/res/mipmap-*; do
+              mkdir -p "$dir"
+              cp "$TARGET_IMG" "$dir/ic_launcher.png"
+              cp "$TARGET_IMG" "$dir/ic_launcher_round.png"
+            done
+            echo "Imagem aplicada com sucesso a partir de: $FOUND"
+          else
+            echo "AVISO: Imagem do logo nao encontrada no repositorio."
+          fi
 
       - name: Install dependencies
         run: flutter pub get
