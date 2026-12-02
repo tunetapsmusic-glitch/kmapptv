@@ -560,10 +560,6 @@ Widget _tvExitBtn(VoidCallback onTap) => _CardBtn(
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  // Reutiliza capas e miniaturas recentes sem aumentar pedidos de rede.
-  PaintingBinding.instance.imageCache
-    ..maximumSize = 400
-    ..maximumSizeBytes = 80 * 1024 * 1024;
   SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.landscapeLeft,
@@ -1319,7 +1315,6 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _savePlaybackCache() => _cache.write({
         'idCache': _idCache,
-        'streamCache': _streamCache,
         'heardTracks': _heardTracks.take(40).map((e) => e.toJson()).toList(),
       });
 
@@ -1388,15 +1383,17 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<String> _fetchShortTitleFromOEmbed(String videoId) async {
     try {
-      final res = await http
-          .get(Uri.parse(
-              'https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=$videoId&format=json'))
-          .timeout(const Duration(seconds: 5));
-      if (res.statusCode == 200) {
-        final data = json.decode(res.body);
-        final title =
-            _decodeHtmlEntities((data['title'] ?? '').toString()).trim();
-        if (title.isNotEmpty && title.toLowerCase() != 'youtube') return title;
+      final uri = Uri.https('www.youtube.com', '/oembed', {
+        'url': 'https://www.youtube.com/watch?v=$videoId',
+        'format': 'json',
+      });
+      final response = await http.get(uri).timeout(const Duration(seconds: 5));
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        final title = _decodeHtmlEntities('${data['title'] ?? ''}').trim();
+        if (title.isNotEmpty && title.toLowerCase() != 'youtube') {
+          return title;
+        }
       }
     } catch (_) {}
     return '';
@@ -1542,8 +1539,6 @@ class _HomeScreenState extends State<HomeScreen>
               .timeout(const Duration(seconds: 3));
           if (meta.title.trim().isNotEmpty) return meta.title.trim();
         } catch (_) {}
-        final oembedTitle = await _fetchShortTitleFromOEmbed(id);
-        if (oembedTitle.isNotEmpty) return oembedTitle;
         return _fetchShortTitleFromWatch(id);
       }));
 
@@ -1559,39 +1554,12 @@ class _HomeScreenState extends State<HomeScreen>
         ));
       }
     }
-    // Corrige títulos vazios/IDs devolvidos por alguns uploads na API.
+    // Recupera títulos que a API devolveu vazios ou apenas como IDs.
+    // Limita a 20 pedidos paralelos para não atrasar o carregamento dos Shorts.
     final missingTitles = out
-        .where((t) =>
-            t.title.trim().isEmpty ||
-            RegExp(r' · Short #\d+$').hasMatch(t.title))
-        .take(16)
-        .toList();
-    // Pedidos em paralelo para não atrasar o carregamento inicial dos Shorts.
-    final repairedTitles = await Future.wait(missingTitles.map((track) async {
-      final id = track.youtubeVideoId;
-      if (id == null || id.isEmpty) return '';
-      return _fetchShortTitleFromOEmbed(id);
-    }));
-    for (var i = 0; i < missingTitles.length; i++) {
-      final resolvedTitle = repairedTitles[i];
-      if (resolvedTitle.isEmpty) continue;
-      final track = missingTitles[i];
-      final index = out.indexOf(track);
-      if (index >= 0) {
-        out[index] = KMTrack(
-          title: resolvedTitle,
-          artist: track.artist,
-          coverUrl: track.coverUrl,
-          isShort: true,
-          category: track.category,
-          youtubeVideoId: track.youtubeVideoId,
-        );
-      }
-    }
-    return out;
-  }
-
-  Future<void> _openCollection(KMCollectionItem item) async {
+        .where((track) =>
+            track.title.trim().isEmpty ||
+            RegExp(r' · Short #\\d+(KMCollectionItem item) async {
     var tracks = <KMTrack>[];
     try {
       // As playlists da aba Charts vêm do Deezer; carregar a tracklist real.
@@ -1880,8 +1848,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _prefetchNext(List<KMTrack> list, int idx) {
-    // Antecipar a resolução das próximas duas faixas reduz pausas entre músicas.
-    // URLs assinados do YouTube ficam apenas em memória porque expiram.
+    // Prepara as duas próximas faixas sem guardar URLs assinados em disco.
     for (var offset = 1; offset <= 2; offset++) {
       final nextIdx = idx + offset;
       if (nextIdx >= 0 && nextIdx < list.length) {
@@ -3478,20 +3445,27 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 }
-).hasMatch(t.title));
-    for (final track in missingTitles.toList()) {
+).hasMatch(track.title))
+        .take(20)
+        .toList();
+    final recoveredTitles = await Future.wait(missingTitles.map((track) async {
       final id = track.youtubeVideoId;
-      if (id == null || id.isEmpty) continue;
-      final resolvedTitle = await _fetchShortTitleFromOEmbed(id);
-      if (resolvedTitle.isNotEmpty) {
-        final index = out.indexOf(track);
+      if (id == null || id.isEmpty) return '';
+      return _fetchShortTitleFromOEmbed(id);
+    }));
+    for (var i = 0; i < missingTitles.length; i++) {
+      final title = recoveredTitles[i];
+      if (title.isEmpty) continue;
+      final track = missingTitles[i];
+      final index = out.indexOf(track);
+      if (index >= 0) {
         out[index] = KMTrack(
-          title: resolvedTitle,
+          title: title,
           artist: track.artist,
           coverUrl: track.coverUrl,
           isShort: true,
           category: track.category,
-          youtubeVideoId: id,
+          youtubeVideoId: track.youtubeVideoId,
         );
       }
     }
