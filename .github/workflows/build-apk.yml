@@ -51,33 +51,70 @@ jobs:
               f.write(content)
           '
 
-      - name: Preparar imagem do logo e ícones Android
+      - name: Gerar ícone AMOLED preto com KM a branco
         run: |
-          TARGET_IMG="Screenshot 2026-12-01 23.57.12.png"
-          ALT_IMG="Screenshot 2026-12-01 23.57.12_2.png"
-          FOUND=""
+          python3 -c '
+          import os
+          from PIL import Image, ImageDraw, ImageFont
 
-          for cand in "$TARGET_IMG" "$ALT_IMG" "assets/images/$TARGET_IMG" "assets/images/$ALT_IMG"; do
-            if [ -f "$cand" ]; then
-              FOUND="$cand"
-              break
-            fi
-          done
+          mipmap_sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
 
-          if [ -n "$FOUND" ]; then
-            if [ "$FOUND" != "$TARGET_IMG" ]; then
-              cp "$FOUND" "$TARGET_IMG"
-            fi
-            rm -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher*.xml
-            for dir in android/app/src/main/res/mipmap-*; do
-              mkdir -p "$dir"
-              cp "$TARGET_IMG" "$dir/ic_launcher.png"
-              cp "$TARGET_IMG" "$dir/ic_launcher_round.png"
-            done
-            echo "Imagem aplicada com sucesso a partir de: $FOUND"
-          else
-            echo "AVISO: Imagem do logo nao encontrada no repositorio."
-          fi
+          adaptive_dir = "android/app/src/main/res/mipmap-anydpi-v26"
+          if os.path.isdir(adaptive_dir):
+              for fname in os.listdir(adaptive_dir):
+                  if fname.startswith("ic_launcher") and fname.endswith(".xml"):
+                      os.remove(os.path.join(adaptive_dir, fname))
+
+          font_paths = [
+              "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+              "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+          ]
+          chosen_font = None
+          for fp in font_paths:
+              if os.path.exists(fp):
+                  chosen_font = fp
+                  break
+
+          canvas_px = 1024
+          for folder, px in mipmap_sizes.items():
+              out_dir = os.path.join("android/app/src/main/res", folder)
+              os.makedirs(out_dir, exist_ok=True)
+
+              base = Image.new("RGB", (canvas_px, canvas_px), (0, 0, 0))
+              draw = ImageDraw.Draw(base)
+
+              font_size = 520
+              if chosen_font:
+                  font = ImageFont.truetype(chosen_font, font_size)
+                  bbox = draw.textbbox((0, 0), "KM", font=font)
+                  tw = bbox[2] - bbox[0]
+                  max_w = canvas_px * 0.78
+                  if tw > 0:
+                      font_size = int(font_size * (max_w / tw))
+                      font = ImageFont.truetype(chosen_font, font_size)
+              else:
+                  font = ImageFont.load_default()
+
+              bbox = draw.textbbox((0, 0), "KM", font=font)
+              tw = bbox[2] - bbox[0]
+              th = bbox[3] - bbox[1]
+              x = (canvas_px - tw) / 2 - bbox[0]
+              y = (canvas_px - th) / 2 - bbox[1]
+
+              draw.text((x, y), "KM", fill=(255, 255, 255), font=font)
+
+              resized = base.resize((px, px), Image.Resampling.LANCZOS)
+              resized.save(os.path.join(out_dir, "ic_launcher.png"), format="PNG", optimize=True)
+              resized.save(os.path.join(out_dir, "ic_launcher_round.png"), format="PNG", optimize=True)
+
+          print("Ícones AMOLED KM gerados com sucesso.")
+          '
 
       - name: Install dependencies
         run: flutter pub get
