@@ -542,31 +542,6 @@ Widget _subBtn(VoidCallback onTap, {bool compact = false}) => Material(
       ),
     );
 
-Widget _tvExitBtn(VoidCallback onTap) => _CardBtn(
-      radius: 22,
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: kCardDark,
-          borderRadius: BorderRadius.circular(22),
-        ),
-        child: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.power_settings_new_rounded,
-                color: kBlueSoft, size: 16),
-            SizedBox(width: 5),
-            Text('Sair',
-                style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700)),
-          ],
-        ),
-      ),
-    );
-
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   // Limite previsível para a cache de imagens: evita crescimento excessivo
@@ -2019,15 +1994,6 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  Future<void> _exitTvApp() async {
-    _closePlayer();
-    try {
-      await SystemNavigator.pop();
-    } catch (_) {}
-    if (Platform.isAndroid) {
-      exit(0);
-    }
-  }
 
   String _fmt(Duration d) {
     final s = d.inSeconds < 0 ? 0 : d.inSeconds;
