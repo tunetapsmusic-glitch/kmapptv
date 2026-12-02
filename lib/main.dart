@@ -1562,7 +1562,7 @@ class _HomeScreenState extends State<HomeScreen>
     // Corrige títulos vazios/IDs devolvidos por alguns uploads na API.
     final missingTitles = out.where((t) =>
         t.title.trim().isEmpty ||
-        RegExp(r'^Kabana Master Music · Short #\\d+').hasMatch(t.title));
+        RegExp(r'^Kabana Master Music · Short #\d+').hasMatch(t.title));
     for (final track in missingTitles.toList()) {
       final id = track.youtubeVideoId;
       if (id == null || id.isEmpty) continue;
