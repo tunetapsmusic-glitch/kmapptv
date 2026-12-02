@@ -1690,7 +1690,7 @@ class _HomeScreenState extends State<HomeScreen>
     return _cleanQuery(value)
         .toLowerCase()
         .replaceAll(RegExp(r'[^a-z0-9 ]'), ' ')
-        .replaceAll(RegExp(r'\\s+'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
   }
 
