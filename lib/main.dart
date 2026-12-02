@@ -1360,7 +1360,6 @@ class _HomeScreenState extends State<HomeScreen>
       }
     });
     if (idx == 1) _fetchCharts();
-    if (idx == 0 && _homeBlocks.isEmpty) _fetchHome();
   }
 
   Future<String> _fetchShortTitleFromWatch(String videoId) async {
@@ -2291,14 +2290,6 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
               );
             },
-          ),
-        if (_shorts.length < _allShorts.length)
-          Align(
-            alignment: Alignment.center,
-            child: TextButton(
-              onPressed: _loadMoreShorts,
-              child: const Text('Ver mais Shorts'),
-            ),
           ),
       ],
     );
