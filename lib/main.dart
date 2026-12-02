@@ -159,7 +159,7 @@ class _AppCache {
     }
   }
 
-  Future> read() async {
+  Future read() async {
     try {
       final f = await _file();
       if (f != null && await f.exists()) {
