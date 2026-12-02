@@ -1880,38 +1880,8 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  Future<String?> _resolveAudioUrl(KMTrack t, {bool forceRefresh = false}) async {
-    var vid = t.youtubeVideoId;
-    final queryKey = '${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}';
-    if (vid == null || vid.isEmpty) vid = _idCache[queryKey];
-    if (vid == null || vid.isEmpty) {
-      vid = await _findMatchingVideoId(t).timeout(const Duration(seconds: 24), onTimeout: () => null);
-      if (vid != null && vid.isNotEmpty) {
-        _idCache[queryKey] = vid;
-        t.youtubeVideoId = vid;
-      }
-    }
-    if (vid == null || vid.isEmpty) return null;
-    t.youtubeVideoId = vid;
-    if (!forceRefresh && _audioStreamCache.containsKey(vid)) return _audioStreamCache[vid];
-    try {
-      final manifest = await _yt.videos.streamsClient.getManifest(vid).timeout(const Duration(seconds: 18));
-      final audio = manifest.audioOnly.sortByBitrate();
-      if (audio.isEmpty) return null;
-      final url = audio.first.url.toString();
-      _audioStreamCache[vid] = url;
-      if (_audioStreamCache.length > 30) _audioStreamCache.remove(_audioStreamCache.keys.first);
-      return url;
-    } catch (error, stackTrace) {
-      debugPrint('[KM audio] Audio stream manifest failed for $vid: $error');
-      debugPrintStack(stackTrace: stackTrace);
-      _audioStreamCache.remove(vid);
-      return null;
-    }
-  }
-
   void _prefetchNext(List<KMTrack> list, int idx) {
-    // Prepara as duas próximas faixas sem guardar URLs assinados em disco.
+    // Resolve antecipadamente apenas os IDs dos próximos vídeos.
     for (var offset = 1; offset <= 2; offset++) {
       final nextIdx = idx + offset;
       if (nextIdx >= 0 && nextIdx < list.length) {
