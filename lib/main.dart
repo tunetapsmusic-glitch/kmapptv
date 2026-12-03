@@ -204,11 +204,12 @@ List<Color> _mediaPalette(String seed) {
 }
 
 List<Color> _bluePalette(String seed) {
+  // Identidade KM: preto profundo com variações discretas de vermelho.
   const list = [
-    [Color(0xFF00A8FF), Color(0xFF0052D4), Color(0xFF041326)],
-    [Color(0xFF00C6FF), Color(0xFF0072FF), Color(0xFF031021)],
-    [Color(0xFF38BDF8), Color(0xFF1D4ED8), Color(0xFF051229)],
-    [Color(0xFF0284C7), Color(0xFF0F172A), Color(0xFF000814)],
+    [Color(0xFFE50935), Color(0xFF690018), Color(0xFF090306)],
+    [Color(0xFFFF334F), Color(0xFF8A1028), Color(0xFF080204)],
+    [Color(0xFFB90D2B), Color(0xFF4A0718), Color(0xFF050203)],
+    [Color(0xFFFF526B), Color(0xFF5C0018), Color(0xFF080304)],
   ];
   if (seed.trim().isEmpty) return list.first;
   var h = 0;
@@ -666,6 +667,7 @@ class _HomeScreenState extends State<HomeScreen>
   int _playSeq = 0;
   final ScrollController _relatedTracksScroll = ScrollController();
   bool _queueShuffled = false;
+  List<KMTrack>? _originalQueue;
 
   bool _loading = true;
   bool _refreshing = false;
@@ -829,16 +831,21 @@ class _HomeScreenState extends State<HomeScreen>
         _loading = false;
       });
     }
-    await _loadAll(showSpin: !hasCachedData);
+    if (mounted) setState(() => _loading = false);
+    // Não bloquear o primeiro ecrã à espera das APIs; usar cache se existir
+    // e atualizar os conteúdos assim que as respostas chegarem.
+    unawaited(_loadAll(showSpin: false));
   }
 
   Future<void> _loadAll({bool showSpin = false}) async {
     if (showSpin && mounted) setState(() => _loading = true);
     try {
-      // A Home/Charts refresh no longer fetches Shorts; they are removed from the music experience.
-      await _fetchCharts(save: false).timeout(
-        const Duration(seconds: 25), onTimeout: () {});
-      await _loadSpotlightPlaylist();
+      // Pedidos independentes em paralelo: reduzir o tempo do primeiro arranque.
+      await Future.wait([
+        _fetchCharts(save: false).timeout(
+          const Duration(seconds: 25), onTimeout: () {}),
+        _loadSpotlightPlaylist(),
+      ]);
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -865,10 +872,14 @@ class _HomeScreenState extends State<HomeScreen>
       );
       final tracks = await _fetchDeezerCollectionTracks(playlist, limit: 10);
       if (!mounted) return;
+      final readyTracks = tracks.take(10).toList();
       setState(() {
         _spotlightPlaylist = playlist;
-        _spotlightTracks = tracks.take(10).toList();
+        _spotlightTracks = readyTracks;
       });
+      // Antecipar a primeira faixa em segundo plano para que o primeiro toque
+      // não tenha de esperar pela pesquisa e resolução do stream.
+      if (readyTracks.isNotEmpty) _prefetchNext(readyTracks, -1);
     } catch (_) {}
   }
 
@@ -2047,27 +2058,29 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _prefetchNext(List<KMTrack> list, int idx) {
-    // Pré-carregar apenas o ID da próxima faixa. Não pedir manifest/stream
-    // enquanto o vídeo atual está a arrancar ou a consumir largura de banda.
+    // Preparar ID e manifesto (pedido pequeno), nunca descarregar o vídeo
+    // seguinte antecipadamente. Assim a troca de faixa já tem o stream pronto.
     final nextIdx = idx + 1;
     if (nextIdx < 0 || nextIdx >= list.length) return;
     unawaited(() async {
       final next = list[nextIdx];
-      if ((next.youtubeVideoId ?? '').isNotEmpty) return;
       final key =
           '${next.title.toLowerCase().trim()}__${next.artist.toLowerCase().trim()}';
-      final cachedId = _idCache[key];
-      if (cachedId != null && cachedId.isNotEmpty) {
-        next.youtubeVideoId = cachedId;
-        return;
-      }
-      try {
-        final id = await _findMatchingVideoId(next);
-        if (id != null && id.isNotEmpty && mounted) {
-          _idCache[key] = id;
-          next.youtubeVideoId = id;
-          unawaited(_savePlaybackCache());
+      var id = (next.youtubeVideoId ?? '').trim();
+      if (id.isEmpty) id = (_idCache[key] ?? '').trim();
+      if (id.isEmpty) {
+        try {
+          id = (await _findMatchingVideoId(next) ?? '').trim();
+        } catch (_) {
+          id = '';
         }
+      }
+      if (id.isEmpty || !mounted) return;
+      next.youtubeVideoId = id;
+      _idCache[key] = id;
+      unawaited(_savePlaybackCache());
+      try {
+        await _resolveStreamUrl(next);
       } catch (_) {}
     }());
   }
@@ -2075,12 +2088,25 @@ class _HomeScreenState extends State<HomeScreen>
   void _shuffleRelatedTracks() {
     if (_queue.length < 3 || _qIdx < 0 || _qIdx >= _queue.length - 1) return;
 
+    if (_queueShuffled && _originalQueue != null) {
+      final restored = _originalQueue!;
+      final restoredIndex = restored.indexWhere((t) => t.favKey == _cur?.favKey);
+      setState(() {
+        _queue = restored;
+        _qIdx = restoredIndex >= 0 ? restoredIndex : _qIdx;
+        _queueShuffled = false;
+        _originalQueue = null;
+      });
+      _prefetchNext(_queue, _qIdx);
+      return;
+    }
+
+    final original = List<KMTrack>.from(_queue);
     final shuffled = List<KMTrack>.from(_queue);
     final firstUpcoming = _qIdx + 1;
     final random = math.Random();
 
-    // Mantém as faixas já ouvidas e a música atual no mesmo lugar.
-    // Só mistura as próximas faixas para preservar a reprodução atual.
+    // Mantém as faixas já ouvidas e a atual; mistura apenas as seguintes.
     for (var i = shuffled.length - 1; i > firstUpcoming; i--) {
       final j = firstUpcoming + random.nextInt(i - firstUpcoming + 1);
       final item = shuffled[i];
@@ -2089,6 +2115,7 @@ class _HomeScreenState extends State<HomeScreen>
     }
 
     setState(() {
+      _originalQueue = original;
       _queue = shuffled;
       _queueShuffled = true;
     });
@@ -2098,10 +2125,15 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _playAt(List<KMTrack> list, int idx,
       {String? title, KMCollectionItem? collection}) async {
     if (idx < 0 || idx >= list.length) return;
+    final keepShuffle = identical(list, _queue) && _queueShuffled;
     final seq = ++_playSeq;
     _advancingOnEnd = false;
     final track = list[idx];
     setState(() {
+      if (!keepShuffle) {
+        _queueShuffled = false;
+        _originalQueue = null;
+      }
       _queue = list;
       _qIdx = idx;
       _cur = track;
@@ -2119,7 +2151,6 @@ class _HomeScreenState extends State<HomeScreen>
     });
 
     _recordHeardTrack(track);
-    _prefetchNext(list, idx);
     // Mantém a faixa atual visível na lista relacionada sem alterar a ordem da fila.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_relatedTracksScroll.hasClients) return;
@@ -2183,19 +2214,7 @@ class _HomeScreenState extends State<HomeScreen>
           await controller.play().timeout(const Duration(seconds: 10));
           await controller.setLooping(track.isShort);
           started = true;
-
-          // Depois de o vídeo atual arrancar, resolver antecipadamente o
-          // stream da próxima música. A pesquisa do ID já é feita antes;
-          // esta etapa só pede o manifesto e não descarrega o vídeo seguinte.
-          if (!track.isShort && idx + 1 < list.length) {
-            final nextTrack = list[idx + 1];
-            Future<void>.delayed(const Duration(seconds: 2), () async {
-              if (!mounted || seq != _playSeq || _vc != controller) return;
-              try {
-                await _resolveStreamUrl(nextTrack);
-              } catch (_) {}
-            });
-          }
+          if (!track.isShort) _prefetchNext(_queue, _qIdx);
         } catch (_) {
           if (controller != null) {
             if (identical(_vc, controller)) _vc = null;
@@ -2328,26 +2347,28 @@ class _HomeScreenState extends State<HomeScreen>
                 return Container(
                   width: w,
                   margin: const EdgeInsets.only(right: 14),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(circle ? art / 2 : 18),
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        palette[0].withOpacity(0.20),
-                        palette[1].withOpacity(0.15),
-                        const Color(0xFF101014).withOpacity(0.96),
-                      ],
-                    ),
-                    border: Border.all(color: palette[0].withOpacity(0.22)),
-                    boxShadow: [
-                      BoxShadow(
-                        color: palette[0].withOpacity(0.10),
-                        blurRadius: 16,
-                        spreadRadius: 0.5,
-                      ),
-                    ],
-                  ),
+                  decoration: it.type == KMCollectionType.artist
+                      ? null
+                      : BoxDecoration(
+                          borderRadius: BorderRadius.circular(circle ? art / 2 : 18),
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              palette[0].withOpacity(0.20),
+                              palette[1].withOpacity(0.15),
+                              const Color(0xFF101014).withOpacity(0.96),
+                            ],
+                          ),
+                          border: Border.all(color: palette[0].withOpacity(0.22)),
+                          boxShadow: [
+                            BoxShadow(
+                              color: palette[0].withOpacity(0.10),
+                              blurRadius: 16,
+                              spreadRadius: 0.5,
+                            ),
+                          ],
+                        ),
                   padding: const EdgeInsets.all(7),
                   child: Column(
                     crossAxisAlignment: circle
@@ -3527,8 +3548,8 @@ class _HomeScreenState extends State<HomeScreen>
                             color: _queueShuffled ? kBlueSoft : Colors.white70,
                             size: 15),
                         const SizedBox(width: 4),
-                        const Text('Misturar',
-                            style: TextStyle(
+                        Text(_queueShuffled ? 'Aleatório ativo' : 'Misturar',
+                            style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 10,
                                 fontWeight: FontWeight.w700)),
@@ -3864,9 +3885,7 @@ class _HomeScreenState extends State<HomeScreen>
     }
     final pal = ambientTrack != null
         ? (_coverPalette ?? _mediaPalette('${ambientTrack.title}__${ambientTrack.artist}__${ambientTrack.coverUrl}'))
-        : (tv || (_tab == 0 && _homeBlocks.isNotEmpty))
-            ? _bluePalette(_homeBlocks.isNotEmpty ? _homeBlocks.first.name : 'KM')
-            : _bluePalette('km_blue_$_tab');
+        : _bluePalette('km_red_$_tab');
 
     return Scaffold(
       bottomNavigationBar: tv
