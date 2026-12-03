@@ -2897,13 +2897,18 @@ class _HomeScreenState extends State<HomeScreen>
                         ? track.coverUrl : playlist.coverUrl;
                     return Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 1),
-                      child: Material(
-                        color: Colors.transparent,
-                        borderRadius: BorderRadius.circular(25),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: () => _playAt(tracks, index,
-                            title: playlist.title, collection: playlist),
+                      child: _CardBtn(
+                        radius: 25,
+                        autofocus: index == _spotlightPage,
+                        onFocusChange: (focused) {
+                          if (focused && mounted && _spotlightPage != index) {
+                            setState(() => _spotlightPage = index);
+                          }
+                        },
+                        onTap: () => _playAt(tracks, index,
+                          title: playlist.title, collection: playlist),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(24),
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
@@ -2957,23 +2962,18 @@ class _HomeScreenState extends State<HomeScreen>
                                       ),
                                     ),
                                     const SizedBox(width: 10),
-                                    Material(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(24),
-                                      child: InkWell(
+                                    Container(
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
                                         borderRadius: BorderRadius.circular(24),
-                                        onTap: () => _playAt(tracks, index,
-                                          title: playlist.title, collection: playlist),
-                                        child: const Padding(
-                                          padding: EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                                          child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                            Icon(Icons.play_arrow_rounded, color: Colors.black, size: 18),
-                                            SizedBox(width: 3),
-                                            Text('Tocar', style: TextStyle(color: Colors.black,
-                                              fontSize: 11, fontWeight: FontWeight.w900)),
-                                          ]),
-                                        ),
                                       ),
+                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                                      child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                                        Icon(Icons.play_arrow_rounded, color: Colors.black, size: 18),
+                                        SizedBox(width: 3),
+                                        Text('Tocar', style: TextStyle(color: Colors.black,
+                                          fontSize: 11, fontWeight: FontWeight.w900)),
+                                      ]),
                                     ),
                                   ],
                                 ),
@@ -3883,9 +3883,7 @@ class _HomeScreenState extends State<HomeScreen>
         if (mounted) _resolveCoverPalette(activeCover);
       });
     }
-    final pal = ambientTrack != null
-        ? (_coverPalette ?? _mediaPalette('${ambientTrack.title}__${ambientTrack.artist}__${ambientTrack.coverUrl}'))
-        : _bluePalette('km_red_$_tab');
+    final pal = _bluePalette('km_red_$_tab');
 
     return Scaffold(
       bottomNavigationBar: tv
