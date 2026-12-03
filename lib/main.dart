@@ -3139,11 +3139,18 @@ class _HomeScreenState extends State<HomeScreen>
                   child: Material(
                     color: Colors.transparent,
                     child: Container(
-                      padding: const EdgeInsets.fromLTRB(9, 6, 4, 3),
-                      decoration: BoxDecoration(
-                        color: const Color(0xE6101010),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: Colors.white24),
+                      padding: const EdgeInsets.fromLTRB(9, 20, 4, 3),
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Color(0x00101010),
+                            Color(0xB8000000),
+                            Color(0xE6000000),
+                          ],
+                          stops: [0.0, 0.42, 1.0],
+                        ),
                       ),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -3466,12 +3473,21 @@ class _HomeScreenState extends State<HomeScreen>
     return Padding(
       padding: EdgeInsets.fromLTRB(tv ? 24 : 12, 4, tv ? 24 : 12, 8),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(13),
-        child: Container(
+        borderRadius: BorderRadius.circular(16),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+          child: Container(
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.055),
-              borderRadius: BorderRadius.circular(13),
-              border: Border.all(color: Colors.white.withOpacity(0.075)),
+              gradient: LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                colors: [
+                  const Color(0xFF071933).withOpacity(0.96),
+                  const Color(0xFF040A14).withOpacity(0.96),
+                ],
+              ),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: kBluePrimary.withOpacity(0.45)),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -3608,6 +3624,7 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
               ],
             ),
+          ),
         ),
       ),
     );
