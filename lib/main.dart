@@ -650,6 +650,14 @@ class _HomeScreenState extends State<HomeScreen>
   List<KMTrack> _shorts = [];
   List<KMTrack> _trendingTracks = [];
   List<KMTrack> _portugalTracks = [];
+  List<KMTrack> _worldTracks = [];
+  List<KMCollectionItem> _portugalArtists = [];
+  List<KMCollectionItem> _worldArtists = [];
+  List<KMCollectionItem> _portugalAlbums = [];
+  List<KMCollectionItem> _worldAlbums = [];
+  List<KMCollectionItem> _portugalPlaylists = [];
+  List<KMCollectionItem> _worldPlaylists = [];
+  List<KMCollectionItem> _newReleaseAlbums = [];
   List<KMCollectionItem> _featuredPlaylists = [];
   List<KMCollectionItem> _featuredArtists = [];
   List<KMCollectionItem> _featuredAlbums = [];
@@ -802,6 +810,22 @@ class _HomeScreenState extends State<HomeScreen>
             .whereType<Map>()
             .map((e) => KMTrack.fromJson(e))
             .toList();
+        _worldTracks = ((s['worldTracks'] as List?) ?? [])
+            .whereType<Map>().map((e) => KMTrack.fromJson(e)).toList();
+        _portugalArtists = ((s['portugalArtists'] as List?) ?? [])
+            .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
+        _worldArtists = ((s['worldArtists'] as List?) ?? [])
+            .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
+        _portugalAlbums = ((s['portugalAlbums'] as List?) ?? [])
+            .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
+        _worldAlbums = ((s['worldAlbums'] as List?) ?? [])
+            .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
+        _portugalPlaylists = ((s['portugalPlaylists'] as List?) ?? [])
+            .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
+        _worldPlaylists = ((s['worldPlaylists'] as List?) ?? [])
+            .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
+        _newReleaseAlbums = ((s['newReleaseAlbums'] as List?) ?? [])
+            .whereType<Map>().map((e) => KMCollectionItem.fromJson(e)).toList();
         _blocks = ((s['blocks'] as List?) ?? [])
             .whereType<Map>()
             .map((e) => KMTopicBlock.fromJson(e))
@@ -1303,60 +1327,48 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _fetchExplorePlaylists() async {
     try {
-      final chartData = await _deezerGet('chart/1/playlists',
-          query: {'limit': '50'});
-      final chartItems = _mapDeezerCollections(
-        (chartData?['data'] as List?) ?? const [],
-        KMCollectionType.playlist,
-      );
       final genreData = await _deezerGet('genre');
       final genres = ((genreData?['data'] as List?) ?? const [])
           .whereType<Map>()
           .where((g) => '${g['id'] ?? ''}' != '0')
-          .take(10)
-          .toList();
+          .take(12).toList();
       final genreResults = await Future.wait(genres.map((genre) async {
         final id = '${genre['id'] ?? ''}';
         final name = '${genre['name'] ?? 'Música'}'.trim();
-        if (id.isEmpty) return null;
-        final data = await _deezerGet('genre/$id/playlists',
-            query: {'limit': '50'});
-        final items = _mapDeezerCollections(
-          (data?['data'] as List?) ?? const [],
-          KMCollectionType.playlist,
-        );
-        return items.isEmpty ? null : KMTopicBlock(
-          id: 'deezer-genre-$id',
-          name: 'Playlists · $name',
-          tracks: const [],
-          collections: items,
-        );
+        if (id.isEmpty) return <KMTopicBlock>[];
+        final responses = await Future.wait([
+          _deezerGet('genre/$id/playlists', query: {'limit': '30'}),
+          _deezerGet('genre/$id/artists', query: {'limit': '20'}),
+          _deezerGet('genre/$id/albums', query: {'limit': '20'}),
+        ]);
+        final playlists = _mapDeezerCollections(
+          (responses[0]?['data'] as List?) ?? const [], KMCollectionType.playlist);
+        final artists = _mapDeezerCollections(
+          (responses[1]?['data'] as List?) ?? const [], KMCollectionType.artist);
+        final albums = _mapDeezerCollections(
+          (responses[2]?['data'] as List?) ?? const [], KMCollectionType.album);
+        return <KMTopicBlock>[
+          if (playlists.isNotEmpty) KMTopicBlock(
+            id: 'genre-playlists-$id', name: 'Playlists · $name',
+            tracks: const [], collections: playlists),
+          if (artists.isNotEmpty) KMTopicBlock(
+            id: 'genre-artists-$id', name: 'Artistas · $name',
+            tracks: const [], collections: artists),
+          if (albums.isNotEmpty) KMTopicBlock(
+            id: 'genre-albums-$id', name: 'Álbuns · $name',
+            tracks: const [], collections: albums),
+        ];
       }));
       final seen = <String>{};
       final sections = <KMTopicBlock>[];
-      final uniqueCharts = chartItems.where((item) => seen.add(item.id)).toList();
-      if (uniqueCharts.isNotEmpty) {
-        sections.add(KMTopicBlock(
-          id: 'deezer-us-editorial-playlists',
-          name: 'Seleção Deezer · Estados Unidos',
-          tracks: const [],
-          collections: uniqueCharts,
-        ));
+      for (final block in genreResults.expand((x) => x)) {
+        final unique = block.collections.where((item) =>
+          seen.add('${block.id.split('-').take(2).join('-')}-${item.type.name}-${item.id}')).toList();
+        if (unique.isNotEmpty) sections.add(KMTopicBlock(
+          id: block.id, name: block.name, tracks: const [], collections: unique));
       }
-      for (final section in genreResults.whereType<KMTopicBlock>()) {
-        final unique = section.collections.where((item) => seen.add(item.id)).toList();
-        if (unique.isNotEmpty) {
-          sections.add(KMTopicBlock(
-            id: section.id,
-            name: section.name,
-            tracks: const [],
-            collections: unique,
-          ));
-        }
-      }
-      if (mounted && sections.isNotEmpty) {
-        setState(() => _explorePlaylistSections = sections);
-      }
+      if (mounted) setState(() => _explorePlaylistSections = sections);
+      await _saveCatalog();
     } catch (_) {}
   }
 
@@ -1364,46 +1376,61 @@ class _HomeScreenState extends State<HomeScreen>
     if (_refreshing) return;
     if (mounted) setState(() => _refreshing = true);
     try {
-      // Country ID 1 corresponde aos charts dos Estados Unidos no Deezer.
+      // Deezer: 84 = Portugal; 0 = chart global.
       final responses = await Future.wait([
-        _deezerGet('chart/1/tracks', query: {'limit': '40'}),
-        _deezerGet('chart/1/albums', query: {'limit': '24'}),
-        _deezerGet('chart/1/artists', query: {'limit': '24'}),
-        _deezerGet('chart/1/playlists', query: {'limit': '24'}),
+        _deezerGet('chart/84/tracks', query: {'limit': '50'}),
+        _deezerGet('chart/84/albums', query: {'limit': '30'}),
+        _deezerGet('chart/84/artists', query: {'limit': '30'}),
+        _deezerGet('chart/84/playlists', query: {'limit': '30'}),
+        _deezerGet('chart/0/tracks', query: {'limit': '50'}),
+        _deezerGet('chart/0/albums', query: {'limit': '30'}),
+        _deezerGet('chart/0/artists', query: {'limit': '30'}),
+        _deezerGet('chart/0/playlists', query: {'limit': '30'}),
+        _deezerGet('editorial/0/releases', query: {'limit': '30'}),
       ]);
-      final tracks = _mapDeezerTracks(
-        (responses[0]?['data'] as List?) ?? const [],
-        'Top Estados Unidos',
-      );
-      final albums = _mapDeezerCollections(
-        (responses[1]?['data'] as List?) ?? const [],
-        KMCollectionType.album,
-      );
-      final artists = _mapDeezerCollections(
-        (responses[2]?['data'] as List?) ?? const [],
-        KMCollectionType.artist,
-      );
-      final playlists = _mapDeezerCollections(
-        (responses[3]?['data'] as List?) ?? const [],
-        KMCollectionType.playlist,
-      );
-      final blocks = <KMTopicBlock>[
-        if (tracks.isNotEmpty)
-          KMTopicBlock(
-            id: 'deezer-us',
-            name: 'As mais ouvidas nos EUA',
-            tracks: tracks,
-            collections: const [],
-          ),
-      ];
+      final ptTracks = _mapDeezerTracks(
+        (responses[0]?['data'] as List?) ?? const [], 'Top Portugal');
+      final ptAlbums = _mapDeezerCollections(
+        (responses[1]?['data'] as List?) ?? const [], KMCollectionType.album);
+      final ptArtists = _mapDeezerCollections(
+        (responses[2]?['data'] as List?) ?? const [], KMCollectionType.artist);
+      final ptPlaylists = _mapDeezerCollections(
+        (responses[3]?['data'] as List?) ?? const [], KMCollectionType.playlist);
+      final worldTracks = _mapDeezerTracks(
+        (responses[4]?['data'] as List?) ?? const [], 'Top mundial');
+      final worldAlbums = _mapDeezerCollections(
+        (responses[5]?['data'] as List?) ?? const [], KMCollectionType.album);
+      final worldArtists = _mapDeezerCollections(
+        (responses[6]?['data'] as List?) ?? const [], KMCollectionType.artist);
+      final worldPlaylists = _mapDeezerCollections(
+        (responses[7]?['data'] as List?) ?? const [], KMCollectionType.playlist);
+      final releases = _mapDeezerCollections(
+        (responses[8]?['data'] as List?) ?? const [], KMCollectionType.album);
       if (mounted) {
         setState(() {
-          if (tracks.isNotEmpty) _trendingTracks = tracks;
-          _portugalTracks = [];
-          if (albums.isNotEmpty) _featuredAlbums = albums;
-          if (artists.isNotEmpty) _featuredArtists = artists;
-          if (playlists.isNotEmpty) _featuredPlaylists = playlists;
-          _blocks = blocks;
+          if (ptTracks.isNotEmpty) _portugalTracks = ptTracks;
+          if (ptAlbums.isNotEmpty) _portugalAlbums = ptAlbums;
+          if (ptArtists.isNotEmpty) _portugalArtists = ptArtists;
+          if (ptPlaylists.isNotEmpty) _portugalPlaylists = ptPlaylists;
+          if (worldTracks.isNotEmpty) _worldTracks = worldTracks;
+          if (worldAlbums.isNotEmpty) _worldAlbums = worldAlbums;
+          if (worldArtists.isNotEmpty) _worldArtists = worldArtists;
+          if (worldPlaylists.isNotEmpty) _worldPlaylists = worldPlaylists;
+          if (releases.isNotEmpty) _newReleaseAlbums = releases;
+          // Mantém aliases usados por outras partes da app.
+          if (worldTracks.isNotEmpty) _trendingTracks = worldTracks;
+          if (worldAlbums.isNotEmpty) _featuredAlbums = worldAlbums;
+          if (worldArtists.isNotEmpty) _featuredArtists = worldArtists;
+          if (worldPlaylists.isNotEmpty) _featuredPlaylists = worldPlaylists;
+          _portugalTracks = ptTracks.isNotEmpty ? ptTracks : _portugalTracks;
+          _blocks = [
+            if (ptTracks.isNotEmpty) KMTopicBlock(
+              id: 'deezer-portugal', name: 'Top Portugal',
+              tracks: ptTracks, collections: const []),
+            if (worldTracks.isNotEmpty) KMTopicBlock(
+              id: 'deezer-world', name: 'Top mundial',
+              tracks: worldTracks, collections: const []),
+          ];
           _refreshing = false;
         });
       }
@@ -1421,6 +1448,14 @@ class _HomeScreenState extends State<HomeScreen>
         'chartAlbums': _featuredAlbums.map((e) => e.toJson()).toList(),
         'portugalTrending': _portugalTracks.map((e) => e.toJson()).toList(),
         'trending': _trendingTracks.map((e) => e.toJson()).toList(),
+        'worldTracks': _worldTracks.map((e) => e.toJson()).toList(),
+        'portugalArtists': _portugalArtists.map((e) => e.toJson()).toList(),
+        'worldArtists': _worldArtists.map((e) => e.toJson()).toList(),
+        'portugalAlbums': _portugalAlbums.map((e) => e.toJson()).toList(),
+        'worldAlbums': _worldAlbums.map((e) => e.toJson()).toList(),
+        'portugalPlaylists': _portugalPlaylists.map((e) => e.toJson()).toList(),
+        'worldPlaylists': _worldPlaylists.map((e) => e.toJson()).toList(),
+        'newReleaseAlbums': _newReleaseAlbums.map((e) => e.toJson()).toList(),
         'blocks': _blocks.map((e) => e.toJson()).toList(),
         'homeBlocks': _homeBlocks.map((e) => e.toJson()).toList(),
         'homeAlbums': _homeAlbums.map((e) => e.toJson()).toList(),
@@ -2512,121 +2547,108 @@ class _HomeScreenState extends State<HomeScreen>
       );
 
   Widget _homeView(bool tv) {
-    final hasDeezerContent = _trendingTracks.isNotEmpty ||
-        _featuredArtists.isNotEmpty || _featuredAlbums.isNotEmpty ||
-        _featuredPlaylists.isNotEmpty ||
-        _explorePlaylistSections.any((section) => section.collections.isNotEmpty);
+    final hasContent = _portugalTracks.isNotEmpty || _worldTracks.isNotEmpty ||
+        _portugalArtists.isNotEmpty || _worldArtists.isNotEmpty ||
+        _portugalAlbums.isNotEmpty || _worldAlbums.isNotEmpty ||
+        _portugalPlaylists.isNotEmpty || _worldPlaylists.isNotEmpty ||
+        _newReleaseAlbums.isNotEmpty ||
+        _explorePlaylistSections.any((s) => s.collections.isNotEmpty);
+    Widget trackRow(String title, List<KMTrack> tracks, String queue) =>
+        _carouselTracks(title: title, tracks: tracks, tv: tv, queueTitle: queue);
+    Widget collectionRow(String title, List<KMCollectionItem> items,
+        {bool artists = false, bool albums = false}) =>
+        _carouselItems(title: title, items: items, tv: tv,
+            circle: artists, favAlbum: albums);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Este destaque é mantido intencionalmente; todo o conteúdo abaixo
-        // passa a ser alimentado exclusivamente pelos endpoints públicos Deezer.
         _spotlightPlaylistCard(tv),
         Padding(
           padding: const EdgeInsets.fromLTRB(3, 0, 3, 8),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Descobrir música',
-                      style: TextStyle(color: Colors.white,
-                        fontSize: tv ? 25 : 22,
-                        fontWeight: FontWeight.w900)),
-                    const SizedBox(height: 4),
-                    const Text('Seleções Deezer · Estados Unidos',
-                      style: TextStyle(color: Colors.white54, fontSize: 11)),
-                  ],
-                ),
-              ),
+              Expanded(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Descobrir música',
+                    style: TextStyle(color: Colors.white,
+                      fontSize: tv ? 25 : 22, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 4),
+                  const Text('Portugal e música de todo o mundo',
+                    style: TextStyle(color: Colors.white54, fontSize: 11)),
+                ],
+              )),
               _CardBtn(
                 radius: 18,
-                onTap: () {
-                  unawaited(_fetchCharts());
-                  unawaited(_fetchExplorePlaylists());
-                },
+                onTap: () { unawaited(_fetchCharts()); unawaited(_fetchExplorePlaylists()); },
                 child: Container(
                   padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: kCardDark,
+                  decoration: BoxDecoration(color: kCardDark,
                     borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: Colors.white10),
-                  ),
+                    border: Border.all(color: Colors.white10)),
                   child: Icon(Icons.refresh_rounded,
-                    color: _refreshing ? Colors.white30 : Colors.white70,
-                    size: 19),
+                    color: _refreshing ? Colors.white30 : Colors.white70, size: 19),
                 ),
               ),
             ],
           ),
         ),
-        if (_trendingTracks.isNotEmpty) ...[
+        if (_portugalTracks.isNotEmpty) ...[
           const SizedBox(height: 18),
-          _carouselTracks(
-            title: 'As mais ouvidas nos EUA',
-            tracks: _trendingTracks,
-            tv: tv,
-            queueTitle: 'Top Estados Unidos · Deezer',
-          ),
+          trackRow('Top Portugal · Músicas', _portugalTracks, 'Top Portugal · Deezer'),
         ],
-        if (_featuredArtists.isNotEmpty) ...[
+        if (_portugalArtists.isNotEmpty) ...[
           const SizedBox(height: 27),
-          _carouselItems(
-            title: 'Artistas populares',
-            items: _featuredArtists,
-            tv: tv,
-            circle: true,
-          ),
+          collectionRow('Artistas em destaque · Portugal', _portugalArtists, artists: true),
         ],
-        if (_featuredAlbums.isNotEmpty) ...[
+        if (_portugalAlbums.isNotEmpty) ...[
           const SizedBox(height: 27),
-          _carouselItems(
-            title: 'Álbuns em destaque',
-            items: _featuredAlbums,
-            tv: tv,
-            favAlbum: true,
-          ),
+          collectionRow('Álbuns populares · Portugal', _portugalAlbums, albums: true),
         ],
-        if (_featuredPlaylists.isNotEmpty) ...[
+        if (_portugalPlaylists.isNotEmpty) ...[
           const SizedBox(height: 27),
-          _carouselItems(
-            title: 'Playlists populares',
-            items: _featuredPlaylists,
-            tv: tv,
-          ),
+          collectionRow('Playlists populares · Portugal', _portugalPlaylists),
+        ],
+        if (_worldTracks.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          trackRow('Top mundial · Músicas', _worldTracks, 'Top mundial · Deezer'),
+        ],
+        if (_worldArtists.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          collectionRow('Artistas populares no mundo', _worldArtists, artists: true),
+        ],
+        if (_worldAlbums.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          collectionRow('Álbuns mais ouvidos no mundo', _worldAlbums, albums: true),
+        ],
+        if (_worldPlaylists.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          collectionRow('Playlists em destaque · Mundo', _worldPlaylists),
+        ],
+        if (_newReleaseAlbums.isNotEmpty) ...[
+          const SizedBox(height: 27),
+          collectionRow('Lançamentos recentes', _newReleaseAlbums, albums: true),
         ],
         for (final section in _explorePlaylistSections)
           if (section.collections.isNotEmpty) ...[
             const SizedBox(height: 27),
-            _carouselItems(
-              title: section.name,
-              items: section.collections,
-              tv: tv,
-            ),
+            collectionRow(section.name, section.collections,
+              artists: section.id.startsWith('genre-artists-'),
+              albums: section.id.startsWith('genre-albums-')),
           ],
-        if (!hasDeezerContent)
+        if (!hasContent)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 38),
-            child: Center(
-              child: Column(
-                children: [
-                  const CircularProgressIndicator(color: kBluePrimary),
-                  const SizedBox(height: 12),
-                  const Text('A carregar seleções do Deezer...',
-                    style: TextStyle(color: Colors.white54, fontSize: 12)),
-                  const SizedBox(height: 12),
-                  TextButton(
-                    onPressed: () {
-                      unawaited(_fetchCharts());
-                      unawaited(_fetchExplorePlaylists());
-                    },
-                    child: const Text('Tentar novamente'),
-                  ),
-                ],
-              ),
-            ),
+            child: Center(child: Column(children: [
+              const CircularProgressIndicator(color: kBluePrimary),
+              const SizedBox(height: 12),
+              const Text('A carregar os tops e novidades do Deezer...',
+                style: TextStyle(color: Colors.white54, fontSize: 12)),
+              const SizedBox(height: 12),
+              TextButton(onPressed: () {
+                unawaited(_fetchCharts()); unawaited(_fetchExplorePlaylists());
+              }, child: const Text('Tentar novamente')),
+            ])),
           ),
       ],
     );
