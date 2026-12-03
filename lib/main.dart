@@ -1838,6 +1838,8 @@ class _HomeScreenState extends State<HomeScreen>
 
   int _scoreVideoCandidate(KMTrack track, yt.Video video) {
     if (video.isLive || video.duration == null) return -1000;
+    final rawTitle = video.title.toLowerCase();
+    final rawAuthor = video.author.toLowerCase();
     final wantedTitle = _normaliseVideoText(track.title);
     final wantedArtist = _normaliseVideoText(track.artist);
     final candidateTitle = _normaliseVideoText(video.title);
@@ -1857,53 +1859,57 @@ class _HomeScreenState extends State<HomeScreen>
         artistWords.every((w) => candidateWords.contains(w));
     final artistInChannel = wantedArtist.isNotEmpty &&
         (candidateAuthor.contains(wantedArtist) ||
-            wantedArtist.split(' ').where((w) => w.length > 1).every(
-                (w) => candidateAuthor.contains(w)));
+            artistWords.any((w) => candidateAuthor.contains(w)));
     if (!titleExact && titleRatio < 0.60) return -1000;
-    if (!artistInTitle && !artistInChannel && !candidateTitle.contains(wantedArtist)) {
+    if (!artistInTitle && !artistInChannel &&
+        (wantedArtist.isEmpty || !candidateTitle.contains(wantedArtist))) {
       return -1000;
     }
 
-    var score = titleExact ? 70 : (titleRatio * 55).round();
-    if (artistInTitle) score += 30;
-    if (artistInChannel) score += 35;
-    // Reject low-quality/non-music uploads before ranking any candidate.
-    if (RegExp(r'\b(react|reaction|reactions|fan edit|fanmade|edit|cover|karaoke|nightcore|slowed|reverb|sped up|live|concert|compilation|tutorial)\b')
-        .hasMatch(candidateTitle)) return -1000;
-    if (RegExp(r'\b(react|reaction|fan edit|fanmade|cover|karaoke|nightcore|slowed|reverb|sped up|live|concert)\b')
-        .hasMatch(candidateAuthor)) return -1000;
+    if (RegExp(r'\\b(react|reaction|reactions|fan edit|fanmade|edit|cover|karaoke|nightcore|slowed|reverb|sped up|live|concert|compilation|tutorial)\\b')
+        .hasMatch(rawTitle) ||
+        RegExp(r'\\b(react|reaction|fan edit|fanmade|cover|karaoke|nightcore|slowed|reverb|sped up|live|concert)\\b')
+            .hasMatch(rawAuthor)) return -1000;
+
+    var score = titleExact ? 72 : (titleRatio * 55).round();
+    if (artistInTitle) score += 28;
+    if (artistInChannel) score += 32;
+    // Avaliar as expressões no título original: _cleanQuery remove estes sufixos.
     if (RegExp(r'official music video|official video|video oficial|videoclip')
-        .hasMatch(candidateTitle)) score += 24;
-    if (RegExp(r'official audio|audio oficial')
-        .hasMatch(candidateTitle)) score += 22;
+        .hasMatch(rawTitle)) score += 32;
+    if (RegExp(r'official audio|audio oficial').hasMatch(rawTitle)) score += 27;
     if (RegExp(r'official lyrics|official lyric video|lyric video|lyrics')
-        .hasMatch(candidateTitle)) score += 18;
-    if (candidateAuthor.contains('topic')) score += 12;
+        .hasMatch(rawTitle)) score += 20;
+    if (rawAuthor.contains(' - topic') || rawAuthor.contains('topic')) score += 22;
+    if (rawAuthor.contains('vevo')) score += 18;
+    if (rawAuthor.contains('official')) score += 14;
     return score;
   }
 
   Future<String?> _findMatchingVideoId(KMTrack track) async {
     final artist = _cleanQuery(track.artist);
     final title = _cleanQuery(track.title);
-    final queries = track.isShort
-        ? ['$title $artist short']
-        : [
-            '$artist $title official video',
-            '$artist $title official audio',
-            '$artist $title official lyrics',
-            '$title $artist official video',
-            '$title $artist official audio',
-            '$title $artist official lyrics',
-            '$artist $title',
-          ];
+    if (track.isShort) {
+      final results = await _yt.search.search('$title $artist short')
+          .timeout(const Duration(seconds: 6), onTimeout: () => []);
+      return results.take(6).where((v) => !v.isLive && v.duration != null)
+          .map((v) => v).fold<yt.Video?>(null, (best, v) =>
+              best == null || _scoreVideoCandidate(track, v) >
+                  _scoreVideoCandidate(track, best) ? v : best)?.id.value;
+    }
 
-    // Consultar as primeiras pesquisas em paralelo reduz bastante a espera
-    // inicial, sem deixar de pontuar os resultados para evitar versões erradas.
+    // Três pesquisas específicas em paralelo: vídeo oficial, áudio oficial e lyrics.
+    // Só se nenhuma der um candidato convincente é feita uma pesquisa genérica.
+    final queries = [
+      '$artist $title official video',
+      '$artist $title official audio',
+      '$artist $title official lyrics',
+    ];
     Future<List<yt.Video>> searchQuery(String query) async {
       try {
         final results = await _yt.search.search(query)
-            .timeout(const Duration(seconds: 7));
-        return results.take(9).toList();
+            .timeout(const Duration(seconds: 6), onTimeout: () => []);
+        return results.take(6).toList();
       } catch (_) {
         return <yt.Video>[];
       }
@@ -1911,10 +1917,7 @@ class _HomeScreenState extends State<HomeScreen>
 
     var bestScore = -1000;
     yt.Video? best;
-    const firstBatchSize = 3;
-    final firstBatch = await Future.wait(
-      queries.take(firstBatchSize).map(searchQuery),
-    );
+    final firstBatch = await Future.wait(queries.map(searchQuery));
     for (final videos in firstBatch) {
       for (final video in videos) {
         final score = _scoreVideoCandidate(track, video);
@@ -1924,21 +1927,18 @@ class _HomeScreenState extends State<HomeScreen>
         }
       }
     }
-    if (bestScore >= 118) return best?.id.value;
+    if (bestScore >= 92) return best?.id.value;
 
-    // Só procurar variantes adicionais se as primeiras não forem conclusivas.
-    final remaining = await Future.wait(
-      queries.skip(firstBatchSize).map(searchQuery),
-    );
-    for (final videos in remaining) {
-      for (final video in videos) {
+    try {
+      final fallback = await searchQuery('$artist $title');
+      for (final video in fallback) {
         final score = _scoreVideoCandidate(track, video);
         if (score > bestScore) {
           best = video;
           bestScore = score;
         }
       }
-    }
+    } catch (_) {}
     return bestScore >= 65 ? best?.id.value : null;
   }
 
@@ -1958,7 +1958,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (vid == null || vid.isEmpty) vid = _idCache[queryKey];
     if (vid == null || vid.isEmpty) {
       vid = await _findMatchingVideoId(t)
-          .timeout(const Duration(seconds: 24), onTimeout: () => null);
+          .timeout(const Duration(seconds: 12), onTimeout: () => null);
       if (vid != null && vid.isNotEmpty) {
         _idCache[queryKey] = vid;
         t.youtubeVideoId = vid;
@@ -1970,9 +1970,8 @@ class _HomeScreenState extends State<HomeScreen>
 
     final cachedUrl = forceRefresh ? null : _streamCache[vid];
     final cachedAt = _streamCacheAt[vid];
-    // URLs assinados do YouTube expiram; só reutilizar em memória por 15 minutos.
     if (cachedUrl != null && cachedUrl.isNotEmpty && cachedAt != null &&
-        DateTime.now().difference(cachedAt) < const Duration(minutes: 15)) {
+        DateTime.now().difference(cachedAt) < const Duration(minutes: 10)) {
       return cachedUrl;
     }
     _streamCache.remove(vid);
@@ -1980,31 +1979,27 @@ class _HomeScreenState extends State<HomeScreen>
 
     try {
       final manifest = await _yt.videos.streamsClient.getManifest(vid)
-          .timeout(const Duration(seconds: 25));
-      // O YouTube pode disponibilizar HLS muxed em várias resoluções.
-      // Não descartar HLS abaixo de 720p: pode ser melhor que o muxed
-      // convencional, frequentemente limitado a 360p.
-      // Prioridade: HLS muxed com maior qualidade; fallback para o melhor
-      // stream muxed com áudio e vídeo.
+          .timeout(const Duration(seconds: 12));
+      // Começar com stream muxed de 360p/480p: áudio e vídeo no mesmo ficheiro,
+      // menos tráfego inicial e sem depender de duas faixas separadas.
+      final muxed = manifest.muxed
+          .where((stream) =>
+              stream.videoQuality.index <= yt.VideoQuality.high480.index)
+          .toList()
+        ..sortByVideoQuality();
+      // HLS adaptativo fica como fallback, limitado a 480p para redes lentas.
       final hlsStreams = manifest.streams
           .whereType<yt.HlsMuxedStreamInfo>()
-          .where((stream) => stream.videoQuality.index <= yt.VideoQuality.high1080.index)
+          .where((stream) =>
+              stream.videoQuality.index <= yt.VideoQuality.high480.index)
           .toList()
         ..sortByVideoQuality();
-      final muxed = manifest.muxed
-          .where((stream) => stream.videoQuality.index <= yt.VideoQuality.high1080.index)
-          .toList()
-        ..sortByVideoQuality();
-      // HLS permite adaptação à largura de banda durante a reprodução.
-      // Limitar a 1080p evita escolher ficheiros 4K demasiado pesados em TVs
-      // e telemóveis, mantendo qualidade Full HD quando disponível.
-      final url = hlsStreams.isNotEmpty
-          ? hlsStreams.first.url.toString()
-          : (muxed.isNotEmpty ? muxed.first.url.toString() : '');
+      final url = muxed.isNotEmpty
+          ? muxed.first.url.toString()
+          : (hlsStreams.isNotEmpty ? hlsStreams.first.url.toString() : '');
       if (url.isEmpty) return null;
       _streamCache[vid] = url;
       _streamCacheAt[vid] = DateTime.now();
-      unawaited(_savePlaybackCache());
       return url;
     } catch (_) {
       _streamCache.remove(vid);
@@ -2014,17 +2009,28 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _prefetchNext(List<KMTrack> list, int idx) {
-    // Preparar antecipadamente as próximas faixas reduz a pausa entre músicas.
-    // A faixa imediatamente seguinte tem prioridade; a segunda é preparada
-    // depois, para não criar vários pedidos pesados em simultâneo.
+    // Pré-carregar apenas o ID da próxima faixa. Não pedir manifest/stream
+    // enquanto o vídeo atual está a arrancar ou a consumir largura de banda.
     final nextIdx = idx + 1;
     if (nextIdx < 0 || nextIdx >= list.length) return;
     unawaited(() async {
-      await _resolveStreamUrl(list[nextIdx]);
-      final followingIdx = nextIdx + 1;
-      if (followingIdx < list.length && mounted) {
-        await _resolveStreamUrl(list[followingIdx]);
+      final next = list[nextIdx];
+      if ((next.youtubeVideoId ?? '').isNotEmpty) return;
+      final key =
+          '${next.title.toLowerCase().trim()}__${next.artist.toLowerCase().trim()}';
+      final cachedId = _idCache[key];
+      if (cachedId != null && cachedId.isNotEmpty) {
+        next.youtubeVideoId = cachedId;
+        return;
       }
+      try {
+        final id = await _findMatchingVideoId(next);
+        if (id != null && id.isNotEmpty && mounted) {
+          _idCache[key] = id;
+          next.youtubeVideoId = id;
+          unawaited(_savePlaybackCache());
+        }
+      } catch (_) {}
     }());
   }
 
