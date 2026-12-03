@@ -1884,10 +1884,9 @@ class _HomeScreenState extends State<HomeScreen>
     // inicial, sem deixar de pontuar os resultados para evitar versões erradas.
     Future<List<yt.Video>> searchQuery(String query) async {
       try {
-        return await _yt.search.search(query)
-            .take(9)
-            .toList()
+        final results = await _yt.search.search(query)
             .timeout(const Duration(seconds: 7));
+        return results.take(9).toList();
       } catch (_) {
         return <yt.Video>[];
       }
@@ -1962,11 +1961,11 @@ class _HomeScreenState extends State<HomeScreen>
       // stream muxed com áudio e vídeo.
       final hlsStreams = manifest.streams
           .whereType<yt.HlsMuxedStreamInfo>()
-          .where((stream) => stream.videoQuality.height <= 1080)
+          .where((stream) => stream.videoQuality.index <= yt.VideoQuality.high1080.index)
           .toList()
         ..sortByVideoQuality();
       final muxed = manifest.muxed
-          .where((stream) => stream.videoQuality.height <= 1080)
+          .where((stream) => stream.videoQuality.index <= yt.VideoQuality.high1080.index)
           .toList()
         ..sortByVideoQuality();
       // HLS permite adaptação à largura de banda durante a reprodução.
@@ -3467,21 +3466,12 @@ class _HomeScreenState extends State<HomeScreen>
     return Padding(
       padding: EdgeInsets.fromLTRB(tv ? 24 : 12, 4, tv ? 24 : 12, 8),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-          child: Container(
+        borderRadius: BorderRadius.circular(13),
+        child: Container(
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-                colors: [
-                  const Color(0xFF071933).withOpacity(0.96),
-                  const Color(0xFF040A14).withOpacity(0.96),
-                ],
-              ),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: kBluePrimary.withOpacity(0.45)),
+              color: Colors.white.withOpacity(0.055),
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(color: Colors.white.withOpacity(0.075)),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -3618,7 +3608,6 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
               ],
             ),
-          ),
         ),
       ),
     );
