@@ -2381,7 +2381,197 @@ class _HomeScreenState extends State<HomeScreen>
     return _chartsView(tv);
   }
 
+  int _spotlightPage = 0;
+
   Widget _spotlightPlaylistCard(bool tv) {
+    if (tv) return _spotlightPlaylistCardTv(true);
+    return _spotlightMobileCarousel();
+  }
+
+  Widget _spotlightMobileCarousel() {
+    final playlist = _spotlightPlaylist;
+    if (playlist == null) return const SizedBox.shrink();
+    final tracks = _spotlightTracks;
+    if (tracks.isEmpty) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 24),
+        height: 300,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: kCardDark,
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: const CircularProgressIndicator(color: kBluePrimary),
+      );
+    }
+    final page = _spotlightPage.clamp(0, tracks.length - 1);
+    final palette = _mediaPalette('${playlist.title}__${tracks[page].title}');
+    return Container(
+      margin: const EdgeInsets.only(bottom: 28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(2, 0, 2, 13),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text('EM DESTAQUE',
+                    style: TextStyle(color: Colors.white70, fontSize: 10,
+                      letterSpacing: 1.8, fontWeight: FontWeight.w900)),
+                ),
+                Text(playlist.title,
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white54, fontSize: 10,
+                    fontWeight: FontWeight.w600)),
+              ],
+            ),
+          ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final artHeight = (constraints.maxWidth * 1.02).clamp(280.0, 430.0);
+              return SizedBox(
+                height: artHeight,
+                child: PageView.builder(
+                  itemCount: tracks.length,
+                  physics: const BouncingScrollPhysics(),
+                  onPageChanged: (index) {
+                    if (mounted) setState(() => _spotlightPage = index);
+                  },
+                  itemBuilder: (context, index) {
+                    final track = tracks[index];
+                    final image = track.coverUrl.isNotEmpty
+                        ? track.coverUrl : playlist.coverUrl;
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 1),
+                      child: Material(
+                        color: Colors.transparent,
+                        borderRadius: BorderRadius.circular(25),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => _playAt(tracks, index,
+                            title: playlist.title, collection: playlist),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              Image.network(image, fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => Container(
+                                  color: palette[1],
+                                  child: const Icon(Icons.music_note_rounded,
+                                    color: Colors.white70, size: 72),
+                                )),
+                              DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      Colors.black.withOpacity(0.02),
+                                      Colors.transparent,
+                                      Colors.black.withOpacity(0.28),
+                                      Colors.black.withOpacity(0.88),
+                                    ],
+                                    stops: const [0, 0.38, 0.62, 1],
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                left: 18, right: 16, bottom: 18,
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(track.artist.toUpperCase(),
+                                            maxLines: 1, overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(color: Colors.white70,
+                                              fontSize: 10, letterSpacing: 1.3,
+                                              fontWeight: FontWeight.w800)),
+                                          const SizedBox(height: 5),
+                                          Text(track.title,
+                                            maxLines: 2, overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(color: Colors.white,
+                                              fontSize: 23, height: 1.05,
+                                              fontWeight: FontWeight.w900)),
+                                          const SizedBox(height: 5),
+                                          Text('Mento · seleção Deezer',
+                                            style: TextStyle(color: Colors.white.withOpacity(0.68),
+                                              fontSize: 11)),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Material(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(24),
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(24),
+                                        onTap: () => _playAt(tracks, index,
+                                          title: playlist.title, collection: playlist),
+                                        child: const Padding(
+                                          padding: EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                            Icon(Icons.play_arrow_rounded, color: Colors.black, size: 18),
+                                            SizedBox(width: 3),
+                                            Text('Tocar', style: TextStyle(color: Colors.black,
+                                              fontSize: 11, fontWeight: FontWeight.w900)),
+                                          ]),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Positioned(
+                                top: 14, right: 14,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withOpacity(0.42),
+                                    borderRadius: BorderRadius.circular(18),
+                                    border: Border.all(color: Colors.white24),
+                                  ),
+                                  child: Text('${index + 1} / ${tracks.length}',
+                                    style: const TextStyle(color: Colors.white,
+                                      fontSize: 10, fontWeight: FontWeight.w800)),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 14),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: List.generate(tracks.length, (index) {
+              final active = index == page;
+              return AnimatedContainer(
+                duration: const Duration(milliseconds: 220),
+                width: active ? 19 : 6,
+                height: 6,
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                decoration: BoxDecoration(
+                  color: active ? Colors.white : Colors.white.withOpacity(0.28),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              );
+            }),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _spotlightPlaylistCardTv(bool tv) {
     final playlist = _spotlightPlaylist;
     if (playlist == null) return const SizedBox.shrink();
     final art = tv ? 118.0 : 94.0;
