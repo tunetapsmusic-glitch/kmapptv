@@ -641,6 +641,7 @@ class _HomeScreenState extends State<HomeScreen>
   late final AnimationController _anim;
   Timer? _searchTimer;
   Timer? _spotlightTimer;
+  final PageController _spotlightController = PageController();
   final Map<String, String> _idCache = {};
   final Map<String, String> _streamCache = {};
   final List<KMTrack> _heardTracks = [];
@@ -694,8 +695,14 @@ class _HomeScreenState extends State<HomeScreen>
       ..repeat();
     _scrollCtrl.addListener(_onScroll);
     _spotlightTimer = Timer.periodic(const Duration(seconds: 2), (_) {
-      if (!mounted || _spotlightTracks.length < 2 || _tab != 0 || _cur != null) return;
-      setState(() => _spotlightPage = (_spotlightPage + 1) % _spotlightTracks.length);
+      if (!mounted || !_spotlightController.hasClients ||
+          _spotlightTracks.length < 2 || _tab != 0 || _cur != null) return;
+      final next = (_spotlightPage + 1) % _spotlightTracks.length;
+      _spotlightController.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeInOut,
+      );
     });
     _boot();
   }
@@ -2033,6 +2040,7 @@ class _HomeScreenState extends State<HomeScreen>
     _scrollCtrl.dispose();
     _searchTimer?.cancel();
     _spotlightTimer?.cancel();
+    _spotlightController.dispose();
     final oldVc = _vc;
     _vc = null;
     if (oldVc != null) {
@@ -2542,6 +2550,7 @@ class _HomeScreenState extends State<HomeScreen>
               return SizedBox(
                 height: artHeight,
                 child: PageView.builder(
+                  controller: _spotlightController,
                   itemCount: tracks.length,
                   physics: const BouncingScrollPhysics(),
                   onPageChanged: (index) {
