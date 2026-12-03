@@ -330,22 +330,20 @@ class _AmoledBlueBg extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               Positioned.fill(
-                child: DecoratedBox(
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 950),
-                    curve: Curves.easeInOutCubic,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          c1.withOpacity(0.34),
-                          c2.withOpacity(0.24),
-                          c3.withOpacity(0.82),
-                          kAmoledBlack,
-                        ],
-                        stops: const [0.0, 0.30, 0.68, 1.0],
-                      ),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 950),
+                  curve: Curves.easeInOutCubic,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        c1.withOpacity(0.34),
+                        c2.withOpacity(0.24),
+                        c3.withOpacity(0.82),
+                        kAmoledBlack,
+                      ],
+                      stops: const [0.0, 0.30, 0.68, 1.0],
                     ),
                   ),
                 ),
@@ -2962,14 +2960,14 @@ class _HomeScreenState extends State<HomeScreen>
                                           Text('Mento · seleção Deezer',
                                             style: TextStyle(
                                               color: Colors.white.withOpacity(0.72),
-                                              fontSize: 11)),
+                                              fontSize: 9)),
                                         ],
                                       ),
                                     ),
-                                    const SizedBox(width: 12),
+                                    const SizedBox(width: 8),
                                     Container(
-                                      width: 52,
-                                      height: 52,
+                                      width: 40,
+                                      height: 40,
                                       decoration: const BoxDecoration(
                                         color: Colors.white,
                                         shape: BoxShape.circle),
