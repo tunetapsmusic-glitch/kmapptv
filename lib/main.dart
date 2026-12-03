@@ -658,6 +658,7 @@ class _HomeScreenState extends State<HomeScreen>
   String _qTitle = '';
   int _playSeq = 0;
   final ScrollController _relatedTracksScroll = ScrollController();
+  bool _queueShuffled = false;
 
   bool _loading = true;
   bool _refreshing = false;
@@ -2039,6 +2040,29 @@ class _HomeScreenState extends State<HomeScreen>
     }());
   }
 
+  void _shuffleRelatedTracks() {
+    if (_queue.length < 3 || _qIdx < 0 || _qIdx >= _queue.length - 1) return;
+
+    final shuffled = List<KMTrack>.from(_queue);
+    final firstUpcoming = _qIdx + 1;
+    final random = math.Random();
+
+    // Mantém as faixas já ouvidas e a música atual no mesmo lugar.
+    // Só mistura as próximas faixas para preservar a reprodução atual.
+    for (var i = shuffled.length - 1; i > firstUpcoming; i--) {
+      final j = firstUpcoming + random.nextInt(i - firstUpcoming + 1);
+      final item = shuffled[i];
+      shuffled[i] = shuffled[j];
+      shuffled[j] = item;
+    }
+
+    setState(() {
+      _queue = shuffled;
+      _queueShuffled = true;
+    });
+    _prefetchNext(_queue, _qIdx);
+  }
+
   Future<void> _playAt(List<KMTrack> list, int idx,
       {String? title, KMCollectionItem? collection}) async {
     if (idx < 0 || idx >= list.length) return;
@@ -3368,14 +3392,48 @@ class _HomeScreenState extends State<HomeScreen>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text('Músicas relacionadas',
-                  style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 12.5)),
-              Text('${_queue.length} faixas',
+              const Expanded(
+                child: Text('Músicas relacionadas',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12.5)),
+              ),
+              if (_queue.length > 2)
+                _CardBtn(
+                  radius: 18,
+                  active: _queueShuffled,
+                  onTap: _shuffleRelatedTracks,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: _queueShuffled
+                          ? kBlueDeep.withOpacity(0.55)
+                          : Colors.white.withOpacity(0.045),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.shuffle_rounded,
+                            color: _queueShuffled ? kBlueSoft : Colors.white70,
+                            size: 15),
+                        const SizedBox(width: 4),
+                        const Text('Misturar',
+                            style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700)),
+                      ],
+                    ),
+                  ),
+                ),
+              const SizedBox(width: 7),
+              Text('${_queue.length}',
                   style: const TextStyle(
                       color: kBlueSoft,
                       fontWeight: FontWeight.w700,
