@@ -1709,8 +1709,13 @@ class _HomeScreenState extends State<HomeScreen>
     final queries = track.isShort
         ? ['$title $artist short']
         : [
-            '$artist $title official music video',
+            '$artist $title official video',
+            '$artist $title official audio',
+            '$artist $title official lyrics',
             '$title $artist official video',
+            '$title $artist official audio',
+            '$title $artist official lyrics',
+            // Último recurso: pesquisa genérica, sempre com validação rigorosa.
             '$artist $title',
           ];
     yt.Video? best;
@@ -1718,18 +1723,22 @@ class _HomeScreenState extends State<HomeScreen>
     for (final query in queries) {
       try {
         final results = await _yt.search.search(query)
-            .timeout(const Duration(seconds: 9));
+            .timeout(const Duration(seconds: 7));
+        var inspected = 0;
         for (final video in results) {
+          inspected++;
+          if (inspected > 15) break;
           final score = _scoreVideoCandidate(track, video);
           if (score > bestScore) {
             best = video;
             bestScore = score;
           }
         }
-        // An exact title/artist match with official-video wording is sufficient.
+        // Vídeo/áudio/letra oficial com correspondência forte: não gastar
+        // tempo em pesquisas adicionais.
         if (bestScore >= 118) break;
       } catch (_) {
-        // Try the next query; a transient search failure must not block playback.
+        // Tenta a próxima designação oficial sem bloquear a reprodução.
       }
     }
     return bestScore >= 65 ? best?.id.value : null;
