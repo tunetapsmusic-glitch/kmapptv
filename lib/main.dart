@@ -1907,7 +1907,7 @@ class _HomeScreenState extends State<HomeScreen>
       return -1000;
     }
 
-    if (RegExp(r'\b(react|reaction|reactions|fan edit|fanmade|edit|cover|karaoke|nightcore|slowed|reverb|sped up|live|concert|compilation|tutorial)\b')
+    if (RegExp(r'\b(lyrics?|lyric video|react|reaction|reactions|fan edit|fanmade|edit|cover|karaoke|nightcore|slowed|reverb|sped up|live|concert|compilation|tutorial)\b')
         .hasMatch(rawTitle) ||
         RegExp(r'\b(react|reaction|fan edit|fanmade|cover|karaoke|nightcore|slowed|reverb|sped up|live|concert)\b')
             .hasMatch(rawAuthor)) return -1000;
@@ -1944,12 +1944,12 @@ class _HomeScreenState extends State<HomeScreen>
                   _scoreVideoCandidate(track, best) ? v : best)?.id.value;
     }
 
-    // Três pesquisas específicas em paralelo: vídeo oficial, áudio oficial e lyrics.
-    // Só se nenhuma der um candidato convincente é feita uma pesquisa genérica.
+    // Prioriza o canal oficial do artista, VEVO ou o canal Topic verificado.
+    // Não pesquisa lyrics para evitar versões não oficiais e vídeos aleatórios.
     final queries = [
-      '$artist $title official video',
+      '$artist $title official music video',
       '$artist $title official audio',
-      '$artist $title official lyrics',
+      '$artist - Topic $title',
     ];
     Future<List<yt.Video>> searchQuery(String query) async {
       try {
@@ -3884,7 +3884,7 @@ class _HomeScreenState extends State<HomeScreen>
         if (mounted) _resolveCoverPalette(activeCover);
       });
     }
-    final pal = _bluePalette('km_red_$_tab');
+    final pal = _coverPalette ?? _bluePalette('km_red_$_tab');
 
     return Scaffold(
       bottomNavigationBar: tv
@@ -4052,10 +4052,13 @@ class _HomeScreenState extends State<HomeScreen>
                                             Container(
                                               padding: const EdgeInsets.all(18),
                                               decoration: BoxDecoration(
-                                                  color: kCardDark,
+                                                  color: Colors.black.withOpacity(0.24),
                                                   borderRadius:
-                                                      BorderRadius.circular(
-                                                          18)),
+                                                      BorderRadius.circular(18),
+                                                  border: Border.all(
+                                                    color: Colors.white.withOpacity(0.10),
+                                                    width: 1,
+                                                  ),
                                               child: Column(
                                                 crossAxisAlignment:
                                                     CrossAxisAlignment.start,
@@ -4105,15 +4108,16 @@ class _HomeScreenState extends State<HomeScreen>
                                                             )
                                                           : null,
                                                       filled: true,
-                                                      fillColor: const Color(
-                                                          0xFF0C1829),
+                                                      fillColor: Colors.white.withOpacity(0.045),
                                                       border: OutlineInputBorder(
                                                           borderRadius:
                                                               BorderRadius
                                                                   .circular(
                                                                       30),
-                                                          borderSide:
-                                                              BorderSide.none),
+                                                          borderSide: BorderSide(
+                                                            color: Colors.white.withOpacity(0.12),
+                                                            width: 1,
+                                                          )),
                                                     ),
                                                   ),
                                                   if (_searching)
