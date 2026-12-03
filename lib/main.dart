@@ -642,6 +642,7 @@ class _HomeScreenState extends State<HomeScreen>
   int _qIdx = -1;
   String _qTitle = '';
   int _playSeq = 0;
+  final ScrollController _relatedTracksScroll = ScrollController();
 
   bool _loading = true;
   bool _refreshing = false;
@@ -2017,6 +2018,17 @@ class _HomeScreenState extends State<HomeScreen>
 
     _recordHeardTrack(track);
     _prefetchNext(list, idx);
+    // Mantém a faixa atual visível na lista relacionada sem alterar a ordem da fila.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_relatedTracksScroll.hasClients) return;
+      final target = (idx * 62.0).clamp(
+        0.0, _relatedTracksScroll.position.maxScrollExtent);
+      _relatedTracksScroll.animateTo(
+        target,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
+    });
 
     final oldVc = _vc;
     _vc = null;
@@ -2134,6 +2146,7 @@ class _HomeScreenState extends State<HomeScreen>
     _searchCtrl.dispose();
     _searchFocus.dispose();
     _scrollCtrl.dispose();
+    _relatedTracksScroll.dispose();
     _searchTimer?.cancel();
     _spotlightTimer?.cancel();
     _spotlightController.dispose();
@@ -3322,6 +3335,8 @@ class _HomeScreenState extends State<HomeScreen>
           const SizedBox(height: 8),
           Expanded(
             child: ListView.builder(
+              controller: _relatedTracksScroll,
+              itemExtent: 62,
               itemCount: _queue.length,
               itemBuilder: (_, i) {
                 final item = _queue[i];
