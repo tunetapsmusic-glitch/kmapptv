@@ -3078,7 +3078,7 @@ class _HomeScreenState extends State<HomeScreen>
             width: double.infinity, padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(color: kCardDark, borderRadius: BorderRadius.circular(16)),
             child: const Text('Não foi possível carregar os destaques. Verifica a ligação e tenta atualizar.',
-                style: TextStyle(color: Colors.white70, fontSize: tv ? 13 : 12)),
+                style: TextStyle(color: Colors.white70, fontSize: 13)),
           ),
       ],
     );
