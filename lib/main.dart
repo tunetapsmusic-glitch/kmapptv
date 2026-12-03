@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
 import 'package:video_player/video_player.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:path_provider/path_provider.dart';
 
 const Color kBluePrimary = Color(0xFFE50935);
 const Color kBlueSoft = Color(0xFFFF526B);
@@ -146,7 +147,8 @@ class _Cache {
 
   Future<File?> _file() async {
     try {
-      final d = Directory('${Directory.systemTemp.path}/km_cache');
+      final root = await getApplicationSupportDirectory();
+      final d = Directory('${root.path}/km_cache');
       if (!await d.exists()) await d.create(recursive: true);
       return File('${d.path}/store.json');
     } catch (_) {
@@ -617,6 +619,7 @@ class _HomeScreenState extends State<HomeScreen>
   final PageController _spotlightController = PageController();
   final Map<String, String> _idCache = {};
   final Map<String, String> _streamCache = {};
+  final Map<String, DateTime> _streamCacheAt = {};
   final List<KMTrack> _heardTracks = [];
 
   List<KMTrack> _allShorts = [];
@@ -679,7 +682,7 @@ class _HomeScreenState extends State<HomeScreen>
         vsync: this, duration: const Duration(seconds: 12))
       ..repeat();
     _scrollCtrl.addListener(_onScroll);
-    _spotlightTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+    _spotlightTimer = Timer.periodic(const Duration(seconds: 4), (_) {
       if (!mounted || !_spotlightController.hasClients ||
           _spotlightTracks.length < 2 || _tab != 0 || _cur != null) return;
       final next = (_spotlightPage + 1) % _spotlightTracks.length;
@@ -758,6 +761,7 @@ class _HomeScreenState extends State<HomeScreen>
         // Não reutilizar URLs antigas: podem estar limitadas a 360p ou expiradas.
         // Os streams passam a ser resolvidos novamente com preferência por HLS 720p+.
         _streamCache.clear();
+        _streamCacheAt.clear();
         final sh = ((s['shorts'] as List?) ?? [])
             .whereType<Map>()
             .map((e) => KMTrack.fromJson(e))
@@ -1444,7 +1448,6 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _savePlaybackCache() => _cache.write({
         'idCache': _idCache,
-        'streamCache': _streamCache,
         'heardTracks': _heardTracks.take(40).map((e) => e.toJson()).toList(),
       });
 
@@ -1945,7 +1948,10 @@ class _HomeScreenState extends State<HomeScreen>
     final queryKey =
         '${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}';
     if (forceRefresh) {
-      if (t.youtubeVideoId != null) _streamCache.remove(t.youtubeVideoId);
+      if (t.youtubeVideoId != null) {
+        _streamCache.remove(t.youtubeVideoId);
+        _streamCacheAt.remove(t.youtubeVideoId);
+      }
       t.youtubeVideoId = null;
       _idCache.remove(queryKey);
     }
@@ -1963,7 +1969,14 @@ class _HomeScreenState extends State<HomeScreen>
     t.youtubeVideoId = vid;
 
     final cachedUrl = forceRefresh ? null : _streamCache[vid];
-    if (cachedUrl != null && cachedUrl.isNotEmpty) return cachedUrl;
+    final cachedAt = _streamCacheAt[vid];
+    // URLs assinados do YouTube expiram; só reutilizar em memória por 15 minutos.
+    if (cachedUrl != null && cachedUrl.isNotEmpty && cachedAt != null &&
+        DateTime.now().difference(cachedAt) < const Duration(minutes: 15)) {
+      return cachedUrl;
+    }
+    _streamCache.remove(vid);
+    _streamCacheAt.remove(vid);
 
     try {
       final manifest = await _yt.videos.streamsClient.getManifest(vid)
@@ -1990,10 +2003,12 @@ class _HomeScreenState extends State<HomeScreen>
           : (muxed.isNotEmpty ? muxed.first.url.toString() : '');
       if (url.isEmpty) return null;
       _streamCache[vid] = url;
+      _streamCacheAt[vid] = DateTime.now();
       unawaited(_savePlaybackCache());
       return url;
     } catch (_) {
       _streamCache.remove(vid);
+      _streamCacheAt.remove(vid);
       return null;
     }
   }
@@ -2108,6 +2123,7 @@ class _HomeScreenState extends State<HomeScreen>
           }
           if (track.youtubeVideoId != null) {
             _streamCache.remove(track.youtubeVideoId);
+            _streamCacheAt.remove(track.youtubeVideoId);
           }
         }
       }
