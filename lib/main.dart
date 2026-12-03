@@ -3579,7 +3579,7 @@ class _HomeScreenState extends State<HomeScreen>
                               Text(t.artist,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                       color: Colors.white60, fontSize: tv ? 11 : 10)),
                             ],
                           ),
