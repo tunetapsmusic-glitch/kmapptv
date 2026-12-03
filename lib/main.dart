@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
@@ -2484,6 +2485,7 @@ class _HomeScreenState extends State<HomeScreen>
           SizedBox(
             height: art + 58,
             child: ListView.builder(
+              cacheExtent: w * 3,
               scrollDirection: Axis.horizontal,
               physics: const BouncingScrollPhysics(),
               itemCount: items.length,
@@ -2538,11 +2540,11 @@ class _HomeScreenState extends State<HomeScreen>
                                   child: Stack(
                                     fit: StackFit.expand,
                                     children: [
-                                      Image.network(
+                                      CachedNetworkImage(imageUrl: 
                                         it.coverUrl,
                                         fit: BoxFit.cover,
                                         filterQuality: FilterQuality.medium,
-                                        errorBuilder: (_, __, ___) => DecoratedBox(
+                                        errorWidget: (_, __, ___) => DecoratedBox(
                                           decoration: BoxDecoration(
                                             gradient: LinearGradient(
                                               colors: [palette[0], palette[1]],
@@ -3729,6 +3731,7 @@ class _HomeScreenState extends State<HomeScreen>
           const SizedBox(height: 8),
           Expanded(
             child: ListView.builder(
+              cacheExtent: 62 * 8,
               controller: _relatedTracksScroll,
               itemExtent: 62,
               itemCount: _queue.length,
@@ -3939,7 +3942,7 @@ class _HomeScreenState extends State<HomeScreen>
                                       child: VideoPlayer(_vc!),
                                     ),
                                   )
-                                : Image.network(t.coverUrl, fit: BoxFit.cover),
+                                : CachedNetworkImage(imageUrl: t.coverUrl, fit: BoxFit.cover, memCacheWidth: 180, memCacheHeight: 180, fadeInDuration: const Duration(milliseconds: 80)),
                           ),
                         ),
                         const SizedBox(width: 9),
