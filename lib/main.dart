@@ -447,6 +447,7 @@ class _CardBtn extends StatefulWidget {
   final double radius;
   final bool autofocus;
   final ValueChanged<bool>? onFocusChange;
+  final FocusNode? focusNode;
 
   const _CardBtn({
     required this.child,
@@ -455,6 +456,7 @@ class _CardBtn extends StatefulWidget {
     this.radius = 16,
     this.autofocus = false,
     this.onFocusChange,
+    this.focusNode,
   });
 
   @override
@@ -467,6 +469,7 @@ class _CardBtnState extends State<_CardBtn> {
   @override
   Widget build(BuildContext context) {
     return Focus(
+      focusNode: widget.focusNode,
       autofocus: widget.autofocus,
       onFocusChange: (f) {
         setState(() => _focus = f);
@@ -612,7 +615,11 @@ class _HomeScreenState extends State<HomeScreen>
   final _cache = _Cache();
   final _searchCtrl = TextEditingController();
   final _searchFocus = FocusNode();
+  final _searchAlbumResultFocus = FocusNode(debugLabel: 'Primeiro álbum da pesquisa');
+  final _searchTrackResultFocus = FocusNode(debugLabel: 'Primeira música da pesquisa');
   final _scrollCtrl = ScrollController();
+  bool _focusSearchResultsWhenReady = false;
+  int _searchRequestId = 0;
   late final AnimationController _anim;
   Timer? _searchTimer;
   Timer? _spotlightTimer;
@@ -1737,8 +1744,24 @@ class _HomeScreenState extends State<HomeScreen>
     return out;
   }
 
+  void _focusSearchResult() {
+    if (!mounted || !_focusSearchResultsWhenReady) return;
+    _focusSearchResultsWhenReady = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _tab != 1) return;
+      if (_searchAlbums.isNotEmpty) {
+        _searchAlbumResultFocus.requestFocus();
+      } else if (_searchTracks.isNotEmpty) {
+        _searchTrackResultFocus.requestFocus();
+      } else {
+        _searchFocus.requestFocus();
+      }
+    });
+  }
+
   void _onSearch(String q) {
     _searchTimer?.cancel();
+    final requestId = ++_searchRequestId;
     _searchTimer = Timer(const Duration(milliseconds: 240), () async {
       final clean = q.trim();
       if (clean.isEmpty) {
@@ -1746,7 +1769,9 @@ class _HomeScreenState extends State<HomeScreen>
           setState(() {
             _searchTracks = [];
             _searchAlbums = [];
+            _searching = false;
           });
+          _focusSearchResult();
         }
         return;
       }
@@ -1780,7 +1805,7 @@ class _HomeScreenState extends State<HomeScreen>
           _searchYtMusicCollections(clean, KMCollectionType.album, limit: 12),
           _searchDeezerAlbums(clean, limit: 12),
         ]);
-        if (!mounted) return;
+        if (!mounted || requestId != _searchRequestId) return;
 
         final mergedTracks = <KMTrack>[];
         final seenTracks = <String>{};
@@ -1809,8 +1834,12 @@ class _HomeScreenState extends State<HomeScreen>
           _searchAlbums = mergedCollections;
           _searching = false;
         });
+        _focusSearchResult();
       } catch (_) {
-        if (mounted) setState(() => _searching = false);
+        if (mounted && requestId == _searchRequestId) {
+          setState(() => _searching = false);
+          _focusSearchResult();
+        }
       }
     });
   }
@@ -2216,6 +2245,8 @@ class _HomeScreenState extends State<HomeScreen>
     _anim.dispose();
     _searchCtrl.dispose();
     _searchFocus.dispose();
+    _searchAlbumResultFocus.dispose();
+    _searchTrackResultFocus.dispose();
     _scrollCtrl.dispose();
     _relatedTracksScroll.dispose();
     _searchTimer?.cancel();
@@ -2237,6 +2268,7 @@ class _HomeScreenState extends State<HomeScreen>
     bool circle = false,
     bool favAlbum = false,
     bool autofocusFirst = false,
+    FocusNode? firstItemFocusNode,
   }) {
     final w = tv ? 186.0 : 142.0;
     final art = tv ? 166.0 : 124.0;
@@ -2292,6 +2324,7 @@ class _HomeScreenState extends State<HomeScreen>
                             Positioned.fill(
                               child: _CardBtn(
                                 autofocus: autofocusFirst && i == 0,
+                                focusNode: i == 0 ? firstItemFocusNode : null,
                                 radius: circle ? art / 2 : 16,
                                 onTap: () => _openCollection(it),
                                 child: ClipRRect(
@@ -2480,6 +2513,7 @@ class _HomeScreenState extends State<HomeScreen>
     required List<KMTrack> tracks,
     required bool tv,
     required String queueTitle,
+    FocusNode? firstItemFocusNode,
   }) =>
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2523,6 +2557,7 @@ class _HomeScreenState extends State<HomeScreen>
               return Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: _CardBtn(
+                  focusNode: i == 0 ? firstItemFocusNode : null,
                   radius: 14,
                   active: play,
                   onTap: () => _playAt(tracks, i, title: queueTitle),
@@ -3957,8 +3992,12 @@ class _HomeScreenState extends State<HomeScreen>
                                                     },
                                                     onChanged: _onSearch,
                                                     onSubmitted: (value) {
+                                                      _focusSearchResultsWhenReady = tv;
+                                                      _searchTimer?.cancel();
                                                       _onSearch(value);
-                                                      FocusScope.of(context).unfocus();
+                                                    },
+                                                    onEditingComplete: () {
+                                                      if (!tv) FocusScope.of(context).unfocus();
                                                     },
                                                     decoration: InputDecoration(
                                                       hintText:
@@ -3966,6 +4005,18 @@ class _HomeScreenState extends State<HomeScreen>
                                                       prefixIcon: const Icon(
                                                           Icons.search,
                                                           color: kBlueSoft),
+                                                      suffixIcon: _searchCtrl.text.isNotEmpty
+                                                          ? IconButton(
+                                                              tooltip: 'Limpar pesquisa',
+                                                              icon: const Icon(Icons.close_rounded, color: Colors.white60),
+                                                              onPressed: () {
+                                                                _searchCtrl.clear();
+                                                                _focusSearchResultsWhenReady = false;
+                                                                _onSearch('');
+                                                                _searchFocus.requestFocus();
+                                                              },
+                                                            )
+                                                          : null,
                                                       filled: true,
                                                       fillColor: const Color(
                                                           0xFF0C1829),
@@ -3997,7 +4048,8 @@ class _HomeScreenState extends State<HomeScreen>
                                                           title: 'Álbuns',
                                                           items: _searchAlbums,
                                                           tv: tv,
-                                                          favAlbum: true),
+                                                          favAlbum: true,
+                                                          firstItemFocusNode: tv ? _searchAlbumResultFocus : null),
                                                     ],
                                                     if (_searchTracks
                                                         .isNotEmpty) ...[
@@ -4009,8 +4061,29 @@ class _HomeScreenState extends State<HomeScreen>
                                                               _searchTracks,
                                                           tv: tv,
                                                           queueTitle:
-                                                              'Pesquisa'),
+                                                              'Pesquisa',
+                                                          firstItemFocusNode: tv ? _searchTrackResultFocus : null),
                                                     ],
+                                                    if (!_searching &&
+                                                        _searchCtrl.text.trim().isNotEmpty &&
+                                                        _searchAlbums.isEmpty &&
+                                                        _searchTracks.isEmpty)
+                                                      Padding(
+                                                        padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 8),
+                                                        child: Column(
+                                                          children: [
+                                                            const Icon(Icons.search_off_rounded, color: Colors.white38, size: 30),
+                                                            const SizedBox(height: 8),
+                                                            const Text('Não foram encontrados resultados',
+                                                                textAlign: TextAlign.center,
+                                                                style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
+                                                            const SizedBox(height: 4),
+                                                            const Text('Experimenta outro nome de música ou artista.',
+                                                                textAlign: TextAlign.center,
+                                                                style: TextStyle(color: Colors.white38, fontSize: 12)),
+                                                          ],
+                                                        ),
+                                                      ),
                                                   ],
                                                 ],
                                               ),
