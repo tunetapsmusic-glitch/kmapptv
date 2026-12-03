@@ -3840,12 +3840,27 @@ class _HomeScreenState extends State<HomeScreen>
                                                     CrossAxisAlignment.start,
                                                 children: [
                                                   TextField(
-                                                    autofocus: tv,
+                                                    // Na Android TV a caixa recebe foco pelo comando;
+                                                    // OK/Select abre o teclado nativo para escrever.
+                                                    autofocus: false,
                                                     focusNode: _searchFocus,
                                                     controller: _searchCtrl,
+                                                    keyboardType: TextInputType.text,
+                                                    textInputAction: TextInputAction.search,
+                                                    enableSuggestions: true,
+                                                    autocorrect: false,
                                                     style: const TextStyle(
                                                         color: Colors.white),
+                                                    onTap: () {
+                                                      if (!_searchFocus.hasFocus) {
+                                                        FocusScope.of(context).requestFocus(_searchFocus);
+                                                      }
+                                                    },
                                                     onChanged: _onSearch,
+                                                    onSubmitted: (value) {
+                                                      _onSearch(value);
+                                                      FocusScope.of(context).unfocus();
+                                                    },
                                                     decoration: InputDecoration(
                                                       hintText:
                                                           'Pesquisar música, artista ou álbum',
