@@ -1905,6 +1905,12 @@ class _HomeScreenState extends State<HomeScreen>
     final artistInChannel = wantedArtist.isNotEmpty &&
         (candidateAuthor.contains(wantedArtist) ||
             artistWords.any((w) => candidateAuthor.contains(w)));
+    final officialChannel = artistInChannel &&
+        (candidateAuthor == wantedArtist ||
+            rawAuthor.contains('vevo') ||
+            rawAuthor.contains('official') ||
+            rawAuthor.contains('topic'));
+    if (!officialChannel) return -1000;
     if (!titleExact && titleRatio < 0.60) return -1000;
     if (!artistInTitle && !artistInChannel &&
         (wantedArtist.isEmpty || !candidateTitle.contains(wantedArtist))) {
