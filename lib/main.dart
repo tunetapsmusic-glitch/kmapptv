@@ -2546,6 +2546,28 @@ class _HomeScreenState extends State<HomeScreen>
         ],
       );
 
+  List<KMTopicBlock> _uniqueExploreSections() {
+    final shown = <String>{
+      ..._portugalArtists.map((x) => 'artist:${x.id}'),
+      ..._worldArtists.map((x) => 'artist:${x.id}'),
+      ..._portugalAlbums.map((x) => 'album:${x.id}'),
+      ..._worldAlbums.map((x) => 'album:${x.id}'),
+      ..._portugalPlaylists.map((x) => 'playlist:${x.id}'),
+      ..._worldPlaylists.map((x) => 'playlist:${x.id}'),
+    };
+    final result = <KMTopicBlock>[];
+    for (final section in _explorePlaylistSections) {
+      final unique = section.collections.where((item) =>
+        shown.add('${item.type.name}:${item.id}')).toList();
+      if (unique.isNotEmpty) {
+        result.add(KMTopicBlock(
+          id: section.id, name: section.name,
+          tracks: const [], collections: unique));
+      }
+    }
+    return result;
+  }
+
   Widget _homeView(bool tv) {
     final hasContent = _portugalTracks.isNotEmpty || _worldTracks.isNotEmpty ||
         _portugalArtists.isNotEmpty || _worldArtists.isNotEmpty ||
@@ -2629,7 +2651,9 @@ class _HomeScreenState extends State<HomeScreen>
           const SizedBox(height: 27),
           collectionRow('Lançamentos recentes', _newReleaseAlbums, albums: true),
         ],
-        for (final section in _explorePlaylistSections)
+        // Mostrar apenas coleções ainda não apresentadas noutras secções,
+        // evitando que a última faixa de Explorar repita artistas/álbuns/playlists.
+        for (final section in _uniqueExploreSections())
           if (section.collections.isNotEmpty) ...[
             const SizedBox(height: 27),
             collectionRow(section.name, section.collections,
@@ -3054,7 +3078,7 @@ class _HomeScreenState extends State<HomeScreen>
             width: double.infinity, padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(color: kCardDark, borderRadius: BorderRadius.circular(16)),
             child: const Text('Não foi possível carregar os destaques. Verifica a ligação e tenta atualizar.',
-                style: TextStyle(color: Colors.white70, fontSize: 13)),
+                style: TextStyle(color: Colors.white70, fontSize: tv ? 13 : 12)),
           ),
       ],
     );
@@ -3539,7 +3563,7 @@ class _HomeScreenState extends State<HomeScreen>
     final t = _cur!;
     final playing = ready && _vc!.value.isPlaying;
     return Padding(
-      padding: EdgeInsets.fromLTRB(tv ? 24 : 12, 4, tv ? 24 : 12, 8),
+      padding: EdgeInsets.fromLTRB(tv ? 24 : 10, tv ? 4 : 2, tv ? 24 : 10, tv ? 8 : 4),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(16),
         child: BackdropFilter(
@@ -3561,14 +3585,14 @@ class _HomeScreenState extends State<HomeScreen>
               mainAxisSize: MainAxisSize.min,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 6, 6, 4),
+                  padding: EdgeInsets.fromLTRB(tv ? 10 : 8, tv ? 6 : 3, 6, tv ? 4 : 1),
                   child: Row(
                     children: [
                       ClipRRect(
                         borderRadius: BorderRadius.circular(10),
                         child: SizedBox(
-                          width: t.isShort ? 44 : 64,
-                          height: 44,
+                          width: tv ? (t.isShort ? 44 : 64) : (t.isShort ? 38 : 52),
+                          height: tv ? 44 : 38,
                           child: !_loadingPlayer && ready
                               ? FittedBox(
                                   fit: BoxFit.cover,
@@ -3599,7 +3623,7 @@ class _HomeScreenState extends State<HomeScreen>
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                      color: Colors.white60, fontSize: 11)),
+                                      color: Colors.white60, fontSize: tv ? 11 : 10)),
                             ],
                           ),
                         ),
@@ -3639,7 +3663,7 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 2),
+                  padding: EdgeInsets.fromLTRB(tv ? 12 : 7, 0, tv ? 12 : 7, 0),
                   child: Row(
                     children: [
                       IconButton(
@@ -3681,7 +3705,7 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.only(left: 17, right: 17, bottom: 5),
+                  padding: EdgeInsets.only(left: tv ? 17 : 12, right: tv ? 17 : 12, bottom: tv ? 5 : 2),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
