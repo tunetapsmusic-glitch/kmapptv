@@ -657,6 +657,7 @@ class _HomeScreenState extends State<HomeScreen>
   List<KMTrack> _spotlightTracks = [];
   List<KMTopicBlock> _blocks = [];
   List<KMTopicBlock> _homeBlocks = [];
+  List<KMTopicBlock> _explorePlaylistSections = [];
   List<KMCollectionItem> _homeAlbums = [];
   List<KMTrack> _newReleaseVideos = [];
   List<KMTrack> _searchTracks = [];
@@ -1302,6 +1303,65 @@ class _HomeScreenState extends State<HomeScreen>
     )).toList();
   }
 
+  Future<void> _fetchExplorePlaylists() async {
+    try {
+      final chartData = await _deezerGet('chart/1/playlists',
+          query: {'limit': '50'});
+      final chartItems = _mapDeezerCollections(
+        (chartData?['data'] as List?) ?? const [],
+        KMCollectionType.playlist,
+      );
+      final genreData = await _deezerGet('genre');
+      final genres = ((genreData?['data'] as List?) ?? const [])
+          .whereType<Map>()
+          .where((g) => '${g['id'] ?? ''}' != '0')
+          .take(10)
+          .toList();
+      final genreResults = await Future.wait(genres.map((genre) async {
+        final id = '${genre['id'] ?? ''}';
+        final name = '${genre['name'] ?? 'Música'}'.trim();
+        if (id.isEmpty) return null;
+        final data = await _deezerGet('genre/$id/playlists',
+            query: {'limit': '50'});
+        final items = _mapDeezerCollections(
+          (data?['data'] as List?) ?? const [],
+          KMCollectionType.playlist,
+        );
+        return items.isEmpty ? null : KMTopicBlock(
+          id: 'deezer-genre-$id',
+          name: 'Playlists · $name',
+          tracks: const [],
+          collections: items,
+        );
+      }));
+      final seen = <String>{};
+      final sections = <KMTopicBlock>[];
+      final uniqueCharts = chartItems.where((item) => seen.add(item.id)).toList();
+      if (uniqueCharts.isNotEmpty) {
+        sections.add(KMTopicBlock(
+          id: 'deezer-us-editorial-playlists',
+          name: 'Seleção Deezer · Estados Unidos',
+          tracks: const [],
+          collections: uniqueCharts,
+        ));
+      }
+      for (final section in genreResults.whereType<KMTopicBlock>()) {
+        final unique = section.collections.where((item) => seen.add(item.id)).toList();
+        if (unique.isNotEmpty) {
+          sections.add(KMTopicBlock(
+            id: section.id,
+            name: section.name,
+            tracks: const [],
+            collections: unique,
+          ));
+        }
+      }
+      if (mounted && sections.isNotEmpty) {
+        setState(() => _explorePlaylistSections = sections);
+      }
+    } catch (_) {}
+  }
+
   Future<void> _fetchCharts({bool save = true}) async {
     if (_refreshing) return;
     if (mounted) setState(() => _refreshing = true);
@@ -1344,6 +1404,7 @@ class _HomeScreenState extends State<HomeScreen>
           _refreshing = false;
         });
       }
+      unawaited(_fetchExplorePlaylists());
       if (save) await _saveCatalog();
     } catch (_) {
       if (mounted) setState(() => _refreshing = false);
@@ -2417,83 +2478,76 @@ class _HomeScreenState extends State<HomeScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // O destaque Mento permanece exatamente no topo.
         _spotlightPlaylistCard(tv),
-        if (_newReleaseVideos.isNotEmpty) ...[
-          _carouselTracks(
-            title: 'Novos lançamentos · vídeos',
-            tracks: _newReleaseVideos,
-            tv: tv,
-            queueTitle: 'Novos lançamentos',
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Explorar',
+                      style: TextStyle(color: Colors.white, fontSize: 22,
+                        fontWeight: FontWeight.w900)),
+                    SizedBox(height: 3),
+                    Text('Playlists, artistas e novidades do Deezer',
+                      style: TextStyle(color: Colors.white54, fontSize: 11)),
+                  ],
+                ),
+              ),
+              _CardBtn(
+                radius: 18,
+                onTap: () {
+                  unawaited(_fetchCharts());
+                  unawaited(_fetchExplorePlaylists());
+                },
+                child: Container(
+                  padding: const EdgeInsets.all(9),
+                  decoration: BoxDecoration(color: kCardDark,
+                    borderRadius: BorderRadius.circular(18)),
+                  child: Icon(Icons.refresh_rounded,
+                    color: _refreshing ? Colors.white30 : Colors.white70,
+                    size: 19),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 26),
-        ],
-        for (final block in _homeBlocks) ...[
-          _carouselTracks(
-            title: block.name,
-            tracks: block.tracks,
-            tv: tv,
-            queueTitle: block.name,
-          ),
-          const SizedBox(height: 24),
-        ],
-        if (_homeLoading && _homeBlocks.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 18),
-            child: Center(child: CircularProgressIndicator(color: kBluePrimary)),
-          ),
-        if (_homeAlbums.isNotEmpty) ...[
-          _carouselItems(
-            title: 'Álbuns em Destaque · Estados Unidos',
-            items: _homeAlbums,
-            tv: tv,
-            favAlbum: true,
-          ),
-          const SizedBox(height: 24),
-        ],
-        // Rankings, artistas e playlists continuam a vir das APIs Deezer.
-        Row(children: [
-          const Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Destaques KM',
-                style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
-              SizedBox(height: 4),
-              Text('Rankings e artistas dos Estados Unidos · Deezer',
-                style: TextStyle(color: Colors.white54, fontSize: 11)),
-            ]),
-          ),
-          _CardBtn(
-            radius: 20,
-            onTap: () => _fetchCharts(),
-            child: Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(color: kCardDark, borderRadius: BorderRadius.circular(20)),
-              child: Icon(Icons.refresh_rounded,
-                color: _refreshing ? kBlueSoft.withOpacity(0.45) : kBlueSoft, size: 20),
-            ),
-          ),
-        ]),
+        ),
         if (_trendingTracks.isNotEmpty) ...[
           const SizedBox(height: 18),
-          _carouselTracks(title: 'Em Alta nos Estados Unidos',
+          _carouselTracks(title: 'Em alta nos Estados Unidos',
             tracks: _trendingTracks, tv: tv,
-            queueTitle: 'Em Alta nos Estados Unidos'),
+            queueTitle: 'Em alta nos Estados Unidos'),
         ],
         if (_featuredArtists.isNotEmpty) ...[
-          const SizedBox(height: 24),
-          _carouselItems(title: 'Artistas em Destaque · Estados Unidos',
+          const SizedBox(height: 25),
+          _carouselItems(title: 'Artistas em destaque',
             items: _featuredArtists, tv: tv, circle: true),
         ],
         if (_featuredAlbums.isNotEmpty) ...[
-          const SizedBox(height: 24),
-          _carouselItems(title: 'Álbuns em Destaque · Estados Unidos',
+          const SizedBox(height: 25),
+          _carouselItems(title: 'Álbuns populares',
             items: _featuredAlbums, tv: tv, favAlbum: true),
         ],
         if (_featuredPlaylists.isNotEmpty) ...[
-          const SizedBox(height: 24),
-          _carouselItems(title: 'Playlists em Alta · Estados Unidos',
+          const SizedBox(height: 25),
+          _carouselItems(title: 'Playlists em destaque · Deezer',
             items: _featuredPlaylists, tv: tv),
         ],
+        for (final section in _explorePlaylistSections)
+          if (section.collections.isNotEmpty) ...[
+            const SizedBox(height: 25),
+            _carouselItems(title: section.name,
+              items: section.collections, tv: tv),
+          ],
+        if (_explorePlaylistSections.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 22),
+            child: Center(
+              child: CircularProgressIndicator(color: kBluePrimary),
+            ),
+          ),
       ],
     );
   }
@@ -3183,7 +3237,7 @@ class _HomeScreenState extends State<HomeScreen>
     );
 
     final relatedCard = Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(9),
       decoration: BoxDecoration(
         color: kCardDark.withOpacity(0.95),
         borderRadius: BorderRadius.circular(18),
@@ -3199,7 +3253,7 @@ class _HomeScreenState extends State<HomeScreen>
                   style: TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w800,
-                      fontSize: 14)),
+                      fontSize: 12.5)),
               Text('${_queue.length} faixas',
                   style: const TextStyle(
                       color: kBlueSoft,
@@ -3233,12 +3287,12 @@ class _HomeScreenState extends State<HomeScreen>
                             borderRadius: BorderRadius.circular(8),
                             child: Image.network(
                               item.coverUrl,
-                              width: 42,
-                              height: 42,
+                              width: 34,
+                              height: 34,
                               fit: BoxFit.cover,
                               errorBuilder: (_, __, ___) => Container(
-                                width: 42,
-                                height: 42,
+                                width: 34,
+                                height: 34,
                                 color: const Color(0xFF0C1A2E),
                                 child: const Icon(Icons.music_note_rounded,
                                     color: kBlueSoft, size: 20),
@@ -3256,12 +3310,12 @@ class _HomeScreenState extends State<HomeScreen>
                                     style: TextStyle(
                                         color: act ? kBlueSoft : Colors.white,
                                         fontWeight: FontWeight.w700,
-                                        fontSize: 13)),
+                                        fontSize: 11.5)),
                                 Text(item.artist,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
-                                        color: Colors.white54, fontSize: 11)),
+                                        color: Colors.white54, fontSize: 10)),
                               ],
                             ),
                           ),
@@ -3293,9 +3347,9 @@ class _HomeScreenState extends State<HomeScreen>
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(flex: t.isShort ? 5 : 7, child: playerCard),
-          const SizedBox(width: 14),
-          Expanded(flex: t.isShort ? 7 : 5, child: relatedCard),
+          Expanded(flex: t.isShort ? 7 : 9, child: playerCard),
+          const SizedBox(width: 10),
+          Expanded(flex: t.isShort ? 5 : 3, child: relatedCard),
         ],
       );
     }
@@ -3601,10 +3655,10 @@ class _HomeScreenState extends State<HomeScreen>
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 10, vertical: 6),
                                     decoration: BoxDecoration(
-                                      color: kGlassPill,
+                                      color: Colors.black.withOpacity(0.48),
                                       borderRadius: BorderRadius.circular(30),
                                       border: Border.all(
-                                          color: kBlueSoft.withOpacity(0.24)),
+                                          color: Colors.white.withOpacity(0.08)),
                                     ),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
@@ -3624,13 +3678,10 @@ class _HomeScreenState extends State<HomeScreen>
                                               child: Container(
                                                 padding:
                                                     const EdgeInsets.symmetric(
-                                                        horizontal: 15,
-                                                        vertical: 7),
+                                                        horizontal: 12,
+                                                        vertical: 6),
                                                 decoration: BoxDecoration(
-                                                  color: _tab == e.key
-                                                      ? kBluePrimary
-                                                          .withOpacity(0.25)
-                                                      : Colors.transparent,
+                                                  color: Colors.transparent,
                                                   borderRadius:
                                                       BorderRadius.circular(22),
                                                 ),
@@ -3638,8 +3689,8 @@ class _HomeScreenState extends State<HomeScreen>
                                                     style: TextStyle(
                                                         color: _tab == e.key
                                                             ? Colors.white
-                                                            : Colors.white70,
-                                                        fontSize: 13,
+                                                            : Colors.white54,
+                                                        fontSize: 12,
                                                         fontWeight:
                                                             _tab == e.key
                                                                 ? FontWeight
