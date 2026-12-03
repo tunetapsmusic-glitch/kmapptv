@@ -1539,32 +1539,32 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  void _armBackExit() {
+    _backArmed = true;
+    _backResetTimer?.cancel();
+    _backResetTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _backArmed = false);
+    });
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('Prime novamente para sair da KM'),
+      duration: Duration(seconds: 2),
+      behavior: SnackBarBehavior.floating,
+    ));
+  }
+
   Future<bool> _handleSystemBack() async {
-    if (_playerControlsVisible && _cur != null && !_minimized) {
-      setState(() => _playerControlsVisible = false);
-      _videoFocusNode.requestFocus();
-      return false;
-    }
     if (_cur != null && !_minimized) {
-      setState(() { _minimized = true; _tab = 0; });
+      setState(() { _minimized = true; _tab = 0; _playerControlsVisible = false; });
+      _armBackExit();
       return false;
     }
     if (_tab != 0) {
       setState(() => _tab = 0);
-      _backArmed = false;
-      _backResetTimer?.cancel();
+      _armBackExit();
       return false;
     }
     if (!_backArmed) {
-      setState(() => _backArmed = true);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Prime novamente para sair da KM'),
-        duration: Duration(seconds: 2), behavior: SnackBarBehavior.floating,
-      ));
-      _backResetTimer?.cancel();
-      _backResetTimer = Timer(const Duration(seconds: 2), () {
-        if (mounted) setState(() => _backArmed = false);
-      });
+      _armBackExit();
       return false;
     }
     _backArmed = false;
