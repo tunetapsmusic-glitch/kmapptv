@@ -990,7 +990,8 @@ class _HomeScreenState extends State<HomeScreen>
           .timeout(const Duration(seconds: 6), onTimeout: (s) => s.close())) {
         final vid = v.id.value.trim();
         final rawTitle = v.title.trim();
-        if (vid.length != 11 || rawTitle.isEmpty) continue;
+        if (vid.length != 11 || rawTitle.isEmpty ||
+            RegExp(r'\\b(lyrics?|lyric video|karaoke|reaction|fan.?made|cover|nightcore|slowed|reverb|sped up|live concert)\\b', caseSensitive: false).hasMatch(rawTitle)) continue;
         final cover = v.thumbnails.highResUrl.isNotEmpty
             ? v.thumbnails.highResUrl
             : (v.thumbnails.mediumResUrl.isNotEmpty
@@ -1812,7 +1813,8 @@ class _HomeScreenState extends State<HomeScreen>
 
       try {
         final res = await Future.wait([
-          _searchYtMusicTracks('$clean music', limit: 20),
+          _searchYtMusicTracks('$clean official audio', limit: 14),
+          _searchYtMusicTracks('$clean official music video', limit: 14),
           _searchYtMusicCollections(clean, KMCollectionType.album, limit: 12),
           _searchDeezerAlbums(clean, limit: 12),
         ]);
@@ -1820,7 +1822,7 @@ class _HomeScreenState extends State<HomeScreen>
 
         final mergedTracks = <KMTrack>[];
         final seenTracks = <String>{};
-        for (final t in [...localTracks, ...(res[0] as List<KMTrack>)]) {
+        for (final t in [...localTracks, ...(res[0] as List<KMTrack>), ...(res[1] as List<KMTrack>)]) {
           final key = (t.youtubeVideoId ?? t.favKey).trim();
           if (key.isNotEmpty && seenTracks.add(key)) {
             mergedTracks.add(t);
@@ -1831,8 +1833,8 @@ class _HomeScreenState extends State<HomeScreen>
         final seenCols = <String>{};
         for (final c in [
           ...localCollections,
-          ...(res[1] as List<KMCollectionItem>),
           ...(res[2] as List<KMCollectionItem>),
+          ...(res[3] as List<KMCollectionItem>),
         ]) {
           final key = c.favKey.trim();
           if (key.isNotEmpty && seenCols.add(key)) {
@@ -4059,6 +4061,7 @@ class _HomeScreenState extends State<HomeScreen>
                                                     color: Colors.white.withOpacity(0.10),
                                                     width: 1,
                                                   ),
+                                              ),
                                               child: Column(
                                                 crossAxisAlignment:
                                                     CrossAxisAlignment.start,
