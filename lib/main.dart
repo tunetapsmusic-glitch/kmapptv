@@ -631,6 +631,7 @@ class _HomeScreenState extends State<HomeScreen>
   final Map<String, String> _idCache = {};
   final Map<String, String> _streamCache = {};
   final Map<String, DateTime> _streamCacheAt = {};
+  final Map<String, Future<String?>> _streamResolveJobs = {};
   final List<KMTrack> _heardTracks = [];
 
   List<KMTrack> _allShorts = [];
@@ -773,8 +774,8 @@ class _HomeScreenState extends State<HomeScreen>
             if (k.isNotEmpty && v.isNotEmpty) _idCache[k] = v;
           }
         }
-        // Não reutilizar URLs antigas: podem estar limitadas a 360p ou expiradas.
-        // Os streams passam a ser resolvidos novamente com preferência por HLS 720p+.
+        // Não reutilizar URLs antigas: podem expirar. Os IDs dos vídeos são
+        // mantidos para evitar voltar a pesquisar o mesmo tema no YouTube.
         _streamCache.clear();
         _streamCacheAt.clear();
         final sh = ((s['shorts'] as List?) ?? [])
@@ -1992,41 +1993,21 @@ class _HomeScreenState extends State<HomeScreen>
   Future<String?> _findMatchingVideoId(KMTrack track) async {
     final artist = _cleanQuery(track.artist);
     final title = _cleanQuery(track.title);
-    if (track.isShort) {
-      late yt.VideoSearchList results;
-      try {
-        results = await _yt.search.search('$title $artist short')
-            .timeout(const Duration(seconds: 6));
-      } catch (_) {
-        return null;
-      }
-      return results.take(6).where((v) => !v.isLive && v.duration != null)
-          .map((v) => v).fold<yt.Video?>(null, (best, v) =>
-              best == null || _scoreVideoCandidate(track, v) >
-                  _scoreVideoCandidate(track, best) ? v : best)?.id.value;
-    }
+    if (artist.isEmpty || title.isEmpty) return null;
 
-    // Prioriza o canal oficial do artista, VEVO ou o canal Topic verificado.
-    // Não pesquisa lyrics para evitar versões não oficiais e vídeos aleatórios.
-    final queries = [
-      '$artist $title official music video',
-      '$artist $title official audio',
-      '$artist - Topic $title',
-    ];
     Future<List<yt.Video>> searchQuery(String query) async {
       try {
         final results = await _yt.search.search(query)
-            .timeout(const Duration(seconds: 6));
-        return results.take(6).toList();
+            .timeout(const Duration(seconds: 5));
+        return results.take(8).toList();
       } catch (_) {
         return <yt.Video>[];
       }
     }
 
-    var bestScore = -1000;
-    yt.Video? best;
-    final firstBatch = await Future.wait(queries.map(searchQuery));
-    for (final videos in firstBatch) {
+    yt.Video? chooseOfficial(List<yt.Video> videos) {
+      yt.Video? best;
+      var bestScore = -1000;
       for (final video in videos) {
         final score = _scoreVideoCandidate(track, video);
         if (score > bestScore) {
@@ -2034,15 +2015,40 @@ class _HomeScreenState extends State<HomeScreen>
           bestScore = score;
         }
       }
+      return bestScore >= 92 ? best : null;
     }
-    if (bestScore >= 92) return best?.id.value;
 
-    // Sem correspondência convincente num canal oficial/Topic/VEVO,
-    // não escolhe um vídeo aleatório como alternativa.
-    return bestScore >= 92 ? best?.id.value : null;
+    // Uma pesquisa principal em vez de três pesquisas simultâneas:
+    // reduz pedidos e evita esperar pelo mais lento dos três resultados.
+    final primary = await searchQuery(track.isShort
+        ? '$artist $title short'
+        : '$artist $title official audio');
+    final firstMatch = chooseOfficial(primary);
+    if (firstMatch != null) return firstMatch.id.value;
+
+    // Só faz a segunda pesquisa quando a principal não encontra canal oficial.
+    final secondary = await searchQuery(track.isShort
+        ? '$title $artist official short'
+        : '$artist $title official music video');
+    return chooseOfficial(secondary)?.id.value;
   }
 
   Future<String?> _resolveStreamUrl(KMTrack t,
+      {bool forceRefresh = false}) async {
+    if (forceRefresh) return _resolveStreamUrlInternal(t, forceRefresh: true);
+    final key = '${t.youtubeVideoId ?? ''}__${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}';
+    final pending = _streamResolveJobs[key];
+    if (pending != null) return pending;
+    final job = _resolveStreamUrlInternal(t);
+    _streamResolveJobs[key] = job;
+    try {
+      return await job;
+    } finally {
+      if (identical(_streamResolveJobs[key], job)) _streamResolveJobs.remove(key);
+    }
+  }
+
+  Future<String?> _resolveStreamUrlInternal(KMTrack t,
       {bool forceRefresh = false}) async {
     var vid = forceRefresh ? null : t.youtubeVideoId;
     final queryKey =
@@ -2071,7 +2077,7 @@ class _HomeScreenState extends State<HomeScreen>
     final cachedUrl = forceRefresh ? null : _streamCache[vid];
     final cachedAt = _streamCacheAt[vid];
     if (cachedUrl != null && cachedUrl.isNotEmpty && cachedAt != null &&
-        DateTime.now().difference(cachedAt) < const Duration(minutes: 10)) {
+        DateTime.now().difference(cachedAt) < const Duration(minutes: 30)) {
       return cachedUrl;
     }
     _streamCache.remove(vid);
@@ -2080,26 +2086,23 @@ class _HomeScreenState extends State<HomeScreen>
     try {
       final manifest = await _yt.videos.streamsClient.getManifest(vid)
           .timeout(const Duration(seconds: 12));
-      // Começar com stream muxed de 360p/480p/720p: áudio e vídeo no mesmo ficheiro,
-      // menos tráfego inicial e sem depender de duas faixas separadas.
+      // Preferir primeiro o stream muxed direto: áudio e vídeo chegam juntos
+      // e o ExoPlayer pode começar sem abrir uma playlist HLS adicional.
+      // HLS continua disponível como fallback quando não existe muxed compatível.
       final muxed = manifest.muxed
           .where((stream) =>
               stream.videoQuality.index <= yt.VideoQuality.high720.index)
           .toList()
         ..sortByVideoQuality();
-      // HLS adaptativo fica como fallback, limitado a 720p para redes lentas.
       final hlsStreams = manifest.streams
           .whereType<yt.HlsMuxedStreamInfo>()
           .where((stream) =>
               stream.videoQuality.index <= yt.VideoQuality.high720.index)
           .toList()
         ..sortByVideoQuality();
-      // Preferir HLS quando disponível: o leitor pode adaptar o fluxo
-      // durante a reprodução, reduzindo paragens em redes variáveis sem
-      // limitar a resolução máxima da fonte.
-      final url = hlsStreams.isNotEmpty
-          ? hlsStreams.first.url.toString()
-          : (muxed.isNotEmpty ? muxed.first.url.toString() : '');
+      final url = muxed.isNotEmpty
+          ? muxed.first.url.toString()
+          : (hlsStreams.isNotEmpty ? hlsStreams.first.url.toString() : '');
       if (url.isEmpty) return null;
       _streamCache[vid] = url;
       _streamCacheAt[vid] = DateTime.now();
