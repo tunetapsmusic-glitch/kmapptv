@@ -10,12 +10,12 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
 import 'package:video_player/video_player.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-const Color kBluePrimary = Color(0xFF00A8FF);
-const Color kBlueSoft = Color(0xFF66D1FF);
-const Color kBlueDeep = Color(0xFF004E92);
+const Color kBluePrimary = Color(0xFFE50935);
+const Color kBlueSoft = Color(0xFFFF526B);
+const Color kBlueDeep = Color(0xFF760018);
 const Color kAmoledBlack = Color(0xFF000000);
-const Color kCardDark = Color(0xFF090C12);
-const Color kGlassPill = Color(0xCC0B1320);
+const Color kCardDark = Color(0xFF101010);
+const Color kGlassPill = Color(0xCC171014);
 const String kSubscribeUrl =
     'https://www.youtube.com/@kmmusichits?sub_confirmation=1';
 
@@ -798,8 +798,7 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _loadAll({bool showSpin = false}) async {
     if (showSpin && mounted) setState(() => _loading = true);
     try {
-      final shorts = await _fetchShorts().timeout(
-        const Duration(seconds: 15), onTimeout: () => <KMTrack>[]);
+      // A Home/Charts refresh no longer fetches Shorts; they are removed from the music experience.
       await _fetchCharts(save: false).timeout(
         const Duration(seconds: 25), onTimeout: () {});
       if (!mounted) return;
@@ -1735,11 +1734,18 @@ class _HomeScreenState extends State<HomeScreen>
     var score = titleExact ? 70 : (titleRatio * 55).round();
     if (artistInTitle) score += 30;
     if (artistInChannel) score += 35;
+    // Reject low-quality/non-music uploads before ranking any candidate.
+    if (RegExp(r'\b(react|reaction|reactions|fan edit|fanmade|edit|cover|karaoke|nightcore|slowed|reverb|sped up|live|concert|compilation|tutorial)\b')
+        .hasMatch(candidateTitle)) return -1000;
+    if (RegExp(r'\b(react|reaction|fan edit|fanmade|cover|karaoke|nightcore|slowed|reverb|sped up|live|concert)\b')
+        .hasMatch(candidateAuthor)) return -1000;
     if (RegExp(r'official music video|official video|video oficial|videoclip')
+        .hasMatch(candidateTitle)) score += 24;
+    if (RegExp(r'official audio|audio oficial')
+        .hasMatch(candidateTitle)) score += 22;
+    if (RegExp(r'official lyrics|official lyric video|lyric video|lyrics')
         .hasMatch(candidateTitle)) score += 18;
-    if (RegExp(r'official audio|audio oficial|lyrics|lyric video')
-        .hasMatch(candidateTitle)) score -= 12;
-    if (candidateAuthor.contains('topic')) score += 5;
+    if (candidateAuthor.contains('topic')) score += 12;
     return score;
   }
 
@@ -2335,62 +2341,8 @@ class _HomeScreenState extends State<HomeScreen>
       );
 
   Widget _homeView(bool tv) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Shorts Mais Recentes (${_shorts.length})',
-          style: TextStyle(color: Colors.white, fontSize: tv ? 21 : 18, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 12),
-        if (_shorts.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 28),
-            child: Center(child: Text('A carregar os Shorts de @kmmusichits...', style: TextStyle(color: Colors.white70))),
-          )
-        else
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: _shorts.length,
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: tv ? 4 : 2,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 14,
-              childAspectRatio: tv ? 0.85 : 0.82,
-            ),
-            itemBuilder: (_, i) {
-              final s = _shorts[i];
-              return _CardBtn(
-                autofocus: tv && i == 0,
-                radius: 16,
-                active: _cur == s,
-                onTap: () => _playAt(_shorts, i, title: 'Shorts Mais Recentes'),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(15),
-                  child: Stack(fit: StackFit.expand, children: [
-                    Image.network(s.coverUrl, fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Container(color: kCardDark)),
-                    Container(decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter, end: Alignment.bottomCenter,
-                        colors: [Colors.transparent, kAmoledBlack.withOpacity(0.88)],
-                        stops: const [0.45, 1.0],
-                      ),
-                    )),
-                    Positioned(left: 10, right: 10, bottom: 10,
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(s.title, maxLines: 2, overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w800)),
-                        Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white70, fontSize: 11)),
-                      ]),
-                    ),
-                  ]),
-                ),
-              );
-            },
-          ),
-      ],
-    );
+    // Home inherits the former Charts discovery layout; Shorts are intentionally absent.
+    return _chartsView(tv);
   }
 
   Widget _chartsView(bool tv) {
