@@ -3742,7 +3742,8 @@ class _HomeScreenState extends State<HomeScreen>
         borderRadius: BorderRadius.circular(12),
         child: Material(
           color: const Color(0xFF090D14),
-          child: InkWell(
+          child: _CardBtn(
+            radius: 12,
             onTap: () => setState(() => _minimized = false),
             child: Container(
               height: tv ? 56 : 48,
