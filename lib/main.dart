@@ -1995,6 +1995,25 @@ class _HomeScreenState extends State<HomeScreen>
     final title = _cleanQuery(track.title);
     if (artist.isEmpty || title.isEmpty) return null;
 
+    if (track.isShort) {
+      try {
+        final shortResults = await _yt.search.search('$title $artist short')
+            .timeout(const Duration(seconds: 5));
+        yt.Video? best;
+        var bestScore = -1000;
+        for (final video in shortResults.take(8)) {
+          final score = _scoreVideoCandidate(track, video);
+          if (score > bestScore) {
+            best = video;
+            bestScore = score;
+          }
+        }
+        return bestScore >= 92 ? best?.id.value : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
     Future<List<yt.Video>> searchQuery(String query) async {
       try {
         final results = await _yt.search.search(query)
@@ -2050,16 +2069,14 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<String?> _resolveStreamUrlInternal(KMTrack t,
       {bool forceRefresh = false}) async {
-    var vid = forceRefresh ? null : t.youtubeVideoId;
+    var vid = t.youtubeVideoId;
     final queryKey =
         '${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}';
-    if (forceRefresh) {
-      if (t.youtubeVideoId != null) {
-        _streamCache.remove(t.youtubeVideoId);
-        _streamCacheAt.remove(t.youtubeVideoId);
-      }
-      t.youtubeVideoId = null;
-      _idCache.remove(queryKey);
+    if (forceRefresh && t.youtubeVideoId != null) {
+      // Renova apenas o URL/manifesto: o ID do vídeo continua válido,
+      // por isso não é necessário repetir a pesquisa no YouTube.
+      _streamCache.remove(t.youtubeVideoId);
+      _streamCacheAt.remove(t.youtubeVideoId);
     }
     if (vid == null || vid.isEmpty) vid = _idCache[queryKey];
     if (vid == null || vid.isEmpty) {
