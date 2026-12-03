@@ -2758,11 +2758,6 @@ class _HomeScreenState extends State<HomeScreen>
         if (_trendingTracks.isNotEmpty)
           _carouselTracks(title: 'Em Alta nos Estados Unidos', tracks: _trendingTracks,
               tv: tv, queueTitle: 'Em Alta nos Estados Unidos'),
-        if (_portugalTracks.isNotEmpty) ...[
-          const SizedBox(height: 24),
-          _carouselTracks(title: 'Top Estados Unidos', tracks: _portugalTracks,
-              tv: tv, queueTitle: 'Top Estados Unidos'),
-        ],
         if (_featuredAlbums.isNotEmpty) ...[
           const SizedBox(height: 24),
           _carouselItems(title: 'Álbuns em Destaque', items: _featuredAlbums,
