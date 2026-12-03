@@ -266,7 +266,7 @@ class _TopCenterStatus extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = stage == 0
         ? greetingText
-        : (stage == 1 ? 'O que vamos ouvir hoje?' : '');
+        : '';
     if (text.isEmpty) return const SizedBox.shrink();
 
     return AnimatedSwitcher(
@@ -491,46 +491,6 @@ Widget _heart(bool fav, VoidCallback onTap, {double size = 20}) => _CardBtn(
       ),
     );
 
-Widget _subBtn(VoidCallback onTap, {bool compact = false}) => Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(24),
-        onTap: onTap,
-        child: Ink(
-          padding: EdgeInsets.symmetric(
-              horizontal: compact ? 11 : 14, vertical: compact ? 6 : 8),
-          decoration: BoxDecoration(
-            gradient:
-                const LinearGradient(colors: [kBlueDeep, Color(0xFF091B36)]),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: kBlueSoft.withOpacity(0.65)),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: compact ? 18 : 22,
-                height: compact ? 14 : 16,
-                decoration: BoxDecoration(
-                  gradient:
-                      const LinearGradient(colors: [kBluePrimary, kBlueSoft]),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: const Icon(Icons.play_arrow_rounded,
-                    size: 12, color: kAmoledBlack),
-              ),
-              const SizedBox(width: 6),
-              Text('Subscreve',
-                  style: TextStyle(
-                      color: Colors.white,
-                      fontSize: compact ? 12 : 13,
-                      fontWeight: FontWeight.w800)),
-            ],
-          ),
-        ),
-      ),
-    );
-
 Widget _tvExitBtn(VoidCallback onTap) => _CardBtn(
       radius: 22,
       onTap: onTap,
@@ -656,7 +616,7 @@ class _HomeScreenState extends State<HomeScreen>
   bool _advancingOnEnd = false;
   bool _dragging = false;
   bool _minimized = false;
-  bool _fullscreenMode = false;
+  bool _playerControlsVisible = false;
   double _dragMs = 0;
   int _tab = 0;
 
@@ -1367,12 +1327,10 @@ class _HomeScreenState extends State<HomeScreen>
   void _selectTab(int idx) {
     setState(() {
       _tab = idx;
-      _fullscreenMode = false;
       if (_cur != null) {
         _minimized = true;
       }
     });
-    if (idx == 1) _fetchCharts();
   }
 
   Future<String> _fetchShortTitleFromWatch(String videoId) async {
@@ -1854,6 +1812,7 @@ class _HomeScreenState extends State<HomeScreen>
       _loadingPlayer = true;
       _dragging = false;
       _minimized = false;
+      _playerControlsVisible = false;
       _dragMs = 0;
     });
 
@@ -1944,7 +1903,6 @@ class _HomeScreenState extends State<HomeScreen>
         _qTitle = '';
         _loadingPlayer = false;
         _minimized = false;
-        _fullscreenMode = false;
       });
     }
   }
@@ -2474,290 +2432,176 @@ class _HomeScreenState extends State<HomeScreen>
     return 16 / 9;
   }
 
-  Widget _fullscreenPlayerOverlay(BuildContext ctx, KMTrack t, bool playing,
-      bool ready, int durMs, double maxMs, double posMs) {
+  Widget _splitPlayerBody(BuildContext ctx, KMTrack t, bool playing, bool ready,
+      int durMs, double maxMs, double posMs, {required bool horizontal}) {
     final ar = _mediaAspectRatio(t, ready);
-    return Positioned.fill(
-      child: Container(
-        color: kAmoledBlack,
-        padding: const EdgeInsets.all(18),
-        child: Column(
+    final playerCard = ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: LayoutBuilder(
+        builder: (context, constraints) => Stack(
+          fit: StackFit.expand,
           children: [
-            Row(
-              children: [
-                _logoBadge(size: 38),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(t.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800)),
-                      Text(t.artist,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              color: kBlueSoft, fontSize: 12)),
-                    ],
+            Container(color: Colors.black),
+            if (_loadingPlayer || !ready)
+              const Center(child: CircularProgressIndicator(color: kBluePrimary))
+            else
+              Focus(
+                autofocus: horizontal,
+                onKeyEvent: (_, event) {
+                  if (event is KeyDownEvent &&
+                      (event.logicalKey == LogicalKeyboardKey.select ||
+                       event.logicalKey == LogicalKeyboardKey.enter ||
+                       event.logicalKey == LogicalKeyboardKey.gameButtonA)) {
+                    setState(() => _playerControlsVisible = true);
+                    return KeyEventResult.handled;
+                  }
+                  return KeyEventResult.ignored;
+                },
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => setState(() =>
+                      _playerControlsVisible = !_playerControlsVisible),
+                  child: FittedBox(
+                    fit: BoxFit.cover,
+                    clipBehavior: Clip.hardEdge,
+                    child: SizedBox(
+                      width: constraints.maxWidth,
+                      height: constraints.maxWidth /
+                          (_vc!.value.aspectRatio > 0
+                              ? _vc!.value.aspectRatio : 16 / 9),
+                      child: VideoPlayer(_vc!),
+                    ),
                   ),
                 ),
-                _CardBtn(
-                  radius: 22,
-                  onTap: () => setState(() => _fullscreenMode = false),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 13, vertical: 7),
+              ),
+            if (_playerControlsVisible)
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: () => setState(
+                      () => _playerControlsVisible = false),
+                  child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: kCardDark,
-                      borderRadius: BorderRadius.circular(22),
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.black.withOpacity(0.72),
+                          Colors.transparent,
+                          Colors.black.withOpacity(0.78),
+                        ],
+                        stops: const [0, 0.48, 1],
+                      ),
                     ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Icon(Icons.fullscreen_exit_rounded,
-                            color: kBlueSoft, size: 18),
-                        SizedBox(width: 5),
-                        Text('Sair ecrã completo',
-                            style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700)),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 12, 8, 8),
+                          child: Row(children: [
+                            Expanded(child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(t.title, maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(color: Colors.white,
+                                      fontWeight: FontWeight.w800, fontSize: 15)),
+                                Text(t.artist, maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(color: Colors.white70,
+                                      fontSize: 12)),
+                              ],
+                            )),
+                            IconButton(
+                              autofocus: horizontal,
+                              tooltip: 'Ocultar controlos',
+                              onPressed: () => setState(
+                                  () => _playerControlsVisible = false),
+                              icon: const Icon(Icons.visibility_off_rounded,
+                                  color: Colors.white),
+                            ),
+                          ]),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
+                          child: Column(mainAxisSize: MainAxisSize.min, children: [
+                            Row(children: [
+                              _heart(_isFavTrack(t), () => _toggleFavTrack(t)),
+                              const Spacer(),
+                              IconButton(
+                                tooltip: 'Anterior',
+                                onPressed: _qIdx > 0
+                                    ? () => _playAt(_queue, _qIdx - 1) : null,
+                                icon: const Icon(Icons.skip_previous_rounded,
+                                    color: Colors.white, size: 30),
+                              ),
+                              IconButton(
+                                tooltip: playing ? 'Pausa' : 'Reproduzir',
+                                onPressed: !ready ? null : () async {
+                                  if (_vc!.value.isPlaying) {
+                                    await _vc!.pause();
+                                  } else {
+                                    await _vc!.play();
+                                  }
+                                  if (mounted) setState(() {});
+                                },
+                                icon: Icon(playing
+                                    ? Icons.pause_circle_filled_rounded
+                                    : Icons.play_circle_filled_rounded,
+                                    color: kBluePrimary, size: 42),
+                              ),
+                              IconButton(
+                                tooltip: 'Seguinte',
+                                onPressed: _qIdx < _queue.length - 1
+                                    ? () => _playAt(_queue, _qIdx + 1) : null,
+                                icon: const Icon(Icons.skip_next_rounded,
+                                    color: Colors.white, size: 30),
+                              ),
+                              const Spacer(),
+                              IconButton(
+                                tooltip: 'Fechar player',
+                                onPressed: _closePlayer,
+                                icon: const Icon(Icons.close_rounded,
+                                    color: Colors.white70),
+                              ),
+                            ]),
+                            if (ready && durMs > 0)
+                              Row(children: [
+                                Text(_fmt(Duration(milliseconds: posMs.round())),
+                                    style: const TextStyle(color: Colors.white,
+                                      fontSize: 10)),
+                                Expanded(child: Slider(
+                                  activeColor: kBluePrimary,
+                                  inactiveColor: Colors.white38,
+                                  min: 0, max: maxMs, value: posMs,
+                                  onChangeStart: (v) => setState(() {
+                                    _dragging = true; _dragMs = v;
+                                  }),
+                                  onChanged: (v) => setState(() => _dragMs = v),
+                                  onChangeEnd: (v) async {
+                                    await _vc!.seekTo(Duration(
+                                        milliseconds: v.round()));
+                                    if (mounted) setState(
+                                        () => _dragging = false);
+                                  },
+                                )),
+                                Text(_fmt(Duration(milliseconds: durMs)),
+                                    style: const TextStyle(color: Colors.white70,
+                                      fontSize: 10)),
+                              ]),
+                          ]),
+                        ),
                       ],
                     ),
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Expanded(
-              child: Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.chevron_left_rounded,
-                        color: kBlueSoft, size: 36),
-                    onPressed:
-                        _qIdx > 0 ? () => _playAt(_queue, _qIdx - 1) : null,
-                  ),
-                  Expanded(
-                    child: Center(
-                      child: _loadingPlayer || !ready
-                          ? const CircularProgressIndicator(color: kBluePrimary)
-                          : ClipRRect(
-                              borderRadius: BorderRadius.circular(14),
-                              child: AspectRatio(
-                                aspectRatio: ar,
-                                child: VideoPlayer(_vc!),
-                              ),
-                            ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.chevron_right_rounded,
-                        color: kBlueSoft, size: 36),
-                    onPressed: _qIdx < _queue.length - 1
-                        ? () => _playAt(_queue, _qIdx + 1)
-                        : null,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                _heart(_isFavTrack(t), () => _toggleFavTrack(t)),
-                IconButton(
-                  icon: const Icon(Icons.skip_previous_rounded,
-                      color: Colors.white),
-                  onPressed:
-                      _qIdx > 0 ? () => _playAt(_queue, _qIdx - 1) : null,
-                ),
-                IconButton(
-                  icon: Icon(
-                    playing
-                        ? Icons.pause_circle_filled_rounded
-                        : Icons.play_circle_filled_rounded,
-                    color: kBluePrimary,
-                    size: 36,
-                  ),
-                  onPressed: !ready
-                      ? null
-                      : () async {
-                          if (_vc!.value.isPlaying) {
-                            await _vc!.pause();
-                          } else {
-                            await _vc!.play();
-                          }
-                          if (mounted) setState(() {});
-                        },
-                ),
-                IconButton(
-                  icon: const Icon(Icons.skip_next_rounded,
-                      color: Colors.white),
-                  onPressed: _qIdx < _queue.length - 1
-                      ? () => _playAt(_queue, _qIdx + 1)
-                      : null,
-                ),
-                if (ready && durMs > 0) ...[
-                  Text(_fmt(Duration(milliseconds: posMs.round())),
-                      style:
-                          const TextStyle(color: Colors.white70, fontSize: 11)),
-                  Expanded(
-                    child: Slider(
-                      activeColor: kBluePrimary,
-                      inactiveColor: Colors.white24,
-                      min: 0,
-                      max: maxMs,
-                      value: posMs,
-                      onChangeStart: (v) => setState(() {
-                        _dragging = true;
-                        _dragMs = v;
-                      }),
-                      onChanged: (v) => setState(() => _dragMs = v),
-                      onChangeEnd: (v) async {
-                        await _vc!.seekTo(Duration(milliseconds: v.round()));
-                        if (mounted) setState(() => _dragging = false);
-                      },
-                    ),
-                  ),
-                  Text(_fmt(Duration(milliseconds: durMs)),
-                      style:
-                          const TextStyle(color: Colors.white54, fontSize: 11)),
-                ] else
-                  const Expanded(child: SizedBox.shrink()),
-              ],
-            ),
+              )
+            else
+              Positioned(right: 10, bottom: 10,
+                child: IgnorePointer(child: Icon(Icons.touch_app_rounded,
+                    color: Colors.white54, size: 20))),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _splitPlayerBody(BuildContext ctx, KMTrack t, bool playing, bool ready,
-      int durMs, double maxMs, double posMs, {required bool horizontal}) {
-    final ar = _mediaAspectRatio(t, ready);
-    final playerCard = Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFF07172E), kCardDark],
-        ),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: kBluePrimary.withOpacity(0.38)),
-      ),
-      child: Column(
-        children: [
-          Expanded(
-            child: Center(
-              child: _loadingPlayer || !ready
-                  ? const CircularProgressIndicator(color: kBluePrimary)
-                  : ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: AspectRatio(
-                        aspectRatio: ar,
-                        child: VideoPlayer(_vc!),
-                      ),
-                    ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Image.network(t.coverUrl,
-                    width: 40,
-                    height: 40,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) =>
-                        Container(width: 40, height: 40, color: Colors.white12)),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(t.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 13.5)),
-                    Text(t.artist,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style:
-                            const TextStyle(color: Colors.white60, fontSize: 11.5)),
-                  ],
-                ),
-              ),
-              _heart(_isFavTrack(t), () => _toggleFavTrack(t)),
-              IconButton(
-                icon: const Icon(Icons.skip_previous_rounded,
-                    color: Colors.white),
-                onPressed: _qIdx > 0 ? () => _playAt(_queue, _qIdx - 1) : null,
-              ),
-              IconButton(
-                icon: Icon(
-                  playing
-                      ? Icons.pause_circle_filled_rounded
-                      : Icons.play_circle_filled_rounded,
-                  color: kBluePrimary,
-                  size: 32,
-                ),
-                onPressed: !ready
-                    ? null
-                    : () async {
-                        if (_vc!.value.isPlaying) {
-                          await _vc!.pause();
-                        } else {
-                          await _vc!.play();
-                        }
-                        if (mounted) setState(() {});
-                      },
-              ),
-              IconButton(
-                icon: const Icon(Icons.skip_next_rounded, color: Colors.white),
-                onPressed:
-                    _qIdx < _queue.length - 1 ? () => _playAt(_queue, _qIdx + 1) : null,
-              ),
-            ],
-          ),
-          if (ready && durMs > 0)
-            Row(
-              children: [
-                Text(_fmt(Duration(milliseconds: posMs.round())),
-                    style: const TextStyle(color: Colors.white70, fontSize: 11)),
-                Expanded(
-                  child: Slider(
-                    activeColor: kBluePrimary,
-                    inactiveColor: Colors.white24,
-                    min: 0,
-                    max: maxMs,
-                    value: posMs,
-                    onChangeStart: (v) => setState(() {
-                      _dragging = true;
-                      _dragMs = v;
-                    }),
-                    onChanged: (v) => setState(() => _dragMs = v),
-                    onChangeEnd: (v) async {
-                      await _vc!.seekTo(Duration(milliseconds: v.round()));
-                      if (mounted) setState(() => _dragging = false);
-                    },
-                  ),
-                ),
-                Text(_fmt(Duration(milliseconds: durMs)),
-                    style: const TextStyle(color: Colors.white54, fontSize: 11)),
-              ],
-            ),
-        ],
       ),
     );
 
@@ -2905,8 +2749,7 @@ class _HomeScreenState extends State<HomeScreen>
                 radius: 20,
                 onTap: () => setState(() {
                   _minimized = true;
-                  _fullscreenMode = false;
-                }),
+                        }),
                 child: Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
@@ -2937,32 +2780,7 @@ class _HomeScreenState extends State<HomeScreen>
               _AudioWaveBars(
                   anim: _anim, playing: playing, bars: 5, height: 18),
               const SizedBox(width: 10),
-              _CardBtn(
-                radius: 20,
-                onTap: () => setState(() => _fullscreenMode = true),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                        colors: [kBluePrimary, kBlueDeep]),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.fullscreen_rounded,
-                          color: Colors.white, size: 17),
-                      SizedBox(width: 5),
-                      Text('Ecrã completo',
-                          style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800)),
-                    ],
-                  ),
-                ),
-              ),
+
             ],
           ),
           const SizedBox(height: 10),
@@ -3073,14 +2891,6 @@ class _HomeScreenState extends State<HomeScreen>
                               },
                       ),
                       IconButton(
-                        icon: const Icon(Icons.fullscreen_rounded,
-                            color: Colors.white, size: 19),
-                        onPressed: () => setState(() {
-                          _minimized = false;
-                          _fullscreenMode = true;
-                        }),
-                      ),
-                      IconButton(
                         icon: const Icon(Icons.close_rounded,
                             color: Colors.white60, size: 18),
                         onPressed: _closePlayer,
@@ -3135,8 +2945,6 @@ class _HomeScreenState extends State<HomeScreen>
                 BottomNavigationBarItem(
                     icon: Icon(Icons.home_rounded), label: 'Início'),
                 BottomNavigationBarItem(
-                    icon: Icon(Icons.leaderboard_rounded), label: 'Charts'),
-                BottomNavigationBarItem(
                     icon: Icon(Icons.search_rounded), label: 'Pesquisa'),
                 BottomNavigationBarItem(
                     icon: Icon(Icons.favorite_rounded), label: 'Favoritos'),
@@ -3179,7 +2987,6 @@ class _HomeScreenState extends State<HomeScreen>
                                       children: [
                                         for (final e in [
                                           'Início',
-                                          'Charts',
                                           'Pesquisa',
                                           'Favoritos'
                                         ].asMap().entries)
@@ -3218,11 +3025,6 @@ class _HomeScreenState extends State<HomeScreen>
                                               ),
                                             ),
                                           ),
-                                        const SizedBox(width: 8),
-                                        _subBtn(() => launchUrl(
-                                            Uri.parse(kSubscribeUrl),
-                                            mode: LaunchMode
-                                                .externalApplication)),
                                       ],
                                     ),
                                   ),
@@ -3242,11 +3044,6 @@ class _HomeScreenState extends State<HomeScreen>
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                              _subBtn(
-                                  () => launchUrl(Uri.parse(kSubscribeUrl),
-                                      mode: LaunchMode.externalApplication),
-                                  compact: true),
                             ],
                           ),
                   ),
@@ -3271,8 +3068,7 @@ class _HomeScreenState extends State<HomeScreen>
                                             CrossAxisAlignment.start,
                                         children: [
                                           if (_tab == 0) _homeView(tv),
-                                          if (_tab == 1) _chartsView(tv),
-                                          if (_tab == 2)
+                                                                                    if (_tab == 2)
                                             Container(
                                               padding: const EdgeInsets.all(18),
                                               decoration: BoxDecoration(
@@ -3345,7 +3141,7 @@ class _HomeScreenState extends State<HomeScreen>
                                                 ],
                                               ),
                                             ),
-                                          if (_tab == 3) _favoritesView(tv),
+                                          if (_tab == 2) _favoritesView(tv),
                                         ],
                                       ),
                                     ),
@@ -3359,9 +3155,6 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                 ],
               ),
-              if (_cur != null && !_minimized && _fullscreenMode)
-                _fullscreenPlayerOverlay(context, _cur!,
-                    ready && _vc!.value.isPlaying, ready, durMs, maxMs, posMs),
             ],
           ),
         ),
