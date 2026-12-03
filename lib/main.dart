@@ -636,6 +636,7 @@ class _HomeScreenState extends State<HomeScreen>
   final yt.YoutubeExplode _yt = yt.YoutubeExplode();
   final _cache = _Cache();
   final _searchCtrl = TextEditingController();
+  final _searchFocus = FocusNode();
   final _scrollCtrl = ScrollController();
   late final AnimationController _anim;
   Timer? _searchTimer;
@@ -2023,6 +2024,7 @@ class _HomeScreenState extends State<HomeScreen>
   void dispose() {
     _anim.dispose();
     _searchCtrl.dispose();
+    _searchFocus.dispose();
     _scrollCtrl.dispose();
     _searchTimer?.cancel();
     final oldVc = _vc;
@@ -2949,6 +2951,13 @@ class _HomeScreenState extends State<HomeScreen>
     return 16 / 9;
   }
 
+  String _formatPlayerTime(double milliseconds) {
+    final total = (milliseconds / 1000).floor();
+    final minutes = total ~/ 60;
+    final seconds = total % 60;
+    return '$minutes:${seconds.toString().padLeft(2, '0')}';
+  }
+
   Widget _splitPlayerBody(BuildContext ctx, KMTrack t, bool playing, bool ready,
       int durMs, double maxMs, double posMs, {required bool horizontal}) {
     final ar = _mediaAspectRatio(t, ready);
@@ -3099,15 +3108,46 @@ class _HomeScreenState extends State<HomeScreen>
                               ),
                             ],
                           ),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(4),
-                            child: LinearProgressIndicator(
-                              value: durMs > 0
-                                  ? (posMs / maxMs).clamp(0.0, 1.0) : 0.0,
-                              minHeight: 2,
-                              backgroundColor: Colors.white24,
-                              valueColor: const AlwaysStoppedAnimation<Color>(
-                                  kBluePrimary),
+                          SliderTheme(
+                            data: SliderTheme.of(context).copyWith(
+                              trackHeight: 2.5,
+                              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
+                              overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+                              activeTrackColor: kBluePrimary,
+                              inactiveTrackColor: Colors.white24,
+                              thumbColor: Colors.white,
+                            ),
+                            child: Slider(
+                              min: 0,
+                              max: maxMs > 0 ? maxMs : 1,
+                              value: posMs.clamp(0.0, maxMs > 0 ? maxMs : 1),
+                              onChangeStart: (value) => setState(() {
+                                _dragging = true;
+                                _dragMs = value;
+                              }),
+                              onChanged: (value) => setState(() {
+                                _dragging = true;
+                                _dragMs = value;
+                              }),
+                              onChangeEnd: (value) async {
+                                if (_vc != null && ready) {
+                                  await _vc!.seekTo(Duration(milliseconds: value.round()));
+                                }
+                                if (mounted) setState(() {
+                                  _dragging = false;
+                                  _dragMs = value;
+                                });
+                              },
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 5),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(_formatPlayerTime(posMs), style: const TextStyle(color: Colors.white60, fontSize: 9)),
+                                Text(_formatPlayerTime(durMs.toDouble()), style: const TextStyle(color: Colors.white60, fontSize: 9)),
+                              ],
                             ),
                           ),
                         ],
@@ -3550,11 +3590,93 @@ class _HomeScreenState extends State<HomeScreen>
                               ),
                             ],
                           )
-                        : Row(
-                            children: [
-                              _logoBadge(size: 40),
-                              const Spacer(),
-                            ],
+                        : Container(
+                            height: 66,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(18),
+                              gradient: const LinearGradient(
+                                begin: Alignment.centerLeft,
+                                end: Alignment.centerRight,
+                                colors: [
+                                  Color(0xFF090713),
+                                  Color(0xFF211044),
+                                  Color(0xFF101126),
+                                  Color(0xFF080B17),
+                                ],
+                              ),
+                              border: Border.all(color: Colors.white.withOpacity(0.08)),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF8B35FF).withOpacity(0.16),
+                                  blurRadius: 22,
+                                  spreadRadius: 1,
+                                ),
+                              ],
+                            ),
+                            child: Stack(
+                              children: [
+                                Positioned.fill(
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(18),
+                                    child: IgnorePointer(
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                                        children: List.generate(34, (i) {
+                                          final h = 8.0 + ((i * 17) % 29);
+                                          return Container(
+                                            width: 2,
+                                            height: h,
+                                            decoration: BoxDecoration(
+                                              color: (i.isEven ? const Color(0xFFB36BFF) : const Color(0xFF4A9DFF)).withOpacity(0.24),
+                                              borderRadius: BorderRadius.circular(3),
+                                            ),
+                                          );
+                                        }),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Row(
+                                  children: [
+                                    Padding(
+                                      padding: const EdgeInsets.only(left: 10, right: 12),
+                                      child: _logoBadge(size: 43),
+                                    ),
+                                    Container(width: 1, height: 34, color: Colors.white24),
+                                    const SizedBox(width: 12),
+                                    const Expanded(
+                                      child: Text(
+                                        'MUSIC  •  DISCOVER  •  ENJOY',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: 1.15,
+                                        ),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Pesquisa',
+                                      onPressed: () {
+                                        _selectTab(1);
+                                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                                          if (mounted) FocusScope.of(context).requestFocus(_searchFocus);
+                                        });
+                                      },
+                                      icon: const Icon(Icons.search_rounded, color: Colors.white, size: 23),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Definições (brevemente)',
+                                      onPressed: () {},
+                                      icon: const Icon(Icons.tune_rounded, color: Colors.white70, size: 21),
+                                    ),
+                                    const SizedBox(width: 4),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
                   ),
                   Expanded(
@@ -3592,6 +3714,7 @@ class _HomeScreenState extends State<HomeScreen>
                                                 children: [
                                                   TextField(
                                                     autofocus: tv,
+                                                    focusNode: _searchFocus,
                                                     controller: _searchCtrl,
                                                     style: const TextStyle(
                                                         color: Colors.white),
