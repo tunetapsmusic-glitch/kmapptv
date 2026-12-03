@@ -2702,9 +2702,9 @@ class _HomeScreenState extends State<HomeScreen>
                                     _playAt(tracks, i, title: queueTitle),
                                 child: ClipRRect(
                                   borderRadius: BorderRadius.circular(15),
-                                  child: Image.network(t.coverUrl,
+                                  child: CachedNetworkImage(imageUrl: t.coverUrl,
                                       fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => Container(
+                                      errorWidget: (_, __, ___) => Container(
                                           color: const Color(0xFF0A1628),
                                           child: const Icon(
                                               Icons.music_note_rounded,
@@ -2812,11 +2812,11 @@ class _HomeScreenState extends State<HomeScreen>
                       children: [
                         ClipRRect(
                           borderRadius: BorderRadius.circular(10),
-                          child: Image.network(t.coverUrl,
+                          child: CachedNetworkImage(imageUrl: t.coverUrl,
                               width: 46,
                               height: 46,
                               fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => Container(
+                              errorWidget: (_, __, ___) => Container(
                                   width: 46, height: 46, color: Colors.white12)),
                         ),
                         const SizedBox(width: 12),
@@ -3062,8 +3062,8 @@ class _HomeScreenState extends State<HomeScreen>
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
-                              Image.network(image, fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => Container(
+                              CachedNetworkImage(imageUrl: image, fit: BoxFit.cover,
+                                errorWidget: (_, __, ___) => Container(
                                   color: palette[1],
                                   child: const Icon(Icons.music_note_rounded,
                                     color: Colors.white70, size: 72),
@@ -3246,8 +3246,8 @@ class _HomeScreenState extends State<HomeScreen>
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
-                              Image.network(image, fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => Container(
+                              CachedNetworkImage(imageUrl: image, fit: BoxFit.cover,
+                                errorWidget: (_, __, ___) => Container(
                                   color: palette[1],
                                   child: const Icon(Icons.music_note_rounded,
                                     color: Colors.white70, size: 54),
@@ -3550,12 +3550,11 @@ class _HomeScreenState extends State<HomeScreen>
                             children: [
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(7),
-                                child: Image.network(
-                                  t.coverUrl,
+                                child: CachedNetworkImage(imageUrl: t.coverUrl,
                                   width: 34,
                                   height: 34,
                                   fit: BoxFit.cover,
-                                  errorBuilder: (_, __, ___) => const SizedBox(
+                                  errorWidget: (_, __, ___) => const SizedBox(
                                     width: 34,
                                     height: 34,
                                     child: Icon(Icons.music_note_rounded,
@@ -3755,12 +3754,11 @@ class _HomeScreenState extends State<HomeScreen>
                         children: [
                           ClipRRect(
                             borderRadius: BorderRadius.circular(8),
-                            child: Image.network(
-                              item.coverUrl,
+                            child: CachedNetworkImage(imageUrl: item.coverUrl,
                               width: 34,
                               height: 34,
                               fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => Container(
+                              errorWidget: (_, __, ___) => Container(
                                 width: 34,
                                 height: 34,
                                 color: const Color(0xFF0C1A2E),
