@@ -3519,161 +3519,125 @@ class _HomeScreenState extends State<HomeScreen>
       double ar) {
     final t = _cur!;
     final playing = ready && _vc!.value.isPlaying;
+    final progress = maxMs > 0 ? (posMs / maxMs).clamp(0.0, 1.0) : 0.0;
     return Padding(
-      padding: EdgeInsets.fromLTRB(tv ? 24 : 10, tv ? 4 : 2, tv ? 24 : 10, tv ? 8 : 4),
+      padding: EdgeInsets.fromLTRB(tv ? 24 : 10, 2, tv ? 24 : 10, tv ? 5 : 3),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-          child: Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-                colors: [
-                  const Color(0xFF071933).withOpacity(0.96),
-                  const Color(0xFF040A14).withOpacity(0.96),
-                ],
+        borderRadius: BorderRadius.circular(12),
+        child: Material(
+          color: const Color(0xFF090D14),
+          child: InkWell(
+            onTap: () => setState(() => _minimized = false),
+            child: Container(
+              height: tv ? 56 : 48,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                  colors: [Color(0xFF151B25), Color(0xFF080B11)],
+                ),
+                border: Border.all(color: Colors.white.withOpacity(0.09)),
+                borderRadius: BorderRadius.circular(12),
               ),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: kBluePrimary.withOpacity(0.45)),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Padding(
-                  padding: EdgeInsets.fromLTRB(tv ? 10 : 8, tv ? 6 : 3, 6, tv ? 4 : 1),
-                  child: Row(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: SizedBox(
-                          width: tv ? (t.isShort ? 44 : 64) : (t.isShort ? 38 : 52),
-                          height: tv ? 44 : 38,
-                          child: !_loadingPlayer && ready
-                              ? FittedBox(
-                                  fit: BoxFit.cover,
-                                  child: SizedBox(
+              child: Stack(
+                children: [
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(tv ? 10 : 8, 5, 5, 6),
+                    child: Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(7),
+                          child: SizedBox(
+                            width: tv ? 62 : 52,
+                            height: tv ? 42 : 34,
+                            child: !_loadingPlayer && ready
+                                ? FittedBox(
+                                    fit: BoxFit.cover,
+                                    child: SizedBox(
                                       width: ar * 44,
                                       height: 44,
-                                      child: VideoPlayer(_vc!)),
-                                )
-                              : Image.network(t.coverUrl, fit: BoxFit.cover),
+                                      child: VideoPlayer(_vc!),
+                                    ),
+                                  )
+                                : Image.network(t.coverUrl, fit: BoxFit.cover),
+                          ),
                         ),
-                      ),
-                      SizedBox(width: tv ? 10 : 7),
-                      Expanded(
-                        child: InkWell(
-                          onTap: () => setState(() => _minimized = false),
+                        const SizedBox(width: 9),
+                        Expanded(
                           child: Column(
-                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.center,
                             crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(t.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 13)),
-                              Text(t.artist,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                      color: Colors.white60, fontSize: tv ? 11 : 10)),
+                              Text(
+                                t.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: tv ? 13 : 11,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                t.artist,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white60,
+                                  fontSize: tv ? 10 : 9,
+                                ),
+                              ),
                             ],
                           ),
                         ),
-                      ),
-                      _heart(_isFavTrack(t), () => _toggleFavTrack(t), size: 17),
-                      const SizedBox(width: 4),
-                      _AudioWaveBars(
-                        anim: _anim,
-                        playing: playing,
-                        bars: 5,
-                        height: 18,
-                      ),
-                      const SizedBox(width: 4),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        icon: Icon(
-                            playing
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            color: kBlueSoft),
-                        onPressed: !ready
-                            ? null
-                            : () async {
-                                if (_vc!.value.isPlaying) {
-                                  await _vc!.pause();
-                                } else {
-                                  await _vc!.play();
-                                }
-                                if (mounted) setState(() {});
-                              },
-                      ),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.close_rounded,
-                            color: Colors.white60, size: 18),
-                        onPressed: _closePlayer,
-                      ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: EdgeInsets.fromLTRB(tv ? 12 : 7, 0, tv ? 12 : 7, 0),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        tooltip: 'Anterior',
-                        onPressed: _qIdx > 0 ? () => _playAt(_queue, _qIdx - 1) : null,
-                        icon: const Icon(Icons.skip_previous_rounded, color: Colors.white70, size: 19),
-                      ),
-                      Expanded(
-                        child: SliderTheme(
-                          data: SliderTheme.of(context).copyWith(
-                            trackHeight: 2.5,
-                            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
-                            overlayShape: const RoundSliderOverlayShape(overlayRadius: 11),
-                            activeTrackColor: kBluePrimary,
-                            inactiveTrackColor: Colors.white24,
-                            thumbColor: Colors.white,
+                        IconButton(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(
+                            playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                            color: Colors.white,
+                            size: 23,
                           ),
-                          child: Slider(
-                            min: 0,
-                            max: maxMs > 0 ? maxMs : 1,
-                            value: posMs.clamp(0.0, maxMs > 0 ? maxMs : 1),
-                            onChangeStart: (v) => setState(() { _dragging = true; _dragMs = v; }),
-                            onChanged: (v) => setState(() { _dragging = true; _dragMs = v; }),
-                            onChangeEnd: (v) async {
-                              if (_vc != null && ready) await _vc!.seekTo(Duration(milliseconds: v.round()));
-                              if (mounted) setState(() { _dragging = false; _dragMs = v; });
-                            },
-                          ),
+                          onPressed: !ready
+                              ? null
+                              : () async {
+                                  if (_vc!.value.isPlaying) {
+                                    await _vc!.pause();
+                                  } else {
+                                    await _vc!.play();
+                                  }
+                                  if (mounted) setState(() {});
+                                },
                         ),
-                      ),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        tooltip: 'Seguinte',
-                        onPressed: _qIdx < _queue.length - 1 ? () => _playAt(_queue, _qIdx + 1) : null,
-                        icon: const Icon(Icons.skip_next_rounded, color: Colors.white70, size: 19),
-                      ),
-                    ],
+                        IconButton(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(width: 30, height: 34),
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.close_rounded,
+                              color: Colors.white54, size: 17),
+                          onPressed: _closePlayer,
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                Padding(
-                  padding: EdgeInsets.only(left: tv ? 17 : 12, right: tv ? 17 : 12, bottom: tv ? 5 : 2),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(_formatPlayerTime(posMs), style: const TextStyle(color: Colors.white54, fontSize: 9)),
-                      Text(_formatPlayerTime(durMs.toDouble()), style: const TextStyle(color: Colors.white54, fontSize: 9)),
-                    ],
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: SizedBox(
+                      height: 2,
+                      child: LinearProgressIndicator(
+                        value: progress,
+                        backgroundColor: Colors.white12,
+                        valueColor: const AlwaysStoppedAnimation<Color>(kBluePrimary),
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
