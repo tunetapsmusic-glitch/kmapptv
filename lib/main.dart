@@ -412,6 +412,7 @@ class _CardBtn extends StatefulWidget {
   final bool active;
   final double radius;
   final bool autofocus;
+  final bool highlightGlow;
 
   const _CardBtn({
     required this.child,
@@ -419,6 +420,7 @@ class _CardBtn extends StatefulWidget {
     this.active = false,
     this.radius = 16,
     this.autofocus = false,
+    this.highlightGlow = false,
   });
 
   @override
@@ -427,10 +429,19 @@ class _CardBtn extends StatefulWidget {
 
 class _CardBtnState extends State<_CardBtn> {
   bool _focus = false;
+  bool _hover = false;
 
   @override
   Widget build(BuildContext context) {
-    return Focus(
+    final highlighted = widget.highlightGlow && (_focus || _hover);
+    return MouseRegion(
+      onEnter: (_) {
+        if (widget.highlightGlow) setState(() => _hover = true);
+      },
+      onExit: (_) {
+        if (widget.highlightGlow) setState(() => _hover = false);
+      },
+      child: Focus(
       autofocus: widget.autofocus,
       onFocusChange: (f) {
         setState(() => _focus = f);
@@ -450,27 +461,46 @@ class _CardBtnState extends State<_CardBtn> {
         return KeyEventResult.ignored;
       },
       child: AnimatedScale(
-        scale: _focus ? 1.03 : 1.0,
-        duration: const Duration(milliseconds: 130),
+        scale: highlighted ? 1.045 : (_focus ? 1.03 : 1.0),
+        duration: const Duration(milliseconds: 170),
         child: InkWell(
           borderRadius: BorderRadius.circular(widget.radius),
           onTap: widget.onTap,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 130),
+            duration: const Duration(milliseconds: 170),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(widget.radius),
               border: Border.all(
-                color: _focus
-                    ? kBlueSoft
-                    : (widget.active
-                        ? kBluePrimary
-                        : kBlueSoft.withOpacity(0.2)),
-                width: _focus ? 2.2 : (widget.active ? 1.8 : 1.0),
+                color: highlighted
+                    ? Colors.white
+                    : (_focus
+                        ? kBlueSoft
+                        : (widget.active
+                            ? kBluePrimary
+                            : kBlueSoft.withOpacity(0.2))),
+                width: highlighted
+                    ? 2.4
+                    : (_focus ? 2.2 : (widget.active ? 1.8 : 1.0)),
               ),
+              boxShadow: highlighted
+                  ? [
+                      BoxShadow(
+                        color: Colors.white.withOpacity(0.72),
+                        blurRadius: 24,
+                        spreadRadius: 1.5,
+                      ),
+                      BoxShadow(
+                        color: Colors.white.withOpacity(0.28),
+                        blurRadius: 38,
+                        spreadRadius: 4,
+                      ),
+                    ]
+                  : const [],
             ),
             child: widget.child,
           ),
         ),
+      ),
       ),
     );
   }
@@ -2009,6 +2039,7 @@ class _HomeScreenState extends State<HomeScreen>
                             Positioned.fill(
                               child: _CardBtn(
                                 autofocus: autofocusFirst && i == 0,
+                                highlightGlow: true,
                                 radius: circle ? art / 2 : 16,
                                 onTap: () => _openCollection(it),
                                 child: ClipRRect(
