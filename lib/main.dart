@@ -1877,30 +1877,50 @@ class _HomeScreenState extends State<HomeScreen>
             '$title $artist official video',
             '$title $artist official audio',
             '$title $artist official lyrics',
-            // Último recurso: pesquisa genérica, sempre com validação rigorosa.
             '$artist $title',
           ];
-    yt.Video? best;
-    var bestScore = -1000;
-    for (final query in queries) {
+
+    // Consultar as primeiras pesquisas em paralelo reduz bastante a espera
+    // inicial, sem deixar de pontuar os resultados para evitar versões erradas.
+    Future<List<yt.Video>> searchQuery(String query) async {
       try {
-        final results = await _yt.search.search(query)
+        return await _yt.search.search(query)
+            .take(9)
+            .toList()
             .timeout(const Duration(seconds: 7));
-        var inspected = 0;
-        for (final video in results) {
-          inspected++;
-          if (inspected > 15) break;
-          final score = _scoreVideoCandidate(track, video);
-          if (score > bestScore) {
-            best = video;
-            bestScore = score;
-          }
-        }
-        // Vídeo/áudio/letra oficial com correspondência forte: não gastar
-        // tempo em pesquisas adicionais.
-        if (bestScore >= 118) break;
       } catch (_) {
-        // Tenta a próxima designação oficial sem bloquear a reprodução.
+        return <yt.Video>[];
+      }
+    }
+
+    var bestScore = -1000;
+    yt.Video? best;
+    const firstBatchSize = 3;
+    final firstBatch = await Future.wait(
+      queries.take(firstBatchSize).map(searchQuery),
+    );
+    for (final videos in firstBatch) {
+      for (final video in videos) {
+        final score = _scoreVideoCandidate(track, video);
+        if (score > bestScore) {
+          best = video;
+          bestScore = score;
+        }
+      }
+    }
+    if (bestScore >= 118) return best?.id.value;
+
+    // Só procurar variantes adicionais se as primeiras não forem conclusivas.
+    final remaining = await Future.wait(
+      queries.skip(firstBatchSize).map(searchQuery),
+    );
+    for (final videos in remaining) {
+      for (final video in videos) {
+        final score = _scoreVideoCandidate(track, video);
+        if (score > bestScore) {
+          best = video;
+          bestScore = score;
+        }
       }
     }
     return bestScore >= 65 ? best?.id.value : null;
@@ -1923,6 +1943,7 @@ class _HomeScreenState extends State<HomeScreen>
       if (vid != null && vid.isNotEmpty) {
         _idCache[queryKey] = vid;
         t.youtubeVideoId = vid;
+        unawaited(_savePlaybackCache());
       }
     }
     if (vid == null || vid.isEmpty) return null;
@@ -1941,9 +1962,16 @@ class _HomeScreenState extends State<HomeScreen>
       // stream muxed com áudio e vídeo.
       final hlsStreams = manifest.streams
           .whereType<yt.HlsMuxedStreamInfo>()
+          .where((stream) => stream.videoQuality.height <= 1080)
           .toList()
         ..sortByVideoQuality();
-      final muxed = manifest.muxed.sortByVideoQuality();
+      final muxed = manifest.muxed
+          .where((stream) => stream.videoQuality.height <= 1080)
+          .toList()
+        ..sortByVideoQuality();
+      // HLS permite adaptação à largura de banda durante a reprodução.
+      // Limitar a 1080p evita escolher ficheiros 4K demasiado pesados em TVs
+      // e telemóveis, mantendo qualidade Full HD quando disponível.
       final url = hlsStreams.isNotEmpty
           ? hlsStreams.first.url.toString()
           : (muxed.isNotEmpty ? muxed.first.url.toString() : '');
@@ -2006,9 +2034,16 @@ class _HomeScreenState extends State<HomeScreen>
           if (seq != _playSeq || !mounted) return;
           if (streamUrl == null || streamUrl.isEmpty) continue;
 
-          controller = VideoPlayerController.networkUrl(Uri.parse(streamUrl));
+          controller = VideoPlayerController.networkUrl(
+            Uri.parse(streamUrl),
+            videoPlayerOptions: VideoPlayerOptions(
+              allowBackgroundPlayback: false,
+            ),
+          );
+          // O descodificador nativo Android usa aceleração por hardware
+          // quando suportada pelo equipamento.
           await controller.initialize()
-              .timeout(const Duration(seconds: 18));
+              .timeout(const Duration(seconds: 14));
           if (seq != _playSeq || !mounted) {
             await controller.dispose();
             return;
