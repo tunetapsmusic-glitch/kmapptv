@@ -454,19 +454,10 @@ class _CardBtn extends StatefulWidget {
 
 class _CardBtnState extends State<_CardBtn> {
   bool _focus = false;
-  bool _hover = false;
 
   @override
   Widget build(BuildContext context) {
-    final highlighted = widget.highlightGlow && (_focus || _hover);
-    return MouseRegion(
-      onEnter: (_) {
-        if (widget.highlightGlow) setState(() => _hover = true);
-      },
-      onExit: (_) {
-        if (widget.highlightGlow) setState(() => _hover = false);
-      },
-      child: Focus(
+    return Focus(
       autofocus: widget.autofocus,
       onFocusChange: (f) {
         setState(() => _focus = f);
@@ -485,55 +476,24 @@ class _CardBtnState extends State<_CardBtn> {
         }
         return KeyEventResult.ignored;
       },
-      child: AnimatedScale(
-        scale: highlighted ? 1.075 : (_focus ? 1.045 : 1.0),
-        duration: const Duration(milliseconds: 170),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(widget.radius),
-          onTap: widget.onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 170),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(widget.radius),
-              border: Border.all(
-                color: highlighted
-                    ? Colors.white
-                    : (_focus
-                        ? kBlueSoft
-                        : (widget.active
-                            ? kBluePrimary
-                            : kBlueSoft.withOpacity(0.2))),
-                width: highlighted
-                    ? 3.4
-                    : (_focus ? 3.0 : (widget.active ? 1.8 : 1.0)),
-              ),
-              boxShadow: highlighted
-                  ? [
-                      BoxShadow(
-                        color: Colors.white.withOpacity(0.88),
-                        blurRadius: 30,
-                        spreadRadius: 2.5,
-                      ),
-                      BoxShadow(
-                        color: Colors.white.withOpacity(0.38),
-                        blurRadius: 48,
-                        spreadRadius: 6,
-                      ),
-                    ]
-                  : (_focus
-                      ? [
-                          BoxShadow(
-                            color: kBlueSoft.withOpacity(0.65),
-                            blurRadius: 22,
-                            spreadRadius: 2,
-                          ),
-                        ]
-                      : const []),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(widget.radius),
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(widget.radius),
+            border: Border.all(
+              color: _focus
+                  ? kBlueSoft.withOpacity(0.85)
+                  : (widget.active
+                      ? kBluePrimary
+                      : kBlueSoft.withOpacity(0.2)),
+              width: _focus ? 1.8 : (widget.active ? 1.8 : 1.0),
             ),
-            child: widget.child,
           ),
+          child: widget.child,
         ),
-      ),
       ),
     );
   }
