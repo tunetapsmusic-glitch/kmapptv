@@ -1962,7 +1962,7 @@ class _HomeScreenState extends State<HomeScreen>
 
     try {
       final manifest = await _yt.videos.streamsClient.getManifest(vid)
-          .timeout(const Duration(seconds: 18));
+          .timeout(const Duration(seconds: 25));
       // O YouTube pode disponibilizar HLS muxed em várias resoluções.
       // Não descartar HLS abaixo de 720p: pode ser melhor que o muxed
       // convencional, frequentemente limitado a 360p.
@@ -1994,10 +1994,18 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _prefetchNext(List<KMTrack> list, int idx) {
+    // Preparar antecipadamente as próximas faixas reduz a pausa entre músicas.
+    // A faixa imediatamente seguinte tem prioridade; a segunda é preparada
+    // depois, para não criar vários pedidos pesados em simultâneo.
     final nextIdx = idx + 1;
-    if (nextIdx >= 0 && nextIdx < list.length) {
-      unawaited(_resolveStreamUrl(list[nextIdx]));
-    }
+    if (nextIdx < 0 || nextIdx >= list.length) return;
+    unawaited(() async {
+      await _resolveStreamUrl(list[nextIdx]);
+      final followingIdx = nextIdx + 1;
+      if (followingIdx < list.length && mounted) {
+        await _resolveStreamUrl(list[followingIdx]);
+      }
+    }());
   }
 
   Future<void> _playAt(List<KMTrack> list, int idx,
@@ -2062,7 +2070,7 @@ class _HomeScreenState extends State<HomeScreen>
           // O descodificador nativo Android usa aceleração por hardware
           // quando suportada pelo equipamento.
           await controller.initialize()
-              .timeout(const Duration(seconds: 14));
+              .timeout(const Duration(seconds: 25));
           if (seq != _playSeq || !mounted) {
             await controller.dispose();
             return;
@@ -2085,7 +2093,7 @@ class _HomeScreenState extends State<HomeScreen>
               });
             }
           });
-          await controller.play().timeout(const Duration(seconds: 5));
+          await controller.play().timeout(const Duration(seconds: 10));
           await controller.setLooping(track.isShort);
           started = true;
         } catch (_) {
