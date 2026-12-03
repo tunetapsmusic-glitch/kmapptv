@@ -2855,7 +2855,7 @@ class _HomeScreenState extends State<HomeScreen>
           LayoutBuilder(
             builder: (context, constraints) {
               final cardWidth = (constraints.maxWidth * 0.37).clamp(360.0, 500.0);
-              final cardHeight = cardWidth * 9 / 16;
+              final cardHeight = cardWidth; // capas quadradas na Android TV
               return SizedBox(
                 height: cardHeight,
                 child: ListView.separated(
