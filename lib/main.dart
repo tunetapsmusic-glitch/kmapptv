@@ -265,40 +265,6 @@ class _AudioWaveBars extends StatelessWidget {
   }
 }
 
-class _TopCenterStatus extends StatelessWidget {
-  final int stage;
-  final String greetingText;
-
-  const _TopCenterStatus({
-    required this.stage,
-    required this.greetingText,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final text = stage == 0
-        ? greetingText
-        : '';
-    if (text.isEmpty) return const SizedBox.shrink();
-
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 350),
-      child: Text(
-        text,
-        key: ValueKey('intro_stage_$stage'),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          color: stage == 0 ? Colors.white : kBlueSoft,
-          fontSize: 14,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    );
-  }
-}
-
 Widget _logoBadge({double size = 42}) {
   return Container(
     width: size,
@@ -673,8 +639,6 @@ class _HomeScreenState extends State<HomeScreen>
   final _scrollCtrl = ScrollController();
   late final AnimationController _anim;
   Timer? _searchTimer;
-  Timer? _stageTimer;
-
   final Map<String, String> _idCache = {};
   final Map<String, String> _streamCache = {};
   final List<KMTrack> _heardTracks = [];
@@ -686,6 +650,8 @@ class _HomeScreenState extends State<HomeScreen>
   List<KMCollectionItem> _featuredPlaylists = [];
   List<KMCollectionItem> _featuredArtists = [];
   List<KMCollectionItem> _featuredAlbums = [];
+  KMCollectionItem? _spotlightPlaylist;
+  List<KMTrack> _spotlightTracks = [];
   List<KMTopicBlock> _blocks = [];
   List<KMTopicBlock> _homeBlocks = [];
   List<KMCollectionItem> _homeAlbums = [];
@@ -700,9 +666,6 @@ class _HomeScreenState extends State<HomeScreen>
   int _qIdx = -1;
   String _qTitle = '';
   int _playSeq = 0;
-
-  int _introStage = 0;
-  late String _greetingText;
 
   bool _loading = true;
   bool _refreshing = false;
@@ -723,22 +686,12 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void initState() {
     super.initState();
-    _greetingText = _computeLocalGreeting();
-    _stageTimer = Timer(const Duration(seconds: 5), () {
-      if (!mounted) return;
-      setState(() => _introStage = 1);
-      _stageTimer = Timer(const Duration(seconds: 5), () {
-        if (mounted) setState(() => _introStage = 2);
-      });
-    });
     _anim = AnimationController(
         vsync: this, duration: const Duration(seconds: 12))
       ..repeat();
     _scrollCtrl.addListener(_onScroll);
     _boot();
   }
-
-  String _computeLocalGreeting() => 'Olá!';
 
   String _decodeHtmlEntities(String input) {
     return input
@@ -858,6 +811,7 @@ class _HomeScreenState extends State<HomeScreen>
       // A Home/Charts refresh no longer fetches Shorts; they are removed from the music experience.
       await _fetchCharts(save: false).timeout(
         const Duration(seconds: 25), onTimeout: () {});
+      await _loadSpotlightPlaylist();
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -867,6 +821,28 @@ class _HomeScreenState extends State<HomeScreen>
     } catch (_) {
       if (mounted) setState(() { _loading = false; _refreshing = false; });
     }
+  }
+
+  Future<void> _loadSpotlightPlaylist() async {
+    try {
+      final data = await _deezerGet('playlist/3155776842');
+      if (data == null || !mounted) return;
+      final creator = (data['creator'] as Map?) ?? const {};
+      final playlist = KMCollectionItem(
+        id: '3155776842',
+        title: '${data['title'] ?? 'Playlist em destaque'}',
+        subtitle: '${creator['name'] ?? 'Deezer'}',
+        coverUrl: '${data['picture_xl'] ?? data['picture_big'] ?? data['picture_medium'] ?? ''}',
+        type: KMCollectionType.playlist,
+        tracklistUrl: 'https://api.deezer.com/playlist/3155776842/tracks',
+      );
+      final tracks = await _fetchDeezerCollectionTracks(playlist, limit: 10);
+      if (!mounted) return;
+      setState(() {
+        _spotlightPlaylist = playlist;
+        _spotlightTracks = tracks.take(10).toList();
+      });
+    } catch (_) {}
   }
 
   Future<void> _fetchHome() async {
@@ -2030,7 +2006,6 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void dispose() {
-    _stageTimer?.cancel();
     _anim.dispose();
     _searchCtrl.dispose();
     _scrollCtrl.dispose();
@@ -2406,10 +2381,165 @@ class _HomeScreenState extends State<HomeScreen>
     return _chartsView(tv);
   }
 
+  Widget _spotlightPlaylistCard(bool tv) {
+    final playlist = _spotlightPlaylist;
+    if (playlist == null) return const SizedBox.shrink();
+    final art = tv ? 118.0 : 94.0;
+    final palette = _mediaPalette('${playlist.title}__${playlist.coverUrl}');
+    return Container(
+      margin: const EdgeInsets.only(bottom: 22),
+      padding: EdgeInsets.all(tv ? 16 : 12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            palette[0].withOpacity(0.38),
+            palette[1].withOpacity(0.72),
+            const Color(0xE8101010),
+          ],
+        ),
+        border: Border.all(color: Colors.white.withOpacity(0.13)),
+        boxShadow: [
+          BoxShadow(color: palette[0].withOpacity(0.16), blurRadius: 28, spreadRadius: 1),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _CardBtn(
+            radius: 16,
+            onTap: () => _openCollection(playlist),
+            child: Padding(
+              padding: const EdgeInsets.all(2),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(15),
+                    child: Image.network(
+                      playlist.coverUrl,
+                      width: art,
+                      height: art,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(
+                        width: art, height: art, color: Colors.white12,
+                        child: const Icon(Icons.queue_music_rounded, color: Colors.white70, size: 38),
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: tv ? 18 : 13),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('PLAYLIST EM DESTAQUE',
+                          style: TextStyle(color: Colors.white70, fontSize: tv ? 11 : 9,
+                            letterSpacing: 1.5, fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 7),
+                        Text(playlist.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: Colors.white, fontSize: tv ? 24 : 19,
+                            height: 1.05, fontWeight: FontWeight.w900)),
+                        const SizedBox(height: 5),
+                        Text('Deezer  ·  10 primeiras músicas',
+                          style: TextStyle(color: Colors.white70, fontSize: tv ? 12 : 10.5)),
+                        const SizedBox(height: 10),
+                        Row(children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22)),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              const Icon(Icons.play_arrow_rounded, color: Colors.black, size: 17),
+                              const SizedBox(width: 4),
+                              Text('Abrir playlist', style: TextStyle(color: Colors.black,
+                                fontSize: tv ? 12 : 10.5, fontWeight: FontWeight.w800)),
+                            ]),
+                          ),
+                        ]),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_spotlightTracks.isNotEmpty) ...[
+            SizedBox(height: tv ? 16 : 12),
+            Row(children: [
+              const Expanded(child: Text('PRIMEIRAS 10 MÚSICAS',
+                style: TextStyle(color: Colors.white70, fontSize: 10,
+                  fontWeight: FontWeight.w800, letterSpacing: 1.2))),
+              Text('Desliza para explorar', style: TextStyle(color: Colors.white54, fontSize: tv ? 10 : 9)),
+            ]),
+            const SizedBox(height: 9),
+            SizedBox(
+              height: tv ? 78 : 68,
+              child: ListView.builder(
+                scrollDirection: Axis.horizontal,
+                physics: const BouncingScrollPhysics(),
+                itemCount: _spotlightTracks.length,
+                itemBuilder: (_, index) {
+                  final track = _spotlightTracks[index];
+                  return Container(
+                    width: tv ? 245 : 210,
+                    margin: const EdgeInsets.only(right: 9),
+                    child: _CardBtn(
+                      radius: 13,
+                      onTap: () => _playAt(_spotlightTracks, index,
+                        title: playlist.title, collection: playlist),
+                      child: Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withOpacity(0.25),
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        child: Row(children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.network(track.coverUrl.isNotEmpty ? track.coverUrl : playlist.coverUrl,
+                              width: tv ? 58 : 50, height: tv ? 58 : 50, fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => Container(
+                                width: tv ? 58 : 50, height: tv ? 58 : 50, color: Colors.white12,
+                                child: const Icon(Icons.music_note_rounded, color: Colors.white70),
+                              )),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: Colors.white, fontSize: tv ? 11.5 : 10.5,
+                                  fontWeight: FontWeight.w800)),
+                              const SizedBox(height: 3),
+                              Text(track.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: Colors.white60, fontSize: tv ? 10 : 9)),
+                            ],
+                          )),
+                          const SizedBox(width: 5),
+                          const Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 21),
+                        ]),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ] else
+            const Padding(
+              padding: EdgeInsets.only(top: 12),
+              child: LinearProgressIndicator(minHeight: 2, color: kBluePrimary, backgroundColor: Colors.white12),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _chartsView(bool tv) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        _spotlightPlaylistCard(tv),
         Row(children: [
           const Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -3143,15 +3273,7 @@ class _HomeScreenState extends State<HomeScreen>
                         : Row(
                             children: [
                               _logoBadge(size: 40),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Center(
-                                  child: _TopCenterStatus(
-                                    stage: _introStage,
-                                    greetingText: _greetingText,
-                                  ),
-                                ),
-                              ),
+                              const Spacer(),
                             ],
                           ),
                   ),
