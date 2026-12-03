@@ -189,6 +189,18 @@ class _Cache {
   }
 }
 
+List<Color> _mediaPalette(String seed) {
+  var hash = 0;
+  for (final unit in seed.codeUnits) {
+    hash = (hash * 31 + unit) & 0x7fffffff;
+  }
+  final hue = (hash % 360).toDouble();
+  final primary = HSLColor.fromAHSL(1, hue, 0.66, 0.54).toColor();
+  final deep = HSLColor.fromAHSL(1, (hue + 18) % 360, 0.72, 0.22).toColor();
+  final shadow = HSLColor.fromAHSL(1, hue, 0.62, 0.105).toColor();
+  return [primary, deep, shadow];
+}
+
 List<Color> _bluePalette(String seed) {
   const list = [
     [Color(0xFF00A8FF), Color(0xFF0052D4), Color(0xFF041326)],
@@ -406,6 +418,53 @@ class _AmoledBlueBg extends StatelessWidget {
   }
 }
 
+class _VideoGlowPainter extends CustomPainter {
+  final Animation<double> animation;
+  final Color accent;
+
+  _VideoGlowPainter({required this.animation, required this.accent})
+      : super(repaint: animation);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+    final rect = Offset.zero & size;
+    final path = Path()
+      ..addRRect(RRect.fromRectAndRadius(
+        rect.deflate(2.5),
+        const Radius.circular(17),
+      ));
+    final shader = SweepGradient(
+      transform: GradientRotation(animation.value * math.pi * 2),
+      colors: [
+        Colors.transparent,
+        accent.withOpacity(0.08),
+        Colors.white.withOpacity(0.92),
+        accent.withOpacity(0.72),
+        Colors.transparent,
+      ],
+      stops: const [0.0, 0.34, 0.43, 0.52, 1.0],
+    ).createShader(rect);
+
+    final glow = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.2
+      ..shader = shader
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7);
+    canvas.drawPath(path, glow);
+
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.15
+      ..shader = shader;
+    canvas.drawPath(path, line);
+  }
+
+  @override
+  bool shouldRepaint(covariant _VideoGlowPainter oldDelegate) =>
+      oldDelegate.animation != animation || oldDelegate.accent != accent;
+}
+
 class _CardBtn extends StatefulWidget {
   final Widget child;
   final VoidCallback onTap;
@@ -461,7 +520,7 @@ class _CardBtnState extends State<_CardBtn> {
         return KeyEventResult.ignored;
       },
       child: AnimatedScale(
-        scale: highlighted ? 1.045 : (_focus ? 1.03 : 1.0),
+        scale: highlighted ? 1.075 : (_focus ? 1.045 : 1.0),
         duration: const Duration(milliseconds: 170),
         child: InkWell(
           borderRadius: BorderRadius.circular(widget.radius),
@@ -479,23 +538,31 @@ class _CardBtnState extends State<_CardBtn> {
                             ? kBluePrimary
                             : kBlueSoft.withOpacity(0.2))),
                 width: highlighted
-                    ? 2.4
-                    : (_focus ? 2.2 : (widget.active ? 1.8 : 1.0)),
+                    ? 3.4
+                    : (_focus ? 3.0 : (widget.active ? 1.8 : 1.0)),
               ),
               boxShadow: highlighted
                   ? [
                       BoxShadow(
-                        color: Colors.white.withOpacity(0.72),
-                        blurRadius: 24,
-                        spreadRadius: 1.5,
+                        color: Colors.white.withOpacity(0.88),
+                        blurRadius: 30,
+                        spreadRadius: 2.5,
                       ),
                       BoxShadow(
-                        color: Colors.white.withOpacity(0.28),
-                        blurRadius: 38,
-                        spreadRadius: 4,
+                        color: Colors.white.withOpacity(0.38),
+                        blurRadius: 48,
+                        spreadRadius: 6,
                       ),
                     ]
-                  : const [],
+                  : (_focus
+                      ? [
+                          BoxShadow(
+                            color: kBlueSoft.withOpacity(0.65),
+                            blurRadius: 22,
+                            spreadRadius: 2,
+                          ),
+                        ]
+                      : const []),
             ),
             child: widget.child,
           ),
@@ -2525,6 +2592,17 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                   ),
                 ),
+              if (ready)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: CustomPaint(
+                      painter: _VideoGlowPainter(
+                        animation: _anim,
+                        accent: _mediaPalette('${t.coverUrl}__${t.title}__${t.artist}').first,
+                      ),
+                    ),
+                  ),
+                ),
               if (_playerControlsVisible && ready)
                 Positioned(
                   left: 8,
@@ -2954,7 +3032,7 @@ class _HomeScreenState extends State<HomeScreen>
         .clamp(0.0, maxMs);
 
     final pal = _cur != null
-        ? _bluePalette('${_cur!.title}__${_cur!.artist}')
+        ? _mediaPalette('${_activeCollection?.coverUrl ?? _cur!.coverUrl}__${_activeCollection?.title ?? _cur!.title}__${_cur!.artist}')
         : (_tab == 0 && _homeBlocks.isNotEmpty)
             ? _bluePalette(_homeBlocks.first.name)
             : _bluePalette('km_blue_$_tab');
