@@ -1984,14 +1984,14 @@ class _HomeScreenState extends State<HomeScreen>
       // menos tráfego inicial e sem depender de duas faixas separadas.
       final muxed = manifest.muxed
           .where((stream) =>
-              stream.videoQuality.index <= yt.VideoQuality.high480.index)
+              stream.videoQuality.index <= yt.VideoQuality.medium480.index)
           .toList()
         ..sortByVideoQuality();
       // HLS adaptativo fica como fallback, limitado a 480p para redes lentas.
       final hlsStreams = manifest.streams
           .whereType<yt.HlsMuxedStreamInfo>()
           .where((stream) =>
-              stream.videoQuality.index <= yt.VideoQuality.high480.index)
+              stream.videoQuality.index <= yt.VideoQuality.medium480.index)
           .toList()
         ..sortByVideoQuality();
       final url = muxed.isNotEmpty
