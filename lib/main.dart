@@ -803,10 +803,6 @@ class _HomeScreenState extends State<HomeScreen>
         const Duration(seconds: 25), onTimeout: () {});
       if (!mounted) return;
       setState(() {
-        if (shorts.isNotEmpty) {
-          _allShorts = shorts;
-          _shorts = shorts.sublist(0, shorts.length < _batch ? shorts.length : _batch);
-        }
         _loading = false;
         _refreshing = false;
       });
