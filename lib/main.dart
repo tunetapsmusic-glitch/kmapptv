@@ -437,7 +437,6 @@ class _CardBtn extends StatefulWidget {
   final bool active;
   final double radius;
   final bool autofocus;
-  final bool highlightGlow;
 
   const _CardBtn({
     required this.child,
@@ -445,7 +444,6 @@ class _CardBtn extends StatefulWidget {
     this.active = false,
     this.radius = 16,
     this.autofocus = false,
-    this.highlightGlow = false,
   });
 
   @override
@@ -2205,7 +2203,6 @@ class _HomeScreenState extends State<HomeScreen>
                             Positioned.fill(
                               child: _CardBtn(
                                 autofocus: autofocusFirst && i == 0,
-                                highlightGlow: !favAlbum,
                                 radius: circle ? art / 2 : 16,
                                 onTap: () => _openCollection(it),
                                 child: ClipRRect(
