@@ -2326,6 +2326,16 @@ class _HomeScreenState extends State<HomeScreen>
             return;
           }
           _vc = controller;
+          // Na TV, o foco inicial vai diretamente para a imagem de vídeo.
+          // O OK/Select abre depois os controlos e foca o botão Reproduzir/Pausa.
+          final tvPlayback = MediaQuery.of(context).size.width > 700;
+          if (tvPlayback) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && seq == _playSeq && !_minimized) {
+                _videoFocusNode.requestFocus();
+              }
+            });
+          }
           controller.addListener(() {
             if (!mounted || _vc != controller) return;
             if (!_dragging) setState(() {});
@@ -3469,10 +3479,14 @@ class _HomeScreenState extends State<HomeScreen>
                     if (event is KeyDownEvent &&
                         (event.logicalKey == LogicalKeyboardKey.select ||
                          event.logicalKey == LogicalKeyboardKey.enter ||
-                         event.logicalKey == LogicalKeyboardKey.gameButtonA)) {
+                         event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+                         event.logicalKey == LogicalKeyboardKey.gameButtonA ||
+                         event.logicalKey == LogicalKeyboardKey.space)) {
                       setState(() => _playerControlsVisible = true);
                       WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (mounted && _playerControlsVisible) _playerControlsFocusNode.requestFocus();
+                        if (mounted && _playerControlsVisible) {
+                          _playerControlsFocusNode.requestFocus();
+                        }
                       });
                       return KeyEventResult.handled;
                     }
@@ -3772,9 +3786,8 @@ class _HomeScreenState extends State<HomeScreen>
                               ],
                             ),
                           ),
-                          _heart(_isFavTrack(item), () => _toggleFavTrack(item),
-                              size: 17),
-                          const SizedBox(width: 8),
+                          _trackMoreMenu(item),
+                          const SizedBox(width: 5),
                           act
                               ? _AudioWaveBars(
                                   anim: _anim,
@@ -3869,9 +3882,12 @@ class _HomeScreenState extends State<HomeScreen>
           ),
           const SizedBox(height: 10),
           Expanded(
-            child: _splitPlayerBody(
-                ctx, t, playing, ready, durMs, maxMs, posMs,
-                horizontal: tv),
+            child: FocusTraversalGroup(
+              policy: ReadingOrderTraversalPolicy(),
+              child: _splitPlayerBody(
+                  ctx, t, playing, ready, durMs, maxMs, posMs,
+                  horizontal: tv),
+            ),
           ),
         ],
       ),
@@ -4167,10 +4183,10 @@ class _HomeScreenState extends State<HomeScreen>
                                   },
                                   icon: const Icon(Icons.search_rounded, color: Colors.white, size: 23),
                                 ),
-                                IconButton(
-                                  tooltip: 'Definições (brevemente)',
-                                  onPressed: () {},
-                                  icon: const Icon(Icons.tune_rounded, color: Colors.white70, size: 21),
+                                const IconButton(
+                                  tooltip: 'Definições ainda indisponíveis',
+                                  onPressed: null,
+                                  icon: Icon(Icons.tune_rounded, color: Colors.white24, size: 21),
                                 ),
                               ],
                             ),
