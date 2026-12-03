@@ -1488,6 +1488,64 @@ class _HomeScreenState extends State<HomeScreen>
     unawaited(_savePlaybackCache());
   }
 
+  void _openArtistSearch(KMTrack track) {
+    final artist = track.artist.trim();
+    if (artist.isEmpty) return;
+    setState(() {
+      _tab = 1;
+      _minimized = _cur != null;
+      _searchCtrl.text = artist;
+      _searching = true;
+      _searchTracks = [];
+      _searchAlbums = [];
+    });
+    _onSearch(artist);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _tab == 1) _searchFocus.requestFocus();
+    });
+  }
+
+  Widget _trackMoreMenu(KMTrack track) => PopupMenuButton<String>(
+        tooltip: 'Mais opções',
+        padding: EdgeInsets.zero,
+        icon: const Icon(Icons.more_horiz_rounded,
+            color: Colors.white70, size: 23),
+        color: const Color(0xFF202020),
+        onSelected: (value) {
+          if (value == 'favorite') {
+            _toggleFavTrack(track);
+          } else if (value == 'artist') {
+            _openArtistSearch(track);
+          }
+        },
+        itemBuilder: (_) => [
+          PopupMenuItem<String>(
+            value: 'favorite',
+            child: Row(children: [
+              Icon(_isFavTrack(track)
+                  ? Icons.favorite_rounded
+                  : Icons.favorite_border_rounded,
+                color: Colors.white, size: 19),
+              const SizedBox(width: 10),
+              Text(_isFavTrack(track)
+                  ? 'Remover dos favoritos'
+                  : 'Adicionar aos favoritos',
+                style: const TextStyle(color: Colors.white)),
+            ]),
+          ),
+          const PopupMenuItem<String>(
+            value: 'artist',
+            child: Row(children: [
+              Icon(Icons.person_search_rounded,
+                  color: Colors.white, size: 19),
+              SizedBox(width: 10),
+              Text('Ir para o artista',
+                  style: TextStyle(color: Colors.white)),
+            ]),
+          ),
+        ],
+      );
+
   bool _isFavTrack(KMTrack t) => _favTracks.any((x) => x.favKey == t.favKey);
 
   void _toggleFavTrack(KMTrack t) {
@@ -2644,11 +2702,13 @@ class _HomeScreenState extends State<HomeScreen>
                               ),
                             ),
                             Positioned(
-                              top: 6,
-                              right: 6,
-                              child: _heart(
-                                  _isFavTrack(t), () => _toggleFavTrack(t),
-                                  size: 16),
+                              top: 2,
+                              right: 2,
+                              child: Material(
+                                color: kAmoledBlack.withOpacity(0.68),
+                                shape: const CircleBorder(),
+                                child: _trackMoreMenu(t),
+                              ),
                             ),
                           ],
                         ),
@@ -2767,8 +2827,8 @@ class _HomeScreenState extends State<HomeScreen>
                             ],
                           ),
                         ),
-                        _heart(_isFavTrack(t), () => _toggleFavTrack(t)),
-                        const SizedBox(width: 8),
+                        _trackMoreMenu(t),
+                        const SizedBox(width: 4),
                         _CardBtn(
                           radius: 22,
                           onTap: () => _playAt(tracks, i, title: queueTitle),
@@ -3336,7 +3396,7 @@ class _HomeScreenState extends State<HomeScreen>
               Text('Ainda não tens favoritos',
                   style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
               SizedBox(height: 6),
-              Text('Usa o coração nos álbuns e nas músicas para os guardar aqui.',
+              Text('Guarda músicas e álbuns através do menu de opções (⋯).',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.white54, fontSize: 12)),
             ]),
