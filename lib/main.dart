@@ -3604,7 +3604,7 @@ class _HomeScreenState extends State<HomeScreen>
                               : Image.network(t.coverUrl, fit: BoxFit.cover),
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      SizedBox(width: tv ? 10 : 7),
                       Expanded(
                         child: InkWell(
                           onTap: () => setState(() => _minimized = false),
@@ -3638,6 +3638,7 @@ class _HomeScreenState extends State<HomeScreen>
                       ),
                       const SizedBox(width: 4),
                       IconButton(
+                        visualDensity: VisualDensity.compact,
                         icon: Icon(
                             playing
                                 ? Icons.pause_rounded
@@ -3655,6 +3656,7 @@ class _HomeScreenState extends State<HomeScreen>
                               },
                       ),
                       IconButton(
+                        visualDensity: VisualDensity.compact,
                         icon: const Icon(Icons.close_rounded,
                             color: Colors.white60, size: 18),
                         onPressed: _closePlayer,
