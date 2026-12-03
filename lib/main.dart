@@ -1182,7 +1182,9 @@ class _HomeScreenState extends State<HomeScreen>
       for (final v in res) {
         final vid = v.id.value.trim();
         final rawTitle = v.title.trim();
-        if (vid.length != 11 || rawTitle.isEmpty) continue;
+        if (vid.length != 11 || rawTitle.isEmpty ||
+            RegExp(r'\b(lyrics?|lyric video|karaoke|reaction|fan.?made|cover|nightcore|slowed|reverb|sped up|live concert)\b',
+                caseSensitive: false).hasMatch(rawTitle)) continue;
         final cover = v.thumbnails.highResUrl.isNotEmpty
             ? v.thumbnails.highResUrl
             : (v.thumbnails.mediumResUrl.isNotEmpty
@@ -1977,17 +1979,9 @@ class _HomeScreenState extends State<HomeScreen>
     }
     if (bestScore >= 92) return best?.id.value;
 
-    try {
-      final fallback = await searchQuery('$artist $title');
-      for (final video in fallback) {
-        final score = _scoreVideoCandidate(track, video);
-        if (score > bestScore) {
-          best = video;
-          bestScore = score;
-        }
-      }
-    } catch (_) {}
-    return bestScore >= 65 ? best?.id.value : null;
+    // Sem correspondência convincente num canal oficial/Topic/VEVO,
+    // não escolhe um vídeo aleatório como alternativa.
+    return bestScore >= 92 ? best?.id.value : null;
   }
 
   Future<String?> _resolveStreamUrl(KMTrack t,
