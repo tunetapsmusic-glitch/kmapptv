@@ -474,18 +474,23 @@ class _CardBtnState extends State<_CardBtn> {
               duration: const Duration(milliseconds: 140), alignment: 0.35);
         }
       },
+      canRequestFocus: true,
+      skipTraversal: false,
       onKeyEvent: (_, ev) {
+        // Android TV remotes report OK differently across manufacturers.
         if (ev is KeyDownEvent &&
             (ev.logicalKey == LogicalKeyboardKey.select ||
                 ev.logicalKey == LogicalKeyboardKey.enter ||
-                ev.logicalKey == LogicalKeyboardKey.gameButtonA)) {
+                ev.logicalKey == LogicalKeyboardKey.numpadEnter ||
+                ev.logicalKey == LogicalKeyboardKey.gameButtonA ||
+                ev.logicalKey == LogicalKeyboardKey.space)) {
           widget.onTap();
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;
       },
-      child: InkWell(
-        borderRadius: BorderRadius.circular(widget.radius),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
@@ -3741,6 +3746,7 @@ class _HomeScreenState extends State<HomeScreen>
                                             child: _CardBtn(
                                               radius: 22,
                                               active: _tab == e.key,
+                                              autofocus: e.key == 0 && _tab == 0,
                                               onTap: () => _selectTab(e.key),
                                               child: Container(
                                                 padding:
