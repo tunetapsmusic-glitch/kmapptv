@@ -655,6 +655,7 @@ class _HomeScreenState extends State<HomeScreen>
   List<KMTopicBlock> _blocks = [];
   List<KMTopicBlock> _homeBlocks = [];
   List<KMCollectionItem> _homeAlbums = [];
+  List<KMTrack> _newReleaseVideos = [];
   List<KMTrack> _searchTracks = [];
   List<KMCollectionItem> _searchAlbums = [];
 
@@ -812,6 +813,8 @@ class _HomeScreenState extends State<HomeScreen>
       await _fetchCharts(save: false).timeout(
         const Duration(seconds: 25), onTimeout: () {});
       await _loadSpotlightPlaylist();
+      // Carrega em paralelo as seleções dinâmicas do YouTube Music sem bloquear o arranque.
+      unawaited(_fetchHome());
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -848,39 +851,51 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _fetchHome() async {
     if (_homeLoading) return;
     if (mounted) setState(() => _homeLoading = true);
+    // Mixes dinâmicos fornecidos pelo utilizador. Os IDs RDCLAK são playlists
+    // geradas pelo YouTube Music e podem atualizar o conteúdo automaticamente.
+    const mixes = [
+      {'id': 'RDCLAK5uy_k5n4srrEB1wgvIjPNTXS9G1ufE9WQxhnA', 'name': 'Seleção YouTube Music 1'},
+      {'id': 'RDCLAK5uy_lMzHW51iFg1Kx0d_2EHpzbOgCrwtu8cgI', 'name': 'Seleção YouTube Music 2'},
+      {'id': 'RDCLAK5uy_nhWPsiJmKTuV7R_p1N3I9Xzs82i4GHTpY', 'name': 'Seleção YouTube Music 3'},
+      {'id': 'RDCLAK5uy_mdwsZFtQhJyGQPuQA612VoRPXp-OJfzx8', 'name': 'Seleção YouTube Music 4'},
+    ];
     try {
-      final blocks = await Future.wait(_homeSections.map((sec) async {
-        var cols = <KMCollectionItem>[];
-        try {
-          cols = await _searchYtMusicCollections(
-              sec['q']!, KMCollectionType.playlist,
-              limit: 14);
-          // remove artistas (UC...) e álbuns (MPREb...) que venham misturados
-          cols = cols
-              .where((c) =>
-                  !c.id.startsWith('UC') && !c.id.startsWith('MPREb'))
-              .take(10)
-              .toList();
-        } catch (_) {}
-        return KMTopicBlock(
-            id: sec['id']!, name: sec['name']!, tracks: [], collections: cols);
-      }));
-
-      var albums = <KMCollectionItem>[];
-      try {
-        albums = await _searchYtMusicCollections(
-            'top US albums United States', KMCollectionType.album,
-            limit: 12);
-      } catch (_) {}
-
-      if (mounted) {
-        setState(() {
-          final ok = blocks.where((b) => b.collections.isNotEmpty).toList();
-          if (ok.isNotEmpty) _homeBlocks = ok;
-          if (albums.isNotEmpty) _homeAlbums = albums;
-          _homeLoading = false;
-        });
-      }
+      final results = await Future.wait([
+        ...mixes.map((mix) async {
+          var tracks = await _fetchYtPlaylistTracks(
+            mix['id']!, mix['name']!, limit: 18);
+          if (tracks.isEmpty) {
+            tracks = await _searchYtMusicTracks(
+              '${mix['name']} new music mix', limit: 12);
+          }
+          return KMTopicBlock(
+            id: mix['id']!, name: mix['name']!,
+            tracks: tracks, collections: [
+              KMCollectionItem(
+                id: mix['id']!, title: mix['name']!,
+                subtitle: 'YouTube Music · mix atualizado',
+                coverUrl: tracks.isNotEmpty ? tracks.first.coverUrl : '',
+                type: KMCollectionType.playlist,
+              ),
+            ],
+          );
+        }),
+        _searchYtMusicTracks('new releases music videos official 2026', limit: 18),
+        _searchYtMusicCollections(
+          'top US albums United States', KMCollectionType.album, limit: 12),
+      ]);
+      if (!mounted) return;
+      final blocks = results.take(4).whereType<KMTopicBlock>()
+          .where((b) => b.tracks.isNotEmpty).toList();
+      final videos = results[4] as List<KMTrack>;
+      final albums = results[5] as List<KMCollectionItem>;
+      setState(() {
+        if (blocks.isNotEmpty) _homeBlocks = blocks;
+        if (videos.isNotEmpty) _newReleaseVideos = videos;
+        if (albums.isNotEmpty) _homeAlbums = albums;
+        _homeLoading = false;
+      });
+      await _saveCatalog();
     } catch (_) {
       if (mounted) setState(() => _homeLoading = false);
     }
@@ -2377,8 +2392,88 @@ class _HomeScreenState extends State<HomeScreen>
       );
 
   Widget _homeView(bool tv) {
-    // Home inherits the former Charts discovery layout; Shorts are intentionally absent.
-    return _chartsView(tv);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // O destaque Mento permanece exatamente no topo.
+        _spotlightPlaylistCard(tv),
+        if (_newReleaseVideos.isNotEmpty) ...[
+          _carouselTracks(
+            title: 'Novos lançamentos · vídeos',
+            tracks: _newReleaseVideos,
+            tv: tv,
+            queueTitle: 'Novos lançamentos',
+          ),
+          const SizedBox(height: 26),
+        ],
+        for (final block in _homeBlocks) ...[
+          _carouselTracks(
+            title: block.name,
+            tracks: block.tracks,
+            tv: tv,
+            queueTitle: block.name,
+          ),
+          const SizedBox(height: 24),
+        ],
+        if (_homeLoading && _homeBlocks.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 18),
+            child: Center(child: CircularProgressIndicator(color: kBluePrimary)),
+          ),
+        if (_homeAlbums.isNotEmpty) ...[
+          _carouselItems(
+            title: 'Álbuns em Destaque · Estados Unidos',
+            items: _homeAlbums,
+            tv: tv,
+            favAlbum: true,
+          ),
+          const SizedBox(height: 24),
+        ],
+        // Rankings, artistas e playlists continuam a vir das APIs Deezer.
+        Row(children: [
+          const Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Destaques KM',
+                style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
+              SizedBox(height: 4),
+              Text('Rankings e artistas dos Estados Unidos · Deezer',
+                style: TextStyle(color: Colors.white54, fontSize: 11)),
+            ]),
+          ),
+          _CardBtn(
+            radius: 20,
+            onTap: () => _fetchCharts(),
+            child: Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: kCardDark, borderRadius: BorderRadius.circular(20)),
+              child: Icon(Icons.refresh_rounded,
+                color: _refreshing ? kBlueSoft.withOpacity(0.45) : kBlueSoft, size: 20),
+            ),
+          ),
+        ]),
+        if (_trendingTracks.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          _carouselTracks(title: 'Em Alta nos Estados Unidos',
+            tracks: _trendingTracks, tv: tv,
+            queueTitle: 'Em Alta nos Estados Unidos'),
+        ],
+        if (_featuredArtists.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          _carouselItems(title: 'Artistas em Destaque · Estados Unidos',
+            items: _featuredArtists, tv: tv, circle: true),
+        ],
+        if (_featuredAlbums.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          _carouselItems(title: 'Álbuns em Destaque · Estados Unidos',
+            items: _featuredAlbums, tv: tv, favAlbum: true),
+        ],
+        if (_featuredPlaylists.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          _carouselItems(title: 'Playlists em Alta · Estados Unidos',
+            items: _featuredPlaylists, tv: tv),
+        ],
+      ],
+    );
   }
 
   int _spotlightPage = 0;
