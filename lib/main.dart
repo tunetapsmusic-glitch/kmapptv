@@ -1890,8 +1890,13 @@ class _HomeScreenState extends State<HomeScreen>
     final artist = _cleanQuery(track.artist);
     final title = _cleanQuery(track.title);
     if (track.isShort) {
-      final results = await _yt.search.search('$title $artist short')
-          .timeout(const Duration(seconds: 6), onTimeout: () => []);
+      late yt.VideoSearchList results;
+      try {
+        results = await _yt.search.search('$title $artist short')
+            .timeout(const Duration(seconds: 6));
+      } catch (_) {
+        return null;
+      }
       return results.take(6).where((v) => !v.isLive && v.duration != null)
           .map((v) => v).fold<yt.Video?>(null, (best, v) =>
               best == null || _scoreVideoCandidate(track, v) >
@@ -1908,7 +1913,7 @@ class _HomeScreenState extends State<HomeScreen>
     Future<List<yt.Video>> searchQuery(String query) async {
       try {
         final results = await _yt.search.search(query)
-            .timeout(const Duration(seconds: 6), onTimeout: () => []);
+            .timeout(const Duration(seconds: 6));
         return results.take(6).toList();
       } catch (_) {
         return <yt.Video>[];
@@ -1980,18 +1985,18 @@ class _HomeScreenState extends State<HomeScreen>
     try {
       final manifest = await _yt.videos.streamsClient.getManifest(vid)
           .timeout(const Duration(seconds: 12));
-      // Começar com stream muxed de 360p/480p: áudio e vídeo no mesmo ficheiro,
+      // Começar com stream muxed de 360p/480p/720p: áudio e vídeo no mesmo ficheiro,
       // menos tráfego inicial e sem depender de duas faixas separadas.
       final muxed = manifest.muxed
           .where((stream) =>
-              stream.videoQuality.index <= yt.VideoQuality.medium480.index)
+              stream.videoQuality.index <= yt.VideoQuality.high720.index)
           .toList()
         ..sortByVideoQuality();
-      // HLS adaptativo fica como fallback, limitado a 480p para redes lentas.
+      // HLS adaptativo fica como fallback, limitado a 720p para redes lentas.
       final hlsStreams = manifest.streams
           .whereType<yt.HlsMuxedStreamInfo>()
           .where((stream) =>
-              stream.videoQuality.index <= yt.VideoQuality.medium480.index)
+              stream.videoQuality.index <= yt.VideoQuality.high720.index)
           .toList()
         ..sortByVideoQuality();
       final url = muxed.isNotEmpty
