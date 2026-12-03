@@ -827,8 +827,6 @@ class _HomeScreenState extends State<HomeScreen>
       await _fetchCharts(save: false).timeout(
         const Duration(seconds: 25), onTimeout: () {});
       await _loadSpotlightPlaylist();
-      // Carrega em paralelo as seleções dinâmicas do YouTube Music sem bloquear o arranque.
-      unawaited(_fetchHome());
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -1366,40 +1364,45 @@ class _HomeScreenState extends State<HomeScreen>
     if (_refreshing) return;
     if (mounted) setState(() => _refreshing = true);
     try {
-      // Todos os destaques editoriais vêm do chart dos Estados Unidos (country id 1).
-      // Assim, músicas, álbuns, artistas e playlists mantêm a mesma região.
+      // Country ID 1 corresponde aos charts dos Estados Unidos no Deezer.
       final responses = await Future.wait([
-        _deezerGet('chart/1/tracks', query: {'limit': '40'}),
         _deezerGet('chart/1/tracks', query: {'limit': '40'}),
         _deezerGet('chart/1/albums', query: {'limit': '24'}),
         _deezerGet('chart/1/artists', query: {'limit': '24'}),
         _deezerGet('chart/1/playlists', query: {'limit': '24'}),
       ]);
-      final globalTracks = _mapDeezerTracks(
-          (responses[0]?['data'] as List?) ?? const [], 'Top Estados Unidos');
-      final portugalTracks = _mapDeezerTracks(
-          (responses[1]?['data'] as List?) ?? const [], 'Top Estados Unidos');
+      final tracks = _mapDeezerTracks(
+        (responses[0]?['data'] as List?) ?? const [],
+        'Top Estados Unidos',
+      );
       final albums = _mapDeezerCollections(
-          (responses[2]?['data'] as List?) ?? const [], KMCollectionType.album);
+        (responses[1]?['data'] as List?) ?? const [],
+        KMCollectionType.album,
+      );
       final artists = _mapDeezerCollections(
-          (responses[3]?['data'] as List?) ?? const [], KMCollectionType.artist);
+        (responses[2]?['data'] as List?) ?? const [],
+        KMCollectionType.artist,
+      );
       final playlists = _mapDeezerCollections(
-          (responses[4]?['data'] as List?) ?? const [], KMCollectionType.playlist);
+        (responses[3]?['data'] as List?) ?? const [],
+        KMCollectionType.playlist,
+      );
       final blocks = <KMTopicBlock>[
-        if (globalTracks.isNotEmpty)
-          KMTopicBlock(id: 'deezer-us', name: 'Em Alta nos Estados Unidos',
-              tracks: globalTracks, collections: const []),
-        if (portugalTracks.isNotEmpty)
-          KMTopicBlock(id: 'deezer-us-top', name: 'Top Estados Unidos',
-              tracks: portugalTracks, collections: const []),
+        if (tracks.isNotEmpty)
+          KMTopicBlock(
+            id: 'deezer-us',
+            name: 'As mais ouvidas nos EUA',
+            tracks: tracks,
+            collections: const [],
+          ),
       ];
       if (mounted) {
         setState(() {
-          if (globalTracks.isNotEmpty) _trendingTracks = globalTracks;
-          _portugalTracks = portugalTracks;
-          _featuredAlbums = albums;
-          _featuredArtists = artists;
-          _featuredPlaylists = playlists;
+          if (tracks.isNotEmpty) _trendingTracks = tracks;
+          _portugalTracks = [];
+          if (albums.isNotEmpty) _featuredAlbums = albums;
+          if (artists.isNotEmpty) _featuredArtists = artists;
+          if (playlists.isNotEmpty) _featuredPlaylists = playlists;
           _blocks = blocks;
           _refreshing = false;
         });
@@ -2509,23 +2512,31 @@ class _HomeScreenState extends State<HomeScreen>
       );
 
   Widget _homeView(bool tv) {
+    final hasDeezerContent = _trendingTracks.isNotEmpty ||
+        _featuredArtists.isNotEmpty || _featuredAlbums.isNotEmpty ||
+        _featuredPlaylists.isNotEmpty ||
+        _explorePlaylistSections.any((section) => section.collections.isNotEmpty);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // Este destaque é mantido intencionalmente; todo o conteúdo abaixo
+        // passa a ser alimentado exclusivamente pelos endpoints públicos Deezer.
         _spotlightPlaylistCard(tv),
         Padding(
-          padding: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.fromLTRB(3, 0, 3, 8),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Explorar',
-                      style: TextStyle(color: Colors.white, fontSize: 22,
+                    Text('Descobrir música',
+                      style: TextStyle(color: Colors.white,
+                        fontSize: tv ? 25 : 22,
                         fontWeight: FontWeight.w900)),
-                    SizedBox(height: 3),
-                    Text('Playlists, artistas e novidades do Deezer',
+                    const SizedBox(height: 4),
+                    const Text('Seleções Deezer · Estados Unidos',
                       style: TextStyle(color: Colors.white54, fontSize: 11)),
                   ],
                 ),
@@ -2537,9 +2548,12 @@ class _HomeScreenState extends State<HomeScreen>
                   unawaited(_fetchExplorePlaylists());
                 },
                 child: Container(
-                  padding: const EdgeInsets.all(9),
-                  decoration: BoxDecoration(color: kCardDark,
-                    borderRadius: BorderRadius.circular(18)),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: kCardDark,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: Colors.white10),
+                  ),
                   child: Icon(Icons.refresh_rounded,
                     color: _refreshing ? Colors.white30 : Colors.white70,
                     size: 19),
@@ -2550,36 +2564,68 @@ class _HomeScreenState extends State<HomeScreen>
         ),
         if (_trendingTracks.isNotEmpty) ...[
           const SizedBox(height: 18),
-          _carouselTracks(title: 'Em alta nos Estados Unidos',
-            tracks: _trendingTracks, tv: tv,
-            queueTitle: 'Em alta nos Estados Unidos'),
+          _carouselTracks(
+            title: 'As mais ouvidas nos EUA',
+            tracks: _trendingTracks,
+            tv: tv,
+            queueTitle: 'Top Estados Unidos · Deezer',
+          ),
         ],
         if (_featuredArtists.isNotEmpty) ...[
-          const SizedBox(height: 25),
-          _carouselItems(title: 'Artistas em destaque',
-            items: _featuredArtists, tv: tv, circle: true),
+          const SizedBox(height: 27),
+          _carouselItems(
+            title: 'Artistas populares',
+            items: _featuredArtists,
+            tv: tv,
+            circle: true,
+          ),
         ],
         if (_featuredAlbums.isNotEmpty) ...[
-          const SizedBox(height: 25),
-          _carouselItems(title: 'Álbuns populares',
-            items: _featuredAlbums, tv: tv, favAlbum: true),
+          const SizedBox(height: 27),
+          _carouselItems(
+            title: 'Álbuns em destaque',
+            items: _featuredAlbums,
+            tv: tv,
+            favAlbum: true,
+          ),
         ],
         if (_featuredPlaylists.isNotEmpty) ...[
-          const SizedBox(height: 25),
-          _carouselItems(title: 'Playlists em destaque · Deezer',
-            items: _featuredPlaylists, tv: tv),
+          const SizedBox(height: 27),
+          _carouselItems(
+            title: 'Playlists populares',
+            items: _featuredPlaylists,
+            tv: tv,
+          ),
         ],
         for (final section in _explorePlaylistSections)
           if (section.collections.isNotEmpty) ...[
-            const SizedBox(height: 25),
-            _carouselItems(title: section.name,
-              items: section.collections, tv: tv),
+            const SizedBox(height: 27),
+            _carouselItems(
+              title: section.name,
+              items: section.collections,
+              tv: tv,
+            ),
           ],
-        if (_explorePlaylistSections.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 22),
+        if (!hasDeezerContent)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 38),
             child: Center(
-              child: CircularProgressIndicator(color: kBluePrimary),
+              child: Column(
+                children: [
+                  const CircularProgressIndicator(color: kBluePrimary),
+                  const SizedBox(height: 12),
+                  const Text('A carregar seleções do Deezer...',
+                    style: TextStyle(color: Colors.white54, fontSize: 12)),
+                  const SizedBox(height: 12),
+                  TextButton(
+                    onPressed: () {
+                      unawaited(_fetchCharts());
+                      unawaited(_fetchExplorePlaylists());
+                    },
+                    child: const Text('Tentar novamente'),
+                  ),
+                ],
+              ),
             ),
           ),
       ],
