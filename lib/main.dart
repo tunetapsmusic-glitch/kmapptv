@@ -627,10 +627,10 @@ class _HomeScreenState extends State<HomeScreen>
 
   // Aba Início: playlists do YouTube Music por pesquisa
   static const _homeSections = [
-    {'id': 'new', 'name': 'Novos Lançamentos', 'q': 'new releases'},
-    {'id': 'pop', 'name': 'Êxitos Pop', 'q': 'pop hits'},
-    {'id': '80s', 'name': 'Anos 80', 'q': '80s hits'},
-    {'id': '90s', 'name': 'Anos 90', 'q': '90s hits'},
+    {'id': 'new', 'name': 'Novos Lançamentos', 'q': 'new releases US United States'},
+    {'id': 'pop', 'name': 'Êxitos Pop', 'q': 'US pop hits United States'},
+    {'id': '80s', 'name': 'Anos 80', 'q': '80s hits US United States'},
+    {'id': '90s', 'name': 'Anos 90', 'q': '90s hits US United States'},
   ];
 
   final yt.YoutubeExplode _yt = yt.YoutubeExplode();
@@ -869,7 +869,7 @@ class _HomeScreenState extends State<HomeScreen>
       var albums = <KMCollectionItem>[];
       try {
         albums = await _searchYtMusicCollections(
-            'top albums', KMCollectionType.album,
+            'top US albums United States', KMCollectionType.album,
             limit: 12);
       } catch (_) {}
 
@@ -1278,19 +1278,19 @@ class _HomeScreenState extends State<HomeScreen>
     if (_refreshing) return;
     if (mounted) setState(() => _refreshing = true);
     try {
-      // Usar os endpoints chart do Deezer em vez de pesquisas textuais
-      // que devolvem playlists sem relação com o ranking pretendido.
+      // Todos os destaques editoriais vêm do chart dos Estados Unidos (country id 1).
+      // Assim, músicas, álbuns, artistas e playlists mantêm a mesma região.
       final responses = await Future.wait([
-        _deezerGet('chart/0/tracks', query: {'limit': '40'}),
-        _deezerGet('chart/174/tracks', query: {'limit': '40'}),
-        _deezerGet('chart/0/albums', query: {'limit': '24'}),
-        _deezerGet('chart/0/artists', query: {'limit': '24'}),
-        _deezerGet('chart/0/playlists', query: {'limit': '24'}),
+        _deezerGet('chart/1/tracks', query: {'limit': '40'}),
+        _deezerGet('chart/1/tracks', query: {'limit': '40'}),
+        _deezerGet('chart/1/albums', query: {'limit': '24'}),
+        _deezerGet('chart/1/artists', query: {'limit': '24'}),
+        _deezerGet('chart/1/playlists', query: {'limit': '24'}),
       ]);
       final globalTracks = _mapDeezerTracks(
-          (responses[0]?['data'] as List?) ?? const [], 'Top Global');
+          (responses[0]?['data'] as List?) ?? const [], 'Top Estados Unidos');
       final portugalTracks = _mapDeezerTracks(
-          (responses[1]?['data'] as List?) ?? const [], 'Top Portugal');
+          (responses[1]?['data'] as List?) ?? const [], 'Top Estados Unidos');
       final albums = _mapDeezerCollections(
           (responses[2]?['data'] as List?) ?? const [], KMCollectionType.album);
       final artists = _mapDeezerCollections(
@@ -1299,10 +1299,10 @@ class _HomeScreenState extends State<HomeScreen>
           (responses[4]?['data'] as List?) ?? const [], KMCollectionType.playlist);
       final blocks = <KMTopicBlock>[
         if (globalTracks.isNotEmpty)
-          KMTopicBlock(id: 'deezer-global', name: 'Em Alta no Mundo',
+          KMTopicBlock(id: 'deezer-us', name: 'Em Alta nos Estados Unidos',
               tracks: globalTracks, collections: const []),
         if (portugalTracks.isNotEmpty)
-          KMTopicBlock(id: 'deezer-portugal', name: 'Top Portugal',
+          KMTopicBlock(id: 'deezer-us-top', name: 'Top Estados Unidos',
               tracks: portugalTracks, collections: const []),
       ];
       if (mounted) {
@@ -2081,7 +2081,7 @@ class _HomeScreenState extends State<HomeScreen>
                             Positioned.fill(
                               child: _CardBtn(
                                 autofocus: autofocusFirst && i == 0,
-                                highlightGlow: true,
+                                highlightGlow: !favAlbum,
                                 radius: circle ? art / 2 : 16,
                                 onTap: () => _openCollection(it),
                                 child: ClipRRect(
@@ -2756,12 +2756,12 @@ class _HomeScreenState extends State<HomeScreen>
         ),
         const SizedBox(height: 20),
         if (_trendingTracks.isNotEmpty)
-          _carouselTracks(title: 'Em Alta no Mundo', tracks: _trendingTracks,
-              tv: tv, queueTitle: 'Em Alta no Mundo'),
+          _carouselTracks(title: 'Em Alta nos Estados Unidos', tracks: _trendingTracks,
+              tv: tv, queueTitle: 'Em Alta nos Estados Unidos'),
         if (_portugalTracks.isNotEmpty) ...[
           const SizedBox(height: 24),
-          _carouselTracks(title: 'Top Portugal', tracks: _portugalTracks,
-              tv: tv, queueTitle: 'Top Portugal'),
+          _carouselTracks(title: 'Top Estados Unidos', tracks: _portugalTracks,
+              tv: tv, queueTitle: 'Top Estados Unidos'),
         ],
         if (_featuredAlbums.isNotEmpty) ...[
           const SizedBox(height: 24),
