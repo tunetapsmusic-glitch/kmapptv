@@ -2029,9 +2029,12 @@ class _HomeScreenState extends State<HomeScreen>
               stream.videoQuality.index <= yt.VideoQuality.high720.index)
           .toList()
         ..sortByVideoQuality();
-      final url = muxed.isNotEmpty
-          ? muxed.first.url.toString()
-          : (hlsStreams.isNotEmpty ? hlsStreams.first.url.toString() : '');
+      // Preferir HLS quando disponível: o leitor pode adaptar o fluxo
+      // durante a reprodução, reduzindo paragens em redes variáveis sem
+      // limitar a resolução máxima da fonte.
+      final url = hlsStreams.isNotEmpty
+          ? hlsStreams.first.url.toString()
+          : (muxed.isNotEmpty ? muxed.first.url.toString() : '');
       if (url.isEmpty) return null;
       _streamCache[vid] = url;
       _streamCacheAt[vid] = DateTime.now();
@@ -2180,6 +2183,19 @@ class _HomeScreenState extends State<HomeScreen>
           await controller.play().timeout(const Duration(seconds: 10));
           await controller.setLooping(track.isShort);
           started = true;
+
+          // Depois de o vídeo atual arrancar, resolver antecipadamente o
+          // stream da próxima música. A pesquisa do ID já é feita antes;
+          // esta etapa só pede o manifesto e não descarrega o vídeo seguinte.
+          if (!track.isShort && idx + 1 < list.length) {
+            final nextTrack = list[idx + 1];
+            Future<void>.delayed(const Duration(seconds: 2), () async {
+              if (!mounted || seq != _playSeq || _vc != controller) return;
+              try {
+                await _resolveStreamUrl(nextTrack);
+              } catch (_) {}
+            });
+          }
         } catch (_) {
           if (controller != null) {
             if (identical(_vc, controller)) _vc = null;
@@ -2308,9 +2324,31 @@ class _HomeScreenState extends State<HomeScreen>
               itemCount: items.length,
               itemBuilder: (_, i) {
                 final it = items[i];
+                final palette = _mediaPalette('${it.title}__${it.subtitle}__${it.coverUrl}');
                 return Container(
                   width: w,
                   margin: const EdgeInsets.only(right: 14),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(circle ? art / 2 : 18),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        palette[0].withOpacity(0.20),
+                        palette[1].withOpacity(0.15),
+                        const Color(0xFF101014).withOpacity(0.96),
+                      ],
+                    ),
+                    border: Border.all(color: palette[0].withOpacity(0.22)),
+                    boxShadow: [
+                      BoxShadow(
+                        color: palette[0].withOpacity(0.10),
+                        blurRadius: 16,
+                        spreadRadius: 0.5,
+                      ),
+                    ],
+                  ),
+                  padding: const EdgeInsets.all(7),
                   child: Column(
                     crossAxisAlignment: circle
                         ? CrossAxisAlignment.center
@@ -2325,19 +2363,48 @@ class _HomeScreenState extends State<HomeScreen>
                               child: _CardBtn(
                                 autofocus: autofocusFirst && i == 0,
                                 focusNode: i == 0 ? firstItemFocusNode : null,
-                                radius: circle ? art / 2 : 16,
+                                radius: circle ? art / 2 : 14,
                                 onTap: () => _openCollection(it),
                                 child: ClipRRect(
                                   borderRadius: BorderRadius.circular(
-                                      circle ? art / 2 : 15),
-                                  child: Image.network(it.coverUrl,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => Container(
-                                          color: const Color(0xFF0A1628),
+                                      circle ? art / 2 : 13),
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      Image.network(
+                                        it.coverUrl,
+                                        fit: BoxFit.cover,
+                                        filterQuality: FilterQuality.medium,
+                                        errorBuilder: (_, __, ___) => DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            gradient: LinearGradient(
+                                              colors: [palette[0], palette[1]],
+                                            ),
+                                          ),
                                           child: const Icon(
-                                              Icons.music_note_rounded,
-                                              color: kBlueSoft,
-                                              size: 32))),
+                                            Icons.music_note_rounded,
+                                            color: Colors.white70,
+                                            size: 32,
+                                          ),
+                                        ),
+                                      ),
+                                      if (!circle)
+                                        const DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            gradient: LinearGradient(
+                                              begin: Alignment.topCenter,
+                                              end: Alignment.bottomCenter,
+                                              colors: [
+                                                Colors.transparent,
+                                                Color(0x33000000),
+                                                Color(0x66000000),
+                                              ],
+                                              stops: [0.45, 0.78, 1],
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -2352,7 +2419,7 @@ class _HomeScreenState extends State<HomeScreen>
                           ],
                         ),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 7),
                       Text(it.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -2361,15 +2428,17 @@ class _HomeScreenState extends State<HomeScreen>
                           style: const TextStyle(
                               color: Colors.white,
                               fontSize: 12.5,
-                              fontWeight: FontWeight.w700)),
+                              fontWeight: FontWeight.w800)),
                       if (it.subtitle.isNotEmpty)
                         Text(it.subtitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             textAlign:
                                 circle ? TextAlign.center : TextAlign.start,
-                            style: const TextStyle(
-                                color: Colors.white54, fontSize: 11)),
+                            style: TextStyle(
+                                color: palette[0].withOpacity(0.9),
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600)),
                     ],
                   ),
                 );
