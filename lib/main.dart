@@ -437,6 +437,7 @@ class _CardBtn extends StatefulWidget {
   final bool active;
   final double radius;
   final bool autofocus;
+  final ValueChanged<bool>? onFocusChange;
 
   const _CardBtn({
     required this.child,
@@ -444,6 +445,7 @@ class _CardBtn extends StatefulWidget {
     this.active = false,
     this.radius = 16,
     this.autofocus = false,
+    this.onFocusChange,
   });
 
   @override
@@ -459,6 +461,7 @@ class _CardBtnState extends State<_CardBtn> {
       autofocus: widget.autofocus,
       onFocusChange: (f) {
         setState(() => _focus = f);
+        widget.onFocusChange?.call(f);
         if (f && mounted) {
           Scrollable.ensureVisible(context,
               duration: const Duration(milliseconds: 140), alignment: 0.35);
@@ -2870,6 +2873,11 @@ class _HomeScreenState extends State<HomeScreen>
                       height: cardHeight,
                       child: _CardBtn(
                         autofocus: index == 0,
+                        onFocusChange: (focused) {
+                          if (focused && mounted && _spotlightPage != index) {
+                            setState(() => _spotlightPage = index);
+                          }
+                        },
                         radius: 18,
                         onTap: () => _playAt(tracks, index,
                           title: playlist.title, collection: playlist),
@@ -3013,14 +3021,18 @@ class _HomeScreenState extends State<HomeScreen>
             : (ready ? _vc!.value.position.inMilliseconds.toDouble() : 0.0))
         .clamp(0.0, maxMs);
 
-    final activeCover = _cur?.coverUrl ?? '';
+    final featuredTrack = _spotlightTracks.isNotEmpty
+        ? _spotlightTracks[_spotlightPage.clamp(0, _spotlightTracks.length - 1)]
+        : null;
+    final ambientTrack = _cur ?? (_tab == 0 ? featuredTrack : null);
+    final activeCover = ambientTrack?.coverUrl ?? '';
     if (activeCover.isNotEmpty && activeCover != _paletteCoverUrl) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _resolveCoverPalette(activeCover);
       });
     }
-    final pal = _cur != null
-        ? (_coverPalette ?? _mediaPalette('${_cur!.title}__${_cur!.artist}__${_cur!.coverUrl}'))
+    final pal = ambientTrack != null
+        ? (_coverPalette ?? _mediaPalette('${ambientTrack.title}__${ambientTrack.artist}__${ambientTrack.coverUrl}'))
         : (tv || (_tab == 0 && _homeBlocks.isNotEmpty))
             ? _bluePalette(_homeBlocks.isNotEmpty ? _homeBlocks.first.name : 'KM')
             : _bluePalette('km_blue_$_tab');
