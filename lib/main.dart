@@ -1866,9 +1866,9 @@ class _HomeScreenState extends State<HomeScreen>
       return -1000;
     }
 
-    if (RegExp(r'\\b(react|reaction|reactions|fan edit|fanmade|edit|cover|karaoke|nightcore|slowed|reverb|sped up|live|concert|compilation|tutorial)\\b')
+    if (RegExp(r'\b(react|reaction|reactions|fan edit|fanmade|edit|cover|karaoke|nightcore|slowed|reverb|sped up|live|concert|compilation|tutorial)\\b')
         .hasMatch(rawTitle) ||
-        RegExp(r'\\b(react|reaction|fan edit|fanmade|cover|karaoke|nightcore|slowed|reverb|sped up|live|concert)\\b')
+        RegExp(r'\b(react|reaction|fan edit|fanmade|cover|karaoke|nightcore|slowed|reverb|sped up|live|concert)\\b')
             .hasMatch(rawAuthor)) return -1000;
 
     var score = titleExact ? 72 : (titleRatio * 55).round();
