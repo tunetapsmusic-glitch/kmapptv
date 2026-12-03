@@ -618,6 +618,9 @@ class _HomeScreenState extends State<HomeScreen>
   final _searchFocus = FocusNode();
   final _searchAlbumResultFocus = FocusNode(debugLabel: 'Primeiro álbum da pesquisa');
   final _searchTrackResultFocus = FocusNode(debugLabel: 'Primeira música da pesquisa');
+  final _favAlbumFocus = FocusNode(debugLabel: 'Primeiro álbum favorito');
+  final _videoFocusNode = FocusNode(debugLabel: 'Vídeo do player');
+  final _playerControlsFocusNode = FocusNode(debugLabel: 'Controlos do vídeo');
   final _scrollCtrl = ScrollController();
   bool _focusSearchResultsWhenReady = false;
   int _searchRequestId = 0;
@@ -679,6 +682,8 @@ class _HomeScreenState extends State<HomeScreen>
   bool _dragging = false;
   bool _minimized = false;
   bool _playerControlsVisible = false;
+  bool _backArmed = false;
+  Timer? _backResetTimer;
   double _dragMs = 0;
   int _tab = 0;
 
@@ -1526,12 +1531,59 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _selectTab(int idx) {
-    setState(() {
-      _tab = idx;
-      if (_cur != null) {
-        _minimized = true;
-      }
-    });
+    setState(() { _tab = idx; if (_cur != null) _minimized = true; });
+    if (idx == 2 && _favAlbums.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _tab == 2) _favAlbumFocus.requestFocus();
+      });
+    }
+  }
+
+  Future<bool> _handleSystemBack() async {
+    if (_playerControlsVisible && _cur != null && !_minimized) {
+      setState(() => _playerControlsVisible = false);
+      _videoFocusNode.requestFocus();
+      return false;
+    }
+    if (_cur != null && !_minimized) {
+      setState(() { _minimized = true; _tab = 0; });
+      return false;
+    }
+    if (_tab != 0) {
+      setState(() => _tab = 0);
+      _backArmed = false;
+      _backResetTimer?.cancel();
+      return false;
+    }
+    if (!_backArmed) {
+      setState(() => _backArmed = true);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Prime novamente para sair da KM'),
+        duration: Duration(seconds: 2), behavior: SnackBarBehavior.floating,
+      ));
+      _backResetTimer?.cancel();
+      _backResetTimer = Timer(const Duration(seconds: 2), () {
+        if (mounted) setState(() => _backArmed = false);
+      });
+      return false;
+    }
+    _backArmed = false;
+    _backResetTimer?.cancel();
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF151015),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: BorderSide(color: kBluePrimary.withOpacity(0.55))),
+        title: const Text('Sair da KM?', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+        content: const Text('Queres mesmo fechar a aplicação?', style: TextStyle(color: Colors.white70)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Continuar a ouvir', style: TextStyle(color: Colors.white70))),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), style: FilledButton.styleFrom(backgroundColor: kBluePrimary), child: const Text('Sair', style: TextStyle(color: Colors.white))),
+        ],
+      ),
+    );
+    if (leave == true) await SystemNavigator.pop();
+    return false;
   }
 
   Future<String> _fetchShortTitleFromWatch(String videoId) async {
@@ -2284,6 +2336,10 @@ class _HomeScreenState extends State<HomeScreen>
     _searchFocus.dispose();
     _searchAlbumResultFocus.dispose();
     _searchTrackResultFocus.dispose();
+    _favAlbumFocus.dispose();
+    _videoFocusNode.dispose();
+    _playerControlsFocusNode.dispose();
+    _backResetTimer?.cancel();
     _scrollCtrl.dispose();
     _relatedTracksScroll.dispose();
     _searchTimer?.cancel();
@@ -3266,8 +3322,12 @@ class _HomeScreenState extends State<HomeScreen>
             ]),
           ),
         if (_favAlbums.isNotEmpty)
-          _carouselItems(title: 'Os meus álbuns', items: _favAlbums,
-              tv: tv, favAlbum: true, autofocusFirst: tv),
+          FocusTraversalGroup(
+            policy: ReadingOrderTraversalPolicy(),
+            child: _carouselItems(title: 'Os meus álbuns', items: _favAlbums,
+              tv: tv, favAlbum: true, autofocusFirst: tv,
+              firstItemFocusNode: _favAlbumFocus),
+          ),
         if (_favAlbums.isNotEmpty && _favTracks.isNotEmpty)
           const SizedBox(height: 26),
         if (_favTracks.isNotEmpty)
@@ -3323,6 +3383,7 @@ class _HomeScreenState extends State<HomeScreen>
                 const Center(child: CircularProgressIndicator(color: kBluePrimary))
               else
                 Focus(
+                  focusNode: _videoFocusNode,
                   autofocus: horizontal,
                   onKeyEvent: (_, event) {
                     if (event is KeyDownEvent &&
@@ -3330,6 +3391,9 @@ class _HomeScreenState extends State<HomeScreen>
                          event.logicalKey == LogicalKeyboardKey.enter ||
                          event.logicalKey == LogicalKeyboardKey.gameButtonA)) {
                       setState(() => _playerControlsVisible = true);
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted && _playerControlsVisible) _playerControlsFocusNode.requestFocus();
+                      });
                       return KeyEventResult.handled;
                     }
                     return KeyEventResult.ignored;
@@ -3431,6 +3495,7 @@ class _HomeScreenState extends State<HomeScreen>
                                     color: Colors.white, size: 21),
                               ),
                               IconButton(
+                                focusNode: _playerControlsFocusNode,
                                 visualDensity: VisualDensity.compact,
                                 tooltip: playing ? 'Pausa' : 'Reproduzir',
                                 onPressed: () async {
@@ -3657,7 +3722,7 @@ class _HomeScreenState extends State<HomeScreen>
         children: [
           Expanded(flex: t.isShort ? 7 : 9, child: playerCard),
           const SizedBox(width: 10),
-          Expanded(flex: t.isShort ? 5 : 3, child: relatedCard),
+          Expanded(flex: t.isShort ? 6 : 4, child: relatedCard),
         ],
       );
     }
@@ -3888,7 +3953,9 @@ class _HomeScreenState extends State<HomeScreen>
     }
     final pal = _coverPalette ?? _bluePalette('km_red_$_tab');
 
-    return Scaffold(
+    return WillPopScope(
+      onWillPop: _handleSystemBack,
+      child: Scaffold(
       bottomNavigationBar: tv
           ? null
           : BottomNavigationBar(
@@ -4200,6 +4267,7 @@ class _HomeScreenState extends State<HomeScreen>
           ),
           ),
         ),
+      ),
       ),
     );
   }
