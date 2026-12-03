@@ -640,6 +640,7 @@ class _HomeScreenState extends State<HomeScreen>
   final _scrollCtrl = ScrollController();
   late final AnimationController _anim;
   Timer? _searchTimer;
+  Timer? _spotlightTimer;
   final Map<String, String> _idCache = {};
   final Map<String, String> _streamCache = {};
   final List<KMTrack> _heardTracks = [];
@@ -692,6 +693,10 @@ class _HomeScreenState extends State<HomeScreen>
         vsync: this, duration: const Duration(seconds: 12))
       ..repeat();
     _scrollCtrl.addListener(_onScroll);
+    _spotlightTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (!mounted || _spotlightTracks.length < 2 || _tab != 0 || _cur != null) return;
+      setState(() => _spotlightPage = (_spotlightPage + 1) % _spotlightTracks.length);
+    });
     _boot();
   }
 
@@ -2027,6 +2032,7 @@ class _HomeScreenState extends State<HomeScreen>
     _searchFocus.dispose();
     _scrollCtrl.dispose();
     _searchTimer?.cancel();
+    _spotlightTimer?.cancel();
     final oldVc = _vc;
     _vc = null;
     if (oldVc != null) {
@@ -2373,16 +2379,22 @@ class _HomeScreenState extends State<HomeScreen>
                         ),
                         _heart(_isFavTrack(t), () => _toggleFavTrack(t)),
                         const SizedBox(width: 8),
-                        play
-                            ? _AudioWaveBars(
-                                anim: _anim,
-                                playing:
-                                    _vc != null && _vc!.value.isPlaying,
-                                bars: 4,
-                                height: 18,
-                              )
-                            : const Icon(Icons.play_circle_fill_rounded,
-                                color: kBlueSoft, size: 24),
+                        _CardBtn(
+                          radius: 22,
+                          onTap: () => _playAt(tracks, i, title: queueTitle),
+                          child: Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: play
+                                ? _AudioWaveBars(
+                                    anim: _anim,
+                                    playing: _vc != null && _vc!.value.isPlaying,
+                                    bars: 4,
+                                    height: 18,
+                                  )
+                                : const Icon(Icons.play_circle_fill_rounded,
+                                    color: kBlueSoft, size: 25),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -2720,7 +2732,7 @@ class _HomeScreenState extends State<HomeScreen>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('PLAYLIST EM DESTAQUE',
+                        Text('LISTA EM DESTAQUE',
                           style: TextStyle(color: Colors.white70, fontSize: tv ? 11 : 9,
                             letterSpacing: 1.5, fontWeight: FontWeight.w800)),
                         const SizedBox(height: 7),
@@ -2753,7 +2765,7 @@ class _HomeScreenState extends State<HomeScreen>
           if (_spotlightTracks.isNotEmpty) ...[
             SizedBox(height: tv ? 16 : 12),
             Row(children: [
-              const Expanded(child: Text('PRIMEIRAS 10 MÚSICAS',
+              const Expanded(child: Text('10 PRIMEIRAS MÚSICAS',
                 style: TextStyle(color: Colors.white70, fontSize: 10,
                   fontWeight: FontWeight.w800, letterSpacing: 1.2))),
               Text('Desliza para explorar', style: TextStyle(color: Colors.white54, fontSize: tv ? 10 : 9)),
@@ -3454,12 +3466,57 @@ class _HomeScreenState extends State<HomeScreen>
                     ],
                   ),
                 ),
-                LinearProgressIndicator(
-                  value: durMs > 0 ? (posMs / maxMs).clamp(0.0, 1.0) : 0.0,
-                  minHeight: 3,
-                  backgroundColor: Colors.white12,
-                  valueColor:
-                      const AlwaysStoppedAnimation<Color>(kBluePrimary),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 2),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'Anterior',
+                        onPressed: _qIdx > 0 ? () => _playAt(_queue, _qIdx - 1) : null,
+                        icon: const Icon(Icons.skip_previous_rounded, color: Colors.white70, size: 19),
+                      ),
+                      Expanded(
+                        child: SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            trackHeight: 2.5,
+                            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
+                            overlayShape: const RoundSliderOverlayShape(overlayRadius: 11),
+                            activeTrackColor: kBluePrimary,
+                            inactiveTrackColor: Colors.white24,
+                            thumbColor: Colors.white,
+                          ),
+                          child: Slider(
+                            min: 0,
+                            max: maxMs > 0 ? maxMs : 1,
+                            value: posMs.clamp(0.0, maxMs > 0 ? maxMs : 1),
+                            onChangeStart: (v) => setState(() { _dragging = true; _dragMs = v; }),
+                            onChanged: (v) => setState(() { _dragging = true; _dragMs = v; }),
+                            onChangeEnd: (v) async {
+                              if (_vc != null && ready) await _vc!.seekTo(Duration(milliseconds: v.round()));
+                              if (mounted) setState(() { _dragging = false; _dragMs = v; });
+                            },
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'Seguinte',
+                        onPressed: _qIdx < _queue.length - 1 ? () => _playAt(_queue, _qIdx + 1) : null,
+                        icon: const Icon(Icons.skip_next_rounded, color: Colors.white70, size: 19),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(left: 17, right: 17, bottom: 5),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(_formatPlayerTime(posMs), style: const TextStyle(color: Colors.white54, fontSize: 9)),
+                      Text(_formatPlayerTime(durMs.toDouble()), style: const TextStyle(color: Colors.white54, fontSize: 9)),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -3483,8 +3540,8 @@ class _HomeScreenState extends State<HomeScreen>
 
     final pal = _cur != null
         ? _mediaPalette('${_activeCollection?.coverUrl ?? _cur!.coverUrl}__${_activeCollection?.title ?? _cur!.title}__${_cur!.artist}')
-        : (_tab == 0 && _homeBlocks.isNotEmpty)
-            ? _bluePalette(_homeBlocks.first.name)
+        : (tv || (_tab == 0 && _homeBlocks.isNotEmpty))
+            ? _bluePalette(_homeBlocks.isNotEmpty ? _homeBlocks.first.name : 'KM')
             : _bluePalette('km_blue_$_tab');
 
     return Scaffold(
@@ -3590,90 +3647,41 @@ class _HomeScreenState extends State<HomeScreen>
                               ),
                             ],
                           )
-                        : Container(
-                            height: 66,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(18),
-                              gradient: const LinearGradient(
-                                begin: Alignment.centerLeft,
-                                end: Alignment.centerRight,
-                                colors: [
-                                  Color(0xFF090713),
-                                  Color(0xFF211044),
-                                  Color(0xFF101126),
-                                  Color(0xFF080B17),
-                                ],
-                              ),
-                              border: Border.all(color: Colors.white.withOpacity(0.08)),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: const Color(0xFF8B35FF).withOpacity(0.16),
-                                  blurRadius: 22,
-                                  spreadRadius: 1,
-                                ),
-                              ],
-                            ),
-                            child: Stack(
+                        : SizedBox(
+                            height: 58,
+                            child: Row(
                               children: [
-                                Positioned.fill(
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(18),
-                                    child: IgnorePointer(
-                                      child: Row(
-                                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                                        children: List.generate(34, (i) {
-                                          final h = 8.0 + ((i * 17) % 29);
-                                          return Container(
-                                            width: 2,
-                                            height: h,
-                                            decoration: BoxDecoration(
-                                              color: (i.isEven ? const Color(0xFFB36BFF) : const Color(0xFF4A9DFF)).withOpacity(0.24),
-                                              borderRadius: BorderRadius.circular(3),
-                                            ),
-                                          );
-                                        }),
-                                      ),
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 12),
+                                  child: _logoBadge(size: 43),
+                                ),
+                                const Expanded(
+                                  child: Text(
+                                    'MÚSICA  •  DESCOBRE  •  OUVE',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 1.15,
                                     ),
                                   ),
                                 ),
-                                Row(
-                                  children: [
-                                    Padding(
-                                      padding: const EdgeInsets.only(left: 10, right: 12),
-                                      child: _logoBadge(size: 43),
-                                    ),
-                                    Container(width: 1, height: 34, color: Colors.white24),
-                                    const SizedBox(width: 12),
-                                    const Expanded(
-                                      child: Text(
-                                        'MUSIC  •  DISCOVER  •  ENJOY',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w800,
-                                          letterSpacing: 1.15,
-                                        ),
-                                      ),
-                                    ),
-                                    IconButton(
-                                      tooltip: 'Pesquisa',
-                                      onPressed: () {
-                                        _selectTab(1);
-                                        WidgetsBinding.instance.addPostFrameCallback((_) {
-                                          if (mounted) FocusScope.of(context).requestFocus(_searchFocus);
-                                        });
-                                      },
-                                      icon: const Icon(Icons.search_rounded, color: Colors.white, size: 23),
-                                    ),
-                                    IconButton(
-                                      tooltip: 'Definições (brevemente)',
-                                      onPressed: () {},
-                                      icon: const Icon(Icons.tune_rounded, color: Colors.white70, size: 21),
-                                    ),
-                                    const SizedBox(width: 4),
-                                  ],
+                                IconButton(
+                                  tooltip: 'Pesquisa',
+                                  onPressed: () {
+                                    _selectTab(1);
+                                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                                      if (mounted) FocusScope.of(context).requestFocus(_searchFocus);
+                                    });
+                                  },
+                                  icon: const Icon(Icons.search_rounded, color: Colors.white, size: 23),
+                                ),
+                                IconButton(
+                                  tooltip: 'Definições (brevemente)',
+                                  onPressed: () {},
+                                  icon: const Icon(Icons.tune_rounded, color: Colors.white70, size: 21),
                                 ),
                               ],
                             ),
