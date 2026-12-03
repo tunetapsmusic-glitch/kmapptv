@@ -2306,7 +2306,7 @@ class _HomeScreenState extends State<HomeScreen>
         Row(children: [
           const Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Charts KM',
+              Text('Destaques KM',
                   style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
               SizedBox(height: 4),
               Text('Tendências e rankings oficiais · reprodução na KM',
@@ -2357,7 +2357,7 @@ class _HomeScreenState extends State<HomeScreen>
           Container(
             width: double.infinity, padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(color: kCardDark, borderRadius: BorderRadius.circular(16)),
-            child: const Text('Não foi possível carregar os Charts do Deezer. Verifica a ligação e tenta atualizar.',
+            child: const Text('Não foi possível carregar os destaques. Verifica a ligação e tenta atualizar.',
                 style: TextStyle(color: Colors.white70, fontSize: 13)),
           ),
       ],
@@ -2954,7 +2954,9 @@ class _HomeScreenState extends State<HomeScreen>
         colors: pal,
         anim: _anim,
         child: SafeArea(
-          child: Stack(
+          child: FocusTraversalGroup(
+            policy: OrderedTraversalPolicy(),
+            child: Stack(
             children: [
               Column(
                 children: [
@@ -3068,7 +3070,7 @@ class _HomeScreenState extends State<HomeScreen>
                                             CrossAxisAlignment.start,
                                         children: [
                                           if (_tab == 0) _homeView(tv),
-                                                                                    if (_tab == 2)
+                                                                                    if (_tab == 1)
                                             Container(
                                               padding: const EdgeInsets.all(18),
                                               decoration: BoxDecoration(
@@ -3156,6 +3158,7 @@ class _HomeScreenState extends State<HomeScreen>
                 ],
               ),
             ],
+          ),
           ),
         ),
       ),
