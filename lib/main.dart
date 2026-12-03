@@ -331,12 +331,21 @@ class _AmoledBlueBg extends StatelessWidget {
             children: [
               Positioned.fill(
                 child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [c3.withOpacity(0.78), kAmoledBlack],
-                      stops: const [0.0, 0.68],
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 950),
+                    curve: Curves.easeInOutCubic,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          c1.withOpacity(0.34),
+                          c2.withOpacity(0.24),
+                          c3.withOpacity(0.82),
+                          kAmoledBlack,
+                        ],
+                        stops: const [0.0, 0.30, 0.68, 1.0],
+                      ),
                     ),
                   ),
                 ),
@@ -2867,15 +2876,16 @@ class _HomeScreenState extends State<HomeScreen>
           ),
           LayoutBuilder(
             builder: (context, constraints) {
-              final cardWidth = (constraints.maxWidth * 0.37).clamp(360.0, 500.0);
-              final cardHeight = cardWidth; // capas quadradas na Android TV
+              // Cartões quadrados mais compactos para mostrar várias músicas no ecrã.
+              final cardWidth = (constraints.maxWidth * 0.225).clamp(220.0, 280.0);
+              final cardHeight = cardWidth;
               return SizedBox(
                 height: cardHeight,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   physics: const BouncingScrollPhysics(),
                   itemCount: tracks.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 16),
+                  separatorBuilder: (_, __) => const SizedBox(width: 12),
                   itemBuilder: (context, index) {
                     final track = tracks[index];
                     final image = track.coverUrl.isNotEmpty
@@ -2920,10 +2930,10 @@ class _HomeScreenState extends State<HomeScreen>
                                 ),
                               ),
                               Positioned(
-                                left: 22,
-                                right: 20,
-                                top: 18,
-                                bottom: 18,
+                                left: 14,
+                                right: 14,
+                                top: 14,
+                                bottom: 14,
                                 child: Row(
                                   children: [
                                     Expanded(
@@ -2936,8 +2946,8 @@ class _HomeScreenState extends State<HomeScreen>
                                             overflow: TextOverflow.ellipsis,
                                             style: const TextStyle(
                                               color: Colors.white70,
-                                              fontSize: 11,
-                                              letterSpacing: 1.4,
+                                              fontSize: 9,
+                                              letterSpacing: 1.1,
                                               fontWeight: FontWeight.w800)),
                                           const SizedBox(height: 7),
                                           Text(track.title,
@@ -2945,7 +2955,7 @@ class _HomeScreenState extends State<HomeScreen>
                                             overflow: TextOverflow.ellipsis,
                                             style: const TextStyle(
                                               color: Colors.white,
-                                              fontSize: 23,
+                                              fontSize: 17,
                                               height: 1.05,
                                               fontWeight: FontWeight.w900)),
                                           const SizedBox(height: 5),
@@ -2964,7 +2974,7 @@ class _HomeScreenState extends State<HomeScreen>
                                         color: Colors.white,
                                         shape: BoxShape.circle),
                                       child: const Icon(Icons.play_arrow_rounded,
-                                        color: Colors.black, size: 32),
+                                        color: Colors.black, size: 25),
                                     ),
                                   ],
                                 ),
@@ -3002,6 +3012,8 @@ class _HomeScreenState extends State<HomeScreen>
   void _resolveCoverPalette(String url) {
     if (url.isEmpty || url == _paletteCoverUrl) return;
     _paletteCoverUrl = url;
+    // Evita manter as cores da música anterior durante a extração da nova capa.
+    setState(() => _coverPalette = null);
     unawaited(() async {
       try {
         final scheme = await ColorScheme.fromImageProvider(
