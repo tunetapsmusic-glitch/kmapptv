@@ -4828,6 +4828,8 @@ class _HomeScreenState extends State<HomeScreen>
                     icon: Icon(Icons.search_rounded), label: 'Pesquisa'),
                 BottomNavigationBarItem(
                     icon: Icon(Icons.favorite_rounded), label: 'Favoritos'),
+                BottomNavigationBarItem(
+                    icon: Icon(Icons.live_tv_rounded), label: 'TV'),
               ],
             ),
       body: _AmoledBlueBg(
@@ -4880,7 +4882,7 @@ class _HomeScreenState extends State<HomeScreen>
                                               radius: 22,
                                               active: _tab == e.key,
                                               autofocus: e.key == 0 && _tab == 0,
-                                              onTap: () => e.key == 3 ? Navigator.of(context).push(MaterialPageRoute(builder: (_) => const KMTvScreen())) : _selectTab(e.key),
+                                              onTap: () => _selectTab(e.key),
                                               child: Container(
                                                 padding:
                                                     const EdgeInsets.symmetric(
@@ -4943,11 +4945,6 @@ class _HomeScreenState extends State<HomeScreen>
                                   ),
                                 ),
                                 IconButton(
-                                  tooltip: 'TV',
-                                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const KMTvScreen())),
-                                  icon: const Icon(Icons.live_tv_rounded, color: kBluePrimary, size: 23),
-                                ),
-                                IconButton(
                                   tooltip: 'Pesquisa',
                                   onPressed: () {
                                     _selectTab(1);
@@ -4971,7 +4968,9 @@ class _HomeScreenState extends State<HomeScreen>
                         ? const Center(
                             child: CircularProgressIndicator(
                                 color: kBluePrimary))
-                        : Center(
+                        : _tab == 3
+                            ? const KMTvScreen(embedded: true)
+                            : Center(
                             child: ConstrainedBox(
                               constraints: const BoxConstraints(maxWidth: 1280),
                               child: (_cur != null && !_minimized)
@@ -5146,6 +5145,34 @@ class _HomeScreenState extends State<HomeScreen>
 
 
 
+
+class _TvPill extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool active;
+  final VoidCallback onTap;
+  const _TvPill({required this.label, required this.icon, required this.active, required this.onTap});
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(30),
+    child: AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+      decoration: BoxDecoration(
+        color: active ? kBluePrimary.withOpacity(0.18) : Colors.white.withOpacity(0.045),
+        borderRadius: BorderRadius.circular(30),
+        border: Border.all(color: active ? kBluePrimary.withOpacity(0.55) : Colors.white.withOpacity(0.08)),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 16, color: active ? kBluePrimary : Colors.white60),
+        const SizedBox(width: 7),
+        Text(label, style: TextStyle(color: active ? Colors.white : Colors.white60, fontSize: 11, fontWeight: FontWeight.w800)),
+      ]),
+    ),
+  );
+}
+
 class _KMTvChannel {
   final String name, url, id, logo, group;
   const _KMTvChannel({required this.name, required this.url, required this.id, required this.logo, required this.group});
@@ -5156,7 +5183,8 @@ class _KMTvProgramme {
   const _KMTvProgramme(this.title, this.channelId, this.start, this.stop);
 }
 class KMTvScreen extends StatefulWidget {
-  const KMTvScreen({super.key});
+  final bool embedded;
+  const KMTvScreen({super.key, this.embedded = false});
   @override
   State<KMTvScreen> createState() => _KMTvScreenState();
 }
@@ -5170,6 +5198,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
   VideoPlayerController? _player;
   int _selected = -1;
   bool _loading = true, _starting = false, _fullScreen = false, _controls = true;
+  bool _showGuide = false, _muted = false;
   String? _message;
   String _filter = '';
   Timer? _hideTimer;
@@ -5218,8 +5247,9 @@ class _KMTvScreenState extends State<KMTvScreen> {
           name = line.contains(',') ? _decode(line.substring(line.lastIndexOf(',') + 1)) : 'Canal';
         } else if (line.isNotEmpty && !line.startsWith('#') && name != null) {
           final uri = Uri.tryParse(line);
-          if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
-            channels.add(_KMTvChannel(name: name!, url: line, id: id ?? '', logo: logo ?? '', group: group ?? 'Canais'));
+          if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https') &&
+              _isPortugueseTvChannel(name!, group ?? '', line, id ?? '')) {
+            channels.add(_KMTvChannel(name: name!, url: line, id: id ?? '', logo: logo ?? '', group: group ?? 'Portugal'));
           }
           name = null; id = null; logo = null; group = null;
         }
@@ -5259,7 +5289,11 @@ class _KMTvScreenState extends State<KMTvScreen> {
   _KMTvProgramme? _programme(_KMTvChannel channel, {bool next = false}) {
     if (channel.id.isEmpty) return null;
     final now = DateTime.now().toUtc();
-    final list = _programmes.where((p) => p.channelId == channel.id).toList()..sort((a,b) => a.start.compareTo(b.start));
+    String key(String value) => value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    final channelKeys = {key(channel.id), key(channel.name)}..remove('');
+    final list = _programmes.where((p) =>
+      channelKeys.contains(key(p.channelId))).toList()
+      ..sort((a,b) => a.start.compareTo(b.start));
     for (final p in list) { if (next ? p.start.isAfter(now) : (!now.isBefore(p.start) && now.isBefore(p.stop))) return p; }
     return null;
   }
@@ -5297,50 +5331,229 @@ class _KMTvScreenState extends State<KMTvScreen> {
   @override
   Widget build(BuildContext context) {
     final tv = MediaQuery.of(context).size.width > 700;
-    return WillPopScope(onWillPop: _onBack, child: Scaffold(backgroundColor: Colors.black, body: SafeArea(child: _fullScreen ? _playerView(tv) : _channelMenu(tv))));
+    return WillPopScope(
+      onWillPop: widget.embedded ? () async => false : _onBack,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          child: _fullScreen ? _playerView(tv) : _channelMenu(tv),
+        ),
+      ),
+    );
   }
 
   Widget _channelMenu(bool tv) {
-    final shown = _channels.where((c) => '${c.name} ${c.group}'.toLowerCase().contains(_filter.toLowerCase())).toList();
-    return Column(children: [
-      Padding(padding: EdgeInsets.fromLTRB(tv ? 32 : 14, 10, tv ? 32 : 14, 12), child: Row(children: [
-        IconButton(onPressed: () => Navigator.of(context).pop(), icon: const Icon(Icons.arrow_back, color: Colors.white)),
-        const SizedBox(width: 8), const Text('KM TV', style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w900)),
-        const Spacer(), IconButton(tooltip: 'Atualizar canais e EPG', onPressed: _loadChannels, icon: const Icon(Icons.refresh, color: Colors.white70)),
-      ])),
-      Padding(padding: EdgeInsets.symmetric(horizontal: tv ? 38 : 16), child: TextField(
-        controller: _search, onChanged: (v) => setState(() => _filter = v), style: const TextStyle(color: Colors.white),
-        decoration: InputDecoration(hintText: 'Pesquisar canais', hintStyle: const TextStyle(color: Colors.white38), prefixIcon: const Icon(Icons.search, color: Colors.white54), filled: true, fillColor: const Color(0xFF151515), border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none)),
-      )),
-      if (_loading) const Expanded(child: Center(child: CircularProgressIndicator(color: kBluePrimary)))
-      else if (_channels.isEmpty) Expanded(child: Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Icon(Icons.live_tv, color: Colors.white38, size: 44), const SizedBox(height: 12),
-        Text(_message ?? 'Sem canais disponíveis.', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
-        const SizedBox(height: 16), ElevatedButton(onPressed: _loadChannels, child: const Text('Tentar novamente')),
-      ]))))
-      else Expanded(child: GridView.builder(
-        padding: EdgeInsets.fromLTRB(tv ? 38 : 16, 20, tv ? 38 : 16, 26),
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: tv ? 5 : (MediaQuery.of(context).size.width >= 430 ? 3 : 2), childAspectRatio: tv ? 1.48 : 1.22, crossAxisSpacing: 12, mainAxisSpacing: 12),
-        itemCount: shown.length,
-        itemBuilder: (context, i) {
-          final channel = shown[i]; final index = _channels.indexOf(channel);
-          final now = _programme(channel); final next = _programme(channel, next: true);
-          return Focus(autofocus: i == 0, child: Builder(builder: (context) {
-            final focused = Focus.of(context).hasFocus;
-            return InkWell(onTap: () => _playChannel(index), borderRadius: BorderRadius.circular(16), child: AnimatedContainer(
-              duration: const Duration(milliseconds: 120), padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: const Color(0xFF121212), borderRadius: BorderRadius.circular(16), border: Border.all(color: focused ? kBluePrimary : Colors.white12, width: focused ? 2.4 : 1)),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(child: Center(child: channel.logo.isNotEmpty ? CachedNetworkImage(imageUrl: channel.logo, fit: BoxFit.contain, errorWidget: (_, __, ___) => const Icon(Icons.live_tv, color: Colors.white54, size: 34)) : const Icon(Icons.live_tv, color: Colors.white54, size: 34))),
-                const SizedBox(height: 7), Text(channel.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
-                if (now != null) Text('AGORA · ${now.title}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 10)),
-                if (next != null) Text('A SEGUIR · ${next.title}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white38, fontSize: 9)),
+    final shown = _channels.where((c) =>
+      '${c.name} ${c.group}'.toLowerCase().contains(_filter.toLowerCase())).toList();
+    final now = DateTime.now();
+    Widget tab(String label, IconData icon, bool active, VoidCallback onTap) =>
+      _TvPill(label: label, icon: icon, active: active, onTap: onTap);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(tv ? 30 : 4, 4, tv ? 30 : 4, 12),
+          child: Row(children: [
+            if (!widget.embedded)
+              IconButton(onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
+            if (!widget.embedded) const SizedBox(width: 8),
+            Container(
+              width: 42, height: 42,
+              decoration: BoxDecoration(
+                color: kBluePrimary.withOpacity(0.16),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: kBluePrimary.withOpacity(0.38)),
+              ),
+              child: const Icon(Icons.live_tv_rounded, color: kBluePrimary, size: 23),
+            ),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('KM TV', style: TextStyle(color: Colors.white,
+                fontSize: tv ? 25 : 20, fontWeight: FontWeight.w900)),
+              Text('${_channels.length} canais portugueses  ·  Guia de programação',
+                style: const TextStyle(color: Colors.white54, fontSize: 10)),
+            ])),
+            IconButton(tooltip: 'Atualizar canais e guia', onPressed: _loadChannels,
+              icon: const Icon(Icons.refresh_rounded, color: Colors.white70)),
+          ]),
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(tv ? 30 : 4, 0, tv ? 30 : 4, 12),
+          child: Row(children: [
+            tab('Canais', Icons.grid_view_rounded, !_showGuide,
+              () => setState(() => _showGuide = false)),
+            const SizedBox(width: 8),
+            tab('Guia TV', Icons.calendar_month_rounded, _showGuide,
+              () => setState(() => _showGuide = true)),
+            const Spacer(),
+            if (!_loading && _programmes.isNotEmpty)
+              const Row(children: [
+                Icon(Icons.circle, color: Color(0xFFE50935), size: 7),
+                SizedBox(width: 5),
+                Text('EPG disponível', style: TextStyle(color: Colors.white54, fontSize: 10)),
               ]),
-            ));
-          }));
-        },
-      )),
-    ]);
+          ]),
+        ),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: tv ? 30 : 4),
+          child: TextField(
+            controller: _search,
+            onChanged: (v) => setState(() => _filter = v),
+            style: const TextStyle(color: Colors.white, fontSize: 14),
+            decoration: InputDecoration(
+              hintText: 'Pesquisar canais',
+              hintStyle: const TextStyle(color: Colors.white38),
+              prefixIcon: const Icon(Icons.search_rounded, color: Colors.white54),
+              filled: true, fillColor: Colors.white.withOpacity(0.055),
+              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(16),
+                borderSide: BorderSide(color: Colors.white.withOpacity(0.07))),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16),
+                borderSide: BorderSide(color: Colors.white.withOpacity(0.07))),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16),
+                borderSide: const BorderSide(color: kBluePrimary, width: 1.4)),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (_loading)
+          const Expanded(child: Center(child: CircularProgressIndicator(color: kBluePrimary)))
+        else if (_channels.isEmpty)
+          Expanded(child: Center(child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.live_tv_rounded, color: Colors.white38, size: 44),
+              const SizedBox(height: 12),
+              Text(_message ?? 'Não foram encontrados canais portugueses gratuitos nesta lista.',
+                textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
+              const SizedBox(height: 16),
+              FilledButton.icon(onPressed: _loadChannels,
+                icon: const Icon(Icons.refresh_rounded), label: const Text('Tentar novamente')),
+            ]),
+          )))
+        else if (_showGuide)
+          Expanded(child: _guideView(shown, tv, now))
+        else
+          Expanded(child: GridView.builder(
+            padding: EdgeInsets.fromLTRB(tv ? 30 : 4, 4, tv ? 30 : 4, 24),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: tv ? 5 : (MediaQuery.of(context).size.width >= 430 ? 3 : 2),
+              childAspectRatio: tv ? 1.48 : 1.13,
+              crossAxisSpacing: 12, mainAxisSpacing: 12,
+            ),
+            itemCount: shown.length,
+            itemBuilder: (context, i) {
+              final channel = shown[i]; final index = _channels.indexOf(channel);
+              final current = _programme(channel); final next = _programme(channel, next: true);
+              return Focus(autofocus: i == 0, child: Builder(builder: (context) {
+                final focused = Focus.of(context).hasFocus;
+                return InkWell(
+                  onTap: () => _playChannel(index),
+                  borderRadius: BorderRadius.circular(19),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    padding: const EdgeInsets.all(13),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft, end: Alignment.bottomRight,
+                        colors: [const Color(0xFF21151A), kCardDark.withOpacity(0.96)],
+                      ),
+                      borderRadius: BorderRadius.circular(19),
+                      border: Border.all(
+                        color: focused ? kBluePrimary : Colors.white.withOpacity(0.09),
+                        width: focused ? 2.2 : 1,
+                      ),
+                      boxShadow: focused ? [BoxShadow(color: kBluePrimary.withOpacity(0.18), blurRadius: 18)] : null,
+                    ),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Expanded(child: Center(child: channel.logo.isNotEmpty
+                        ? CachedNetworkImage(imageUrl: channel.logo, fit: BoxFit.contain,
+                            errorWidget: (_, __, ___) => const Icon(Icons.live_tv_rounded, color: Colors.white54, size: 34))
+                        : const Icon(Icons.live_tv_rounded, color: Colors.white54, size: 34))),
+                      const SizedBox(height: 8),
+                      Text(channel.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)),
+                      if (current != null) ...[
+                        const SizedBox(height: 4),
+                        Text('AGORA  ·  ${current.title}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                        if (next != null) Text('A SEGUIR  ·  ${next.title}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white38, fontSize: 9)),
+                      ] else const Text('Emissão em direto', style: TextStyle(color: Colors.white38, fontSize: 10)),
+                    ]),
+                  ),
+                );
+              }));
+            },
+          )),
+      ],
+    );
+  }
+
+  Widget _guideView(List<_KMTvChannel> shown, bool tv, DateTime now) {
+    if (_programmes.isEmpty) {
+      return Center(child: Text(
+        'A programação EPG não está disponível neste momento.\nPodes continuar a ver os canais.',
+        textAlign: TextAlign.center,
+        style: const TextStyle(color: Colors.white60, height: 1.5),
+      ));
+    }
+    return ListView.separated(
+      padding: EdgeInsets.fromLTRB(tv ? 30 : 4, 4, tv ? 30 : 4, 24),
+      itemCount: shown.length,
+      separatorBuilder: (_, __) => Divider(color: Colors.white.withOpacity(0.07), height: 1),
+      itemBuilder: (context, i) {
+        final channel = shown[i];
+        final current = _programme(channel);
+        final next = _programme(channel, next: true);
+        final progress = current == null ? 0.0 :
+          ((now.toUtc().difference(current.start).inSeconds /
+            current.stop.difference(current.start).inSeconds).clamp(0.0, 1.0));
+        return InkWell(
+          onTap: () => _playChannel(_channels.indexOf(channel)),
+          borderRadius: BorderRadius.circular(15),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+            child: Row(children: [
+              SizedBox(width: tv ? 112 : 76, height: 48,
+                child: channel.logo.isNotEmpty
+                  ? CachedNetworkImage(imageUrl: channel.logo, fit: BoxFit.contain,
+                      errorWidget: (_, __, ___) => const Icon(Icons.live_tv_rounded, color: Colors.white54))
+                  : const Icon(Icons.live_tv_rounded, color: Colors.white54)),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(channel.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 5),
+                if (current != null) ...[
+                  Row(children: [
+                    const Text('AGORA', style: TextStyle(color: kBluePrimary, fontSize: 9, fontWeight: FontWeight.w900)),
+                    const SizedBox(width: 7),
+                    Expanded(child: Text(current.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 12))),
+                    Text('${TimeOfDay.fromDateTime(current.start.toLocal()).format(context)}',
+                      style: const TextStyle(color: Colors.white38, fontSize: 10)),
+                  ]),
+                  const SizedBox(height: 6),
+                  ClipRRect(borderRadius: BorderRadius.circular(5),
+                    child: LinearProgressIndicator(value: progress, minHeight: 3,
+                      backgroundColor: Colors.white12, valueColor: const AlwaysStoppedAnimation(kBluePrimary))),
+                ] else
+                  const Text('Sem informação do programa atual', style: TextStyle(color: Colors.white38, fontSize: 10)),
+                if (next != null) Padding(
+                  padding: const EdgeInsets.only(top: 5),
+                  child: Text('A seguir · ${TimeOfDay.fromDateTime(next.start.toLocal()).format(context)}  ${next.title}',
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                ),
+              ])),
+              const SizedBox(width: 8),
+              const Icon(Icons.play_circle_outline_rounded, color: Colors.white70, size: 25),
+            ]),
+          ),
+        );
+      },
+    );
   }
 
   Widget _playerView(bool tv) {
