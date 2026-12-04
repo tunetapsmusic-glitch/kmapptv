@@ -5267,7 +5267,9 @@ class _KMTvScreenState extends State<KMTvScreen> {
         final n = channel.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
         if (n == 'tvi' || n == 'tvihd') return 0;
         if (n == 'cnnportugal' || n == 'cnnpt') return 1;
-        return 2;
+        if (n == 'cmtv' || n == 'cmtvhd') return 2;
+        if (n == 'now' || n == 'nowcanal' || n == 'nowhd') return 3;
+        return 4;
       }
       channels.sort((a, b) {
         final p = priority(a).compareTo(priority(b));
@@ -5581,6 +5583,8 @@ class _KMTvScreenState extends State<KMTvScreen> {
     final name = channel.name.toLowerCase().trim();
     if (name.contains('sic')) return 'https://opto.sic.pt/';
     if (name.contains('tvi')) return 'https://tviplayer.iol.pt/';
+    if (name.contains('cmtv') || name.contains('cm tv')) return 'https://www.cm-tv.pt/';
+    if (name == 'now' || name.contains('now canal')) return 'https://www.nowcanal.pt/';
     if (name.contains('rtp')) {
       if (RegExp(r'rtp\\s*2').hasMatch(name)) return 'https://www.rtp.pt/play/direto/rtp2';
       if (RegExp(r'rtp\\s*3').hasMatch(name)) return 'https://www.rtp.pt/play/direto/rtp3';
