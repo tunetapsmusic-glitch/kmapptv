@@ -3671,13 +3671,28 @@ class _HomeScreenState extends State<HomeScreen>
                     child: FittedBox(
                       fit: BoxFit.cover,
                       clipBehavior: Clip.hardEdge,
-                      child: SizedBox(
-                        width: constraints.maxWidth,
-                        height: constraints.maxWidth /
-                            (_vc!.value.aspectRatio > 0
-                                ? _vc!.value.aspectRatio : 16 / 9),
-                        child: VideoPlayer(_vc!),
+                      child: ImageFiltered(
+                        imageFilter: ImageFilter.blur(
+                          sigmaX: _lyricsEnabled ? 2.6 : 0,
+                          sigmaY: _lyricsEnabled ? 2.6 : 0,
+                        ),
+                        child: SizedBox(
+                          width: constraints.maxWidth,
+                          height: constraints.maxWidth /
+                              (_vc!.value.aspectRatio > 0
+                                  ? _vc!.value.aspectRatio : 16 / 9),
+                          child: VideoPlayer(_vc!),
+                        ),
                       ),
+                    ),
+                  ),
+                ),
+              if (_lyricsEnabled && ready)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 420),
+                      color: Colors.black.withOpacity(0.30),
                     ),
                   ),
                 ),
@@ -3700,11 +3715,11 @@ class _HomeScreenState extends State<HomeScreen>
                       opacity: _lyricsLoading || _syncedLyrics.isNotEmpty || _lyricsError != null ? 1 : 0,
                       duration: const Duration(milliseconds: 420),
                       child: Container(
-                        padding: const EdgeInsets.fromLTRB(18, 18, 18, 54),
+                        padding: const EdgeInsets.fromLTRB(24, 22, 24, 54),
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
                             begin: Alignment.topCenter, end: Alignment.bottomCenter,
-                            colors: [Colors.black.withOpacity(0.10), Colors.black.withOpacity(0.28), Colors.black.withOpacity(0.72)],
+                            colors: [Colors.black.withOpacity(0.28), Colors.black.withOpacity(0.42), Colors.black.withOpacity(0.82)],
                             stops: const [0, 0.52, 1],
                           ),
                         ),
@@ -3729,14 +3744,14 @@ class _HomeScreenState extends State<HomeScreen>
                                 if (_activeLyricIndex > 0)
                                   Padding(padding: const EdgeInsets.only(bottom: 9), child: Text(_syncedLyrics[_activeLyricIndex - 1].text,
                                     textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(color: Colors.white.withOpacity(0.34), fontSize: 12, fontWeight: FontWeight.w600))),
+                                    style: TextStyle(color: Colors.white.withOpacity(0.42), fontSize: 14, fontWeight: FontWeight.w700))),
                                 Text(_activeLyricIndex >= 0 ? _syncedLyrics[_activeLyricIndex].text : _syncedLyrics.first.text,
                                   textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: Colors.white, fontSize: 19, height: 1.22, fontWeight: FontWeight.w900, shadows: [Shadow(color: Colors.black87, blurRadius: 12)])),
+                                  style: const TextStyle(color: Colors.white, fontSize: 24, height: 1.25, fontWeight: FontWeight.w900, shadows: [Shadow(color: Colors.black, blurRadius: 18), Shadow(color: Color(0xFFE50935), blurRadius: 8)])),
                                 if (_activeLyricIndex + 1 < _syncedLyrics.length)
                                   Padding(padding: const EdgeInsets.only(top: 9), child: Text(_syncedLyrics[_activeLyricIndex + 1].text,
                                     textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(color: Colors.white.withOpacity(0.40), fontSize: 12, fontWeight: FontWeight.w600))),
+                                    style: TextStyle(color: Colors.white.withOpacity(0.48), fontSize: 14, fontWeight: FontWeight.w700))),
                               ]),
                             ),
                           const Spacer(),
