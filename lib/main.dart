@@ -648,7 +648,7 @@ class _HomeScreenState extends State<HomeScreen>
   Timer? _bufferingRecoveryTimer;
   bool _bufferRecoveryUsed = false;
   bool _bufferRecoveryRunning = false;
-  bool _lyricsEnabled = false;
+  bool _lyricsEnabled = true;
   bool _lyricsLoading = false;
   String? _lyricsError;
   int _activeLyricIndex = -1;
@@ -1858,9 +1858,9 @@ class _HomeScreenState extends State<HomeScreen>
     } catch (e) {
       if (!mounted || _cur?.favKey != track.favKey) return;
       setState(() {
-        // Se a correspondência falhar, esconder totalmente as letras.
-        // Não deixar um painel vazio ou uma letra potencialmente dessincronizada.
-        _lyricsEnabled = false;
+        // Manter a opção ligada por defeito, mas não mostrar letras sem
+        // correspondência sincronizada e validada. O utilizador pode desligar
+        // a apresentação no botão Letra.
         _lyricsLoading = false;
         _lyricsError = null;
         _syncedLyrics.clear();
@@ -2781,14 +2781,14 @@ class _HomeScreenState extends State<HomeScreen>
       _minimized = false;
       _playerControlsVisible = false;
       _dragMs = 0;
+      // As letras ficam ligadas por defeito em cada música normal.
+      // Shorts continuam sem letras, conforme definido anteriormente.
+      _lyricsEnabled = !track.isShort;
     });
 
-    // Só procurar a letra depois de atualizar a faixa atual; evita descartar
-    // a resposta por ainda estar associado à música anterior.
-    if (_lyricsEnabled && !track.isShort) {
+    // Procurar automaticamente letras sincronizadas para cada música.
+    if (!track.isShort) {
       unawaited(_loadSyncedLyrics(track));
-    } else if (track.isShort) {
-      _lyricsEnabled = false;
     }
 
     _recordHeardTrack(track);
@@ -4127,7 +4127,7 @@ class _HomeScreenState extends State<HomeScreen>
                 child: Container(
                   width: double.infinity,
                   height: double.infinity,
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 58),
+                  padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
@@ -4141,7 +4141,7 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                   ),
                   child: Align(
-                    alignment: Alignment.bottomCenter,
+                    alignment: Alignment.center,
                     child: ConstrainedBox(
                       constraints: BoxConstraints(
                         maxWidth: constraints.maxWidth * 0.92,
