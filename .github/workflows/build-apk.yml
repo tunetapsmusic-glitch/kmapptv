@@ -2,6 +2,8 @@ name: KM - Build privado de testes
 
 on:
   push:
+    branches: ["main", "fix/android-tv-remote-navigation"]
+  pull_request:
     branches: ["main"]
   workflow_dispatch:
 

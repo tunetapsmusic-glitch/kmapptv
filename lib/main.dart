@@ -5205,22 +5205,37 @@ class _TvPill extends StatelessWidget {
   final VoidCallback onTap;
   const _TvPill({required this.label, required this.icon, required this.active, required this.onTap});
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(30),
-    child: AnimatedContainer(
-      duration: const Duration(milliseconds: 160),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-      decoration: BoxDecoration(
-        color: active ? kBluePrimary.withOpacity(0.18) : Colors.white.withOpacity(0.045),
-        borderRadius: BorderRadius.circular(30),
-        border: Border.all(color: active ? kBluePrimary.withOpacity(0.55) : Colors.white.withOpacity(0.08)),
+  Widget build(BuildContext context) => Focus(
+    autofocus: active,
+    onKeyEvent: (_, event) {
+      if (event is KeyDownEvent &&
+          (event.logicalKey == LogicalKeyboardKey.select ||
+           event.logicalKey == LogicalKeyboardKey.enter ||
+           event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+           event.logicalKey == LogicalKeyboardKey.gameButtonA ||
+           event.logicalKey == LogicalKeyboardKey.space)) {
+        onTap();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    },
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(30),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        decoration: BoxDecoration(
+          color: active ? kBluePrimary.withOpacity(0.18) : Colors.white.withOpacity(0.045),
+          borderRadius: BorderRadius.circular(30),
+          border: Border.all(color: active ? kBluePrimary.withOpacity(0.55) : Colors.white.withOpacity(0.08)),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 16, color: active ? kBluePrimary : Colors.white60),
+          const SizedBox(width: 7),
+          Text(label, style: TextStyle(color: active ? Colors.white : Colors.white60, fontSize: 11, fontWeight: FontWeight.w800)),
+        ]),
       ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(icon, size: 16, color: active ? kBluePrimary : Colors.white60),
-        const SizedBox(width: 7),
-        Text(label, style: TextStyle(color: active ? Colors.white : Colors.white60, fontSize: 11, fontWeight: FontWeight.w800)),
-      ]),
     ),
   );
 }
@@ -5252,6 +5267,8 @@ class _KMTvScreenState extends State<KMTvScreen> {
   final Map<String, String> _epgChannelAliases = {};
   final _search = TextEditingController();
   final _tvPlayFocus = FocusNode(debugLabel: 'KM TV reproduzir ou pausar');
+  final _tvPlayerFocusNode = FocusNode(debugLabel: 'KM TV player integrado');
+  final _firstChannelFocusNode = FocusNode(debugLabel: 'Primeiro canal KM TV');
   VideoPlayerController? _player;
   int _selected = -1;
   bool _loading = true, _starting = false, _fullScreen = false, _controls = true;
@@ -5268,7 +5285,20 @@ class _KMTvScreenState extends State<KMTvScreen> {
     await _closeMiniPlayer();
   }
 
-    int _preferredChannelIndex() {
+  bool _isRemoteSelectKey(LogicalKeyboardKey key) =>
+      key == LogicalKeyboardKey.select ||
+      key == LogicalKeyboardKey.enter ||
+      key == LogicalKeyboardKey.numpadEnter ||
+      key == LogicalKeyboardKey.gameButtonA ||
+      key == LogicalKeyboardKey.space;
+
+  bool _isRemoteBackKey(LogicalKeyboardKey key) =>
+      key == LogicalKeyboardKey.escape ||
+      key == LogicalKeyboardKey.goBack ||
+      key == LogicalKeyboardKey.browserBack ||
+      key == LogicalKeyboardKey.backspace;
+
+  int _preferredChannelIndex() {
     String normalise(String value) =>
         value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
     final cnn = _channels.indexWhere((channel) {
@@ -5300,21 +5330,15 @@ Future<void> activateForTab() async {
       final controller = _player!;
       if (controller.value.isInitialized) {
         if (!controller.value.isPlaying) await controller.play();
-        final tvDevice = MediaQuery.of(context).size.width > 700;
-        if (tvDevice && !_fullScreen) {
-          setState(() { _fullScreen = true; _controls = true; });
-          _openFullscreenRoute(true);
-          await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-          await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-          _revealControls(focusPlay: true);
-        }
+        // Ao entrar na secção TV, manter sempre o player integrado na página.
+        // O ecrã inteiro só é aberto quando o utilizador seleciona o próprio vídeo.
         if (mounted) setState(() {});
         widget.onStateChanged?.call();
         return;
       }
     }
     final preferred = _preferredChannelIndex();
-    await _playChannel(preferred, fullscreen: true);
+    await _playChannel(preferred, fullscreen: false);
   }
   Widget buildSharedMiniPlayer(bool tv) {
     final channel = _channels[_selected];
@@ -5361,7 +5385,7 @@ Future<void> activateForTab() async {
   @override
   void initState() { super.initState(); _loadChannels(); _epgRefreshTimer = Timer.periodic(const Duration(minutes: 30), (_) { if (mounted) _loadChannels(); }); }
   @override
-  void dispose() { _hideTimer?.cancel(); _epgRefreshTimer?.cancel(); _player?.dispose(); _client.close(); _search.dispose(); _tvPlayFocus.dispose(); super.dispose(); }
+  void dispose() { _hideTimer?.cancel(); _epgRefreshTimer?.cancel(); _player?.dispose(); _client.close(); _search.dispose(); _tvPlayFocus.dispose(); _tvPlayerFocusNode.dispose(); _firstChannelFocusNode.dispose(); super.dispose(); }
   String _decode(String s) => s.replaceAll('&amp;', '&').replaceAll('&quot;', '"').replaceAll('&apos;', "'").trim();
 
   // Só canais nacionais portugueses; exclui rádios, áudio e canais estrangeiros.
@@ -6000,6 +6024,19 @@ Future<void> activateForTab() async {
     );
   }
 
+  Future<void> _enterFullscreen() async {
+    if (!mounted || !hasPlayer || _fullScreen) return;
+    setState(() { _fullScreen = true; _controls = true; _starting = false; });
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    await SystemChrome.setPreferredOrientations([
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+    if (!mounted) return;
+    _openFullscreenRoute(true);
+    _revealControls(focusPlay: true);
+  }
+
   Widget _channelPlaylist(List<_KMTvChannel> shown, bool tv) {
     if (shown.isEmpty) {
       return const Center(child: Text('Nenhum canal encontrado.',
@@ -6015,11 +6052,25 @@ Future<void> activateForTab() async {
         final current = _programme(channel);
         final selected = index == _selected;
         return Focus(
-          autofocus: i == 0,
+          focusNode: tv && i == 0 ? _firstChannelFocusNode : null,
+          autofocus: tv && i == 0,
+          onKeyEvent: (_, event) {
+            if (event is KeyDownEvent) {
+              if (_isRemoteSelectKey(event.logicalKey)) {
+                _playChannel(index, fullscreen: false);
+                return KeyEventResult.handled;
+              }
+              if (tv && event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                _tvPlayerFocusNode.requestFocus();
+                return KeyEventResult.handled;
+              }
+            }
+            return KeyEventResult.ignored;
+          },
           child: Builder(builder: (context) {
             final focused = Focus.of(context).hasFocus;
             return InkWell(
-              onTap: () => _playChannel(index, fullscreen: tv),
+              onTap: () => _playChannel(index, fullscreen: false),
               borderRadius: BorderRadius.circular(14),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 140),
@@ -6091,17 +6142,28 @@ Future<void> activateForTab() async {
     final controller = _player;
     final ready = controller?.value.isInitialized == true;
     final current = _programme(channel);
-    return Column(
+    return Focus(
+      focusNode: tv ? _tvPlayerFocusNode : null,
+      onKeyEvent: (_, event) {
+        if (event is KeyDownEvent) {
+          if (_isRemoteSelectKey(event.logicalKey)) {
+            _enterFullscreen();
+            return KeyEventResult.handled;
+          }
+          if (tv && event.logicalKey == LogicalKeyboardKey.arrowRight) {
+            _firstChannelFocusNode.requestFocus();
+            return KeyEventResult.handled;
+          }
+        }
+        return KeyEventResult.ignored;
+      },
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         InkWell(
           onTap: () async {
             if (tv) {
-              setState(() { _fullScreen = true; _controls = true; });
-              await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-              await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-              _openFullscreenRoute(true);
-              _revealControls(focusPlay: true);
+              await _enterFullscreen();
             } else if (ready) {
               if (controller!.value.isPlaying) { await controller.pause(); }
               else { await controller.play(); }
@@ -6169,19 +6231,14 @@ Future<void> activateForTab() async {
           ])),
           if (tv)
             TextButton.icon(
-              onPressed: () async {
-                setState(() { _fullScreen = true; _controls = true; });
-                await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-                await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-                _openFullscreenRoute(true);
-                _revealControls(focusPlay: true);
-              },
+              onPressed: _enterFullscreen,
               icon: const Icon(Icons.open_in_full_rounded, size: 16),
               label: const Text('Ecrã inteiro'),
               style: TextButton.styleFrom(foregroundColor: kBlueSoft),
             ),
         ]),
       ],
+    ),
     );
   }
 
@@ -6205,8 +6262,22 @@ Future<void> activateForTab() async {
         final progress = current == null ? 0.0 :
           ((now.toUtc().difference(current.start).inSeconds /
             current.stop.difference(current.start).inSeconds).clamp(0.0, 1.0));
-        return InkWell(
-          onTap: () => _playChannel(_channels.indexOf(channel), fullscreen: tv),
+        final channelIndex = _channels.indexOf(channel);
+        return Focus(
+          autofocus: i == 0,
+          onKeyEvent: (_, event) {
+            if (event is KeyDownEvent && _isRemoteSelectKey(event.logicalKey)) {
+              setState(() { _tvSection = 0; _showGuide = false; });
+              _playChannel(channelIndex, fullscreen: false);
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: InkWell(
+          onTap: () {
+            if (tv) setState(() { _tvSection = 0; _showGuide = false; });
+            _playChannel(channelIndex, fullscreen: false);
+          },
           borderRadius: BorderRadius.circular(15),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
@@ -6246,6 +6317,7 @@ Future<void> activateForTab() async {
               const Icon(Icons.play_circle_outline_rounded, color: Colors.white70, size: 25),
             ]),
           ),
+          ),
         );
       },
     );
@@ -6272,7 +6344,7 @@ Future<void> activateForTab() async {
           if (ready) { playing ? c!.pause() : c!.play(); }
           _revealControls(); return KeyEventResult.handled;
         }
-        if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack || key == LogicalKeyboardKey.browserBack) { _returnToChannels(); return KeyEventResult.handled; }
+        if (_isRemoteBackKey(key)) { _returnToChannels(); return KeyEventResult.handled; }
       }
       return KeyEventResult.ignored;
     }, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _revealControls, child: Stack(fit: StackFit.expand, children: [
