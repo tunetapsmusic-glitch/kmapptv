@@ -105,7 +105,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add pubspec.yaml
-          VERSION_TAG="v$(sed -n 's/^version: *\\([0-9.]*\\)+.*/\\1/p' pubspec.yaml)"
+          VERSION_TAG="v$(awk '/^version:/ { split($2, a, \"+\"); print a[1] }' pubspec.yaml)"
           if [ "$VERSION_TAG" = "v" ]; then
             echo "Não foi possível calcular a versão a partir de pubspec.yaml."
             exit 1
