@@ -51,7 +51,7 @@ jobs:
           required = ["KM_KEYSTORE_BASE64","KM_KEYSTORE_PASSWORD","KM_KEY_ALIAS","KM_KEY_PASSWORD","KM_RELEASES_TOKEN"]
           missing = [k for k in required if not os.environ.get(k)]
           if missing:
-              stop("Falta configurar a assinatura permanente nos GitHub Secrets: " + ", ".join(missing) + ". Nenhuma versão pública foi criada.")
+              stop("Faltam segredos de assinatura/publicação nos GitHub Secrets: " + ", ".join(missing) + ". Nenhuma versão pública foi criada.")
           req = urllib.request.Request(
               "https://api.github.com/repos/tunetapsmusic-glitch/KM-Releases/releases/latest",
               headers={"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"}
