@@ -2627,13 +2627,17 @@ class _HomeScreenState extends State<HomeScreen>
       // Pesquisar várias alternativas em vez de desistir após um único
       // vídeo: primeiro os resultados mais relevantes/oficiais, depois opções
       // adicionais com correspondência forte de artista e título.
-      final candidateIds = await _findMatchingVideoIds(track)
-          .timeout(const Duration(seconds: 45), onTimeout: () => <String>[]);
       final cachedId = track.youtubeVideoId;
-      final orderedIds = <String>[
-        if (cachedId != null && cachedId.isNotEmpty) cachedId,
-        ...candidateIds,
-      ].toSet().take(8).toList();
+      // Se já existe um ID guardado, experimentá-lo primeiro para arrancar
+      // rapidamente. Só pesquisar outras versões se esse vídeo falhar.
+      final orderedIds = <String>[];
+      if (cachedId != null && cachedId.isNotEmpty) {
+        orderedIds.add(cachedId);
+      } else {
+        orderedIds.addAll(await _findMatchingVideoIds(track)
+            .timeout(const Duration(seconds: 45), onTimeout: () => <String>[]));
+      }
+      var alternativesSearched = cachedId == null || cachedId.isEmpty;
       for (var candidateIndex = 0;
           candidateIndex < orderedIds.length && !started;
           candidateIndex++) {
@@ -2696,6 +2700,18 @@ class _HomeScreenState extends State<HomeScreen>
             _streamCacheAt.remove(track.youtubeVideoId);
           }
         }
+        }
+        // Se o ID guardado falhou, procurar agora alternativas distintas e
+        // continuar a tentativa sem voltar a mostrar erro ao utilizador.
+        if (!started && !alternativesSearched &&
+            candidateIndex == orderedIds.length - 1) {
+          alternativesSearched = true;
+          final alternatives = await _findMatchingVideoIds(track)
+              .timeout(const Duration(seconds: 45),
+                  onTimeout: () => <String>[]);
+          for (final id in alternatives) {
+            if (!orderedIds.contains(id)) orderedIds.add(id);
+          }
         }
       }
       if (!started && seq == _playSeq && mounted) {
