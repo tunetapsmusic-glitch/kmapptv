@@ -1522,9 +1522,27 @@ class _HomeScreenState extends State<HomeScreen>
       });
     }
     try {
+      // Usar a duração do vídeo efetivamente reproduzido, não a duração
+      // genérica da faixa no Deezer. Isto ajuda a escolher a edição certa.
+      var videoDurationSeconds = 0;
+      var videoId = track.youtubeVideoId;
+      if (videoId == null || videoId.isEmpty) {
+        await _resolveStreamUrl(track);
+        videoId = track.youtubeVideoId;
+      }
+      if (videoId != null && videoId.isNotEmpty) {
+        try {
+          final video = await _yt.videos.get(videoId)
+              .timeout(const Duration(seconds: 8));
+          videoDurationSeconds = video.duration?.inSeconds ?? 0;
+        } catch (_) {}
+      }
+
       final query = <String, String>{
         'artist_name': track.artist,
         'track_name': track.title,
+        if (videoDurationSeconds > 0)
+          'duration': videoDurationSeconds.toString(),
       };
       final response = await http.get(
         Uri.https('lrclib.net', '/api/get', query),
@@ -1539,8 +1557,12 @@ class _HomeScreenState extends State<HomeScreen>
         final decoded = json.decode(response.body);
         if (decoded is Map<String, dynamic>) lyricData = decoded;
       } else if (response.statusCode == 404) {
+        final searchQuery = <String, String>{
+          'artist_name': track.artist,
+          'track_name': track.title,
+        };
         final searchResponse = await http.get(
-          Uri.https('lrclib.net', '/api/search', query),
+          Uri.https('lrclib.net', '/api/search', searchQuery),
           headers: const {
             'Accept': 'application/json',
             'User-Agent': 'KM Music/1.0 (Android)',
@@ -1549,25 +1571,35 @@ class _HomeScreenState extends State<HomeScreen>
         if (searchResponse.statusCode == 200) {
           final results = json.decode(searchResponse.body);
           if (results is List) {
-            final normalizedTitle = track.title.toLowerCase().trim();
-            final normalizedArtist = track.artist.toLowerCase().trim();
-            final candidates = results.whereType<Map>().toList();
+            final candidates = results.whereType<Map>().where((candidate) =>
+              (candidate['syncedLyrics'] ?? '').toString().trim().isNotEmpty
+            ).toList();
+            int durationDistance(Map candidate) {
+              final candidateDuration = (candidate['duration'] as num?)?.toDouble();
+              if (candidateDuration == null || videoDurationSeconds <= 0) {
+                return 999999;
+              }
+              return (candidateDuration - videoDurationSeconds).abs().round();
+            }
             candidates.sort((a, b) {
+              final aDistance = durationDistance(a);
+              final bDistance = durationDistance(b);
+              if (aDistance != bDistance) return aDistance.compareTo(bDistance);
               final aScore =
-                  ((a['syncedLyrics'] as String?)?.isNotEmpty == true ? 4 : 0) +
-                  ((a['trackName'] ?? '').toString().toLowerCase().trim() == normalizedTitle ? 2 : 0) +
-                  ((a['artistName'] ?? '').toString().toLowerCase().trim() == normalizedArtist ? 2 : 0);
+                  ((a['trackName'] ?? '').toString().toLowerCase().trim() == track.title.toLowerCase().trim() ? 2 : 0) +
+                  ((a['artistName'] ?? '').toString().toLowerCase().trim() == track.artist.toLowerCase().trim() ? 2 : 0);
               final bScore =
-                  ((b['syncedLyrics'] as String?)?.isNotEmpty == true ? 4 : 0) +
-                  ((b['trackName'] ?? '').toString().toLowerCase().trim() == normalizedTitle ? 2 : 0) +
-                  ((b['artistName'] ?? '').toString().toLowerCase().trim() == normalizedArtist ? 2 : 0);
+                  ((b['trackName'] ?? '').toString().toLowerCase().trim() == track.title.toLowerCase().trim() ? 2 : 0) +
+                  ((b['artistName'] ?? '').toString().toLowerCase().trim() == track.artist.toLowerCase().trim() ? 2 : 0);
               return bScore.compareTo(aScore);
             });
             for (final candidate in candidates) {
-              if ((candidate['syncedLyrics'] ?? '').toString().trim().isNotEmpty) {
-                lyricData = Map<String, dynamic>.from(candidate);
-                break;
-              }
+              // Não apresentar uma letra sincronizada com outra edição/
+              // versão quando a duração do vídeo é claramente diferente.
+              final distance = durationDistance(candidate);
+              if (videoDurationSeconds > 0 && distance > 12) continue;
+              lyricData = Map<String, dynamic>.from(candidate);
+              break;
             }
           }
         }
@@ -1575,9 +1607,18 @@ class _HomeScreenState extends State<HomeScreen>
         throw Exception('LRCLIB indisponível (${response.statusCode}).');
       }
 
-      final lrc = (lyricData?['syncedLyrics'] ?? '').toString().trim();
+      if (lyricData == null) {
+        throw Exception('Não encontrei uma letra sincronizada compatível com a duração deste vídeo.');
+      }
+      final lrc = (lyricData['syncedLyrics'] ?? '').toString().trim();
       if (lrc.isEmpty) {
         throw Exception('Não foi encontrada letra sincronizada para esta música.');
+      }
+
+      final lyricDuration = (lyricData['duration'] as num?)?.toDouble();
+      if (videoDurationSeconds > 0 && lyricDuration != null &&
+          (lyricDuration - videoDurationSeconds).abs() > 12) {
+        throw Exception('A letra disponível pertence a outra versão do vídeo. Para evitar mostrar palavras fora do tempo, a KM não a vai apresentar.');
       }
 
       final lines = <_LyricLine>[];
@@ -2321,9 +2362,12 @@ class _HomeScreenState extends State<HomeScreen>
               stream.videoQuality.index <= yt.VideoQuality.high720.index)
           .toList()
         ..sortByVideoQuality();
-      final url = muxed.isNotEmpty
-          ? muxed.first.url.toString()
-          : (hlsStreams.isNotEmpty ? hlsStreams.first.url.toString() : '');
+      // Preferir HLS quando o YouTube disponibiliza uma playlist adaptativa:
+      // o leitor pode ajustar a qualidade à largura de banda e reduzir paragens.
+      // Se não existir HLS compatível, usar o stream muxed progressivo até 720p.
+      final url = hlsStreams.isNotEmpty
+          ? hlsStreams.first.url.toString()
+          : (muxed.isNotEmpty ? muxed.first.url.toString() : '');
       if (url.isEmpty) return null;
       _streamCache[vid] = url;
       _streamCacheAt[vid] = DateTime.now();
