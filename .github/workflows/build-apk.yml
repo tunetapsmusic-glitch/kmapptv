@@ -2,7 +2,7 @@ name: KM - Build privado de testes
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "music-only-recovery"]
   workflow_dispatch:
 
 permissions:
