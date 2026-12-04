@@ -4968,9 +4968,10 @@ class _HomeScreenState extends State<HomeScreen>
                         ? const Center(
                             child: CircularProgressIndicator(
                                 color: kBluePrimary))
-                        : _tab == 3
-                            ? const KMTvScreen(embedded: true)
-                            : Center(
+                        : IndexedStack(
+                            index: _tab == 3 ? 1 : 0,
+                            children: [
+                              Center(
                             child: ConstrainedBox(
                               constraints: const BoxConstraints(maxWidth: 1280),
                               child: (_cur != null && !_minimized)
@@ -5125,6 +5126,8 @@ class _HomeScreenState extends State<HomeScreen>
                                     ),
                             ),
                           ),
+                              const KMTvScreen(embedded: true),
+                            ]),
                   ),
                   if (_cur != null && _minimized)
                     ConstrainedBox(
@@ -5291,7 +5294,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
         }
       }
       // Prioridade editorial: primeiro o grupo TVI, depois RTP.
-      // CNN Portugal e Media Livre só entram se a própria fonte M3U fornecer
+      // CNN Portugal só entra se a própria fonte M3U fornecer
       // uma transmissão que passe a validação técnica abaixo.
       int priority(_KMTvChannel channel) {
         final n = channel.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
@@ -5656,7 +5659,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
     try {
       final opened = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
       if (!opened && mounted) {
-        setState(() => _message = 'Não foi possível abrir o serviço oficial. Verifica a ligação à internet e tenta novamente.');
+        setState(() => _message = 'Não foi possível abrir a transmissão. Verifica a ligação à internet e tenta novamente.');
       }
     } catch (_) {
       if (mounted) setState(() => _message = 'Não foi possível abrir o serviço oficial. Verifica a ligação à internet e tenta novamente.');
@@ -5855,129 +5858,6 @@ class _KMTvScreenState extends State<KMTvScreen> {
                     ),
         ),
       ],
-    );
-  }
-
-  bool _isMediaLivreChannel(_KMTvChannel channel) {
-    final name = channel.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-    return name == 'cmtv' || name == 'cmtvhd' || name == 'now' ||
-      name == 'nowcanal' || name == 'nowhd' ||
-      channel.group.toLowerCase().contains('media livre');
-  }
-
-  Future<void> _openMediaLivrePage(String url) async {
-    try {
-      final opened = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-      if (!opened && mounted) {
-        setState(() => _message = 'Não foi possível abrir o conteúdo oficial. Tenta novamente mais tarde.');
-      }
-    } catch (_) {
-      if (mounted) setState(() => _message = 'Não foi possível abrir o conteúdo oficial. Tenta novamente mais tarde.');
-    }
-  }
-
-  Widget _mediaLivreContents(bool tv) {
-    final cards = <({String title, String subtitle, String url, IconData icon})>[
-      (title: 'CMTV', subtitle: 'Notícias, reportagens, entrevistas e programas do canal',
-        url: 'https://www.cm-tv.pt/', icon: Icons.live_tv_rounded),
-      (title: 'NOW', subtitle: 'Notícias, atualidade, vídeos e conteúdos do canal',
-        url: 'https://www.nowcanal.pt/', icon: Icons.play_circle_outline_rounded),
-      (title: 'Correio da Manhã', subtitle: 'Últimas notícias, vídeos e reportagens',
-        url: 'https://www.cmjornal.pt/', icon: Icons.newspaper_rounded),
-      (title: 'Media Livre', subtitle: 'Portal do grupo e respetivas marcas',
-        url: 'https://www.medialivre.pt/', icon: Icons.language_rounded),
-    ];
-    return ListView(
-      padding: EdgeInsets.fromLTRB(tv ? 30 : 4, 8, tv ? 30 : 4, 24),
-      children: [
-        Text('MEDIA LIVRE', style: TextStyle(color: Colors.white,
-          fontSize: tv ? 20 : 17, fontWeight: FontWeight.w900, letterSpacing: 1)),
-        const SizedBox(height: 5),
-        const Text('Canais, programação e conteúdos oficiais do grupo.',
-          style: TextStyle(color: Colors.white54, fontSize: 11)),
-        const SizedBox(height: 16),
-        ...cards.map((card) => Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: _mediaLivreContentCard(card.title, card.subtitle, card.url, card.icon, tv),
-        )),
-        const SizedBox(height: 8),
-        const Text('CANAIS DISPONÍVEIS NA LISTA DE EMISSÃO',
-          style: TextStyle(color: Colors.white70, fontSize: 10,
-            fontWeight: FontWeight.w900, letterSpacing: 0.8)),
-        const SizedBox(height: 8),
-        ..._channels.where(_isMediaLivreChannel).map((channel) {
-          final index = _channels.indexOf(channel);
-          final current = _programme(channel);
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: InkWell(
-              onTap: () => _playChannel(index, fullscreen: tv),
-              borderRadius: BorderRadius.circular(14),
-              child: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: index == _selected ? kBluePrimary.withOpacity(0.16) : Colors.white.withOpacity(0.05),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: index == _selected ? kBluePrimary.withOpacity(0.7) : Colors.white12),
-                ),
-                child: Row(children: [
-                  const Icon(Icons.live_tv_rounded, color: kBlueSoft, size: 24),
-                  const SizedBox(width: 12),
-                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(channel.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 3),
-                    Text(current?.title ?? 'Programação via guia EPG, quando disponível',
-                      maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white54, fontSize: 10)),
-                  ])),
-                  const Icon(Icons.play_arrow_rounded, color: Colors.white70),
-                ]),
-              ),
-            ),
-          );
-        }),
-        if (_channels.where(_isMediaLivreChannel).isEmpty)
-          const Text('A M3U atual não devolveu streams CMTV/NOW. Os acessos oficiais acima continuam disponíveis.',
-            style: TextStyle(color: Colors.white54, fontSize: 11, height: 1.4)),
-      ],
-    );
-  }
-
-  Widget _mediaLivreContentCard(String title, String subtitle, String url, IconData icon, bool tv) {
-    return Focus(
-      child: Builder(builder: (context) {
-        final focused = Focus.of(context).hasFocus;
-        return InkWell(
-          onTap: () => _openMediaLivrePage(url),
-          borderRadius: BorderRadius.circular(15),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            padding: EdgeInsets.all(tv ? 16 : 13),
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(focused ? 0.10 : 0.055),
-              borderRadius: BorderRadius.circular(15),
-              border: Border.all(color: focused ? kBlueSoft : Colors.white12,
-                width: focused ? 2 : 1),
-            ),
-            child: Row(children: [
-              Container(
-                width: tv ? 54 : 46, height: tv ? 54 : 46,
-                decoration: BoxDecoration(color: kBluePrimary.withOpacity(0.15),
-                  borderRadius: BorderRadius.circular(12)),
-                child: Icon(icon, color: kBlueSoft, size: tv ? 26 : 23),
-              ),
-              const SizedBox(width: 12),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(title, style: TextStyle(color: Colors.white,
-                  fontSize: tv ? 15 : 14, fontWeight: FontWeight.w900)),
-                const SizedBox(height: 4),
-                Text(subtitle, style: const TextStyle(color: Colors.white60, fontSize: 10)),
-              ])),
-              const Icon(Icons.open_in_new_rounded, color: Colors.white54, size: 18),
-            ]),
-          ),
-        );
-      }),
     );
   }
 
