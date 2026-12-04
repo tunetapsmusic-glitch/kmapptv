@@ -5300,21 +5300,14 @@ Future<void> activateForTab() async {
       final controller = _player!;
       if (controller.value.isInitialized) {
         if (!controller.value.isPlaying) await controller.play();
-        final tvDevice = MediaQuery.of(context).size.width > 700;
-        if (tvDevice && !_fullScreen) {
-          setState(() { _fullScreen = true; _controls = true; });
-          _openFullscreenRoute(true);
-          await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-          await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-          _revealControls(focusPlay: true);
-        }
+        // Ao abrir a aba TV, manter sempre a pré-visualização na página.
         if (mounted) setState(() {});
         widget.onStateChanged?.call();
         return;
       }
     }
     final preferred = _preferredChannelIndex();
-    await _playChannel(preferred, fullscreen: true);
+    await _playChannel(preferred, fullscreen: false);
   }
   Widget buildSharedMiniPlayer(bool tv) {
     final channel = _channels[_selected];
@@ -5761,14 +5754,14 @@ Future<void> activateForTab() async {
     });
   }
 
-  Future<void> _playChannel(int index, {bool fullscreen = true}) async {
+  Future<void> _playChannel(int index, {bool fullscreen = false}) async {
     if (index < 0 || index >= _channels.length) return;
     final failedChannel = _channels[index];
     widget.onPlaybackStarted?.call();
     final previous = _player;
     final isTvDevice = MediaQuery.of(context).size.width > 700;
     final useFullscreen = fullscreen && isTvDevice;
-    setState(() { _selected = index; _fullScreen = useFullscreen; _starting = true; _controls = true; _message = null; });
+    setState(() { _selected = index; _fullScreen = useFullscreen; _starting = true; _controls = false; _message = null; });
     widget.onStateChanged?.call();
     if (useFullscreen) {
       _openFullscreenRoute(true);
@@ -5787,7 +5780,7 @@ Future<void> activateForTab() async {
       await controller.play();
       if (!mounted) return;
       setState(() => _starting = false); widget.onStateChanged?.call();
-      if (useFullscreen) { _revealControls(focusPlay: true); } else { _scheduleHide(); }
+      if (useFullscreen) { _controls = false; }
     } catch (_) {
       if (_player == controller) _player = null;
       await controller.dispose();
@@ -6019,7 +6012,7 @@ Future<void> activateForTab() async {
           child: Builder(builder: (context) {
             final focused = Focus.of(context).hasFocus;
             return InkWell(
-              onTap: () => _playChannel(index, fullscreen: tv),
+              onTap: () => _playChannel(index, fullscreen: false),
               borderRadius: BorderRadius.circular(14),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 140),
@@ -6094,14 +6087,16 @@ Future<void> activateForTab() async {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkWell(
+        Focus(
+          autofocus: tv,
+          child: InkWell(
           onTap: () async {
             if (tv) {
-              setState(() { _fullScreen = true; _controls = true; });
+              if (!ready) return;
+              setState(() { _fullScreen = true; _controls = false; });
               await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
               await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
               _openFullscreenRoute(true);
-              _revealControls(focusPlay: true);
             } else if (ready) {
               if (controller!.value.isPlaying) { await controller.pause(); }
               else { await controller.play(); }
@@ -6148,14 +6143,9 @@ Future<void> activateForTab() async {
                   ),
                 ),
                 if (tv) const Center(child: Icon(Icons.fullscreen_rounded, color: Colors.white70, size: 34)),
-                if (tv) const Positioned(
-                  left: 14, right: 14, bottom: 12,
-                  child: Text('Selecionar para ver em ecrã inteiro', textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700,
-                      shadows: [Shadow(color: Colors.black, blurRadius: 8)])),
-                ),
               ]),
             ),
+          ),
           ),
         ),
         const SizedBox(height: 9),
@@ -6168,18 +6158,7 @@ Future<void> activateForTab() async {
               style: const TextStyle(color: Colors.white60, fontSize: 10)),
           ])),
           if (tv)
-            TextButton.icon(
-              onPressed: () async {
-                setState(() { _fullScreen = true; _controls = true; });
-                await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-                await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-                _openFullscreenRoute(true);
-                _revealControls(focusPlay: true);
-              },
-              icon: const Icon(Icons.open_in_full_rounded, size: 16),
-              label: const Text('Ecrã inteiro'),
-              style: TextButton.styleFrom(foregroundColor: kBlueSoft),
-            ),
+            const Icon(Icons.fullscreen_rounded, color: Colors.white54, size: 20),
         ]),
       ],
     );
@@ -6206,7 +6185,7 @@ Future<void> activateForTab() async {
           ((now.toUtc().difference(current.start).inSeconds /
             current.stop.difference(current.start).inSeconds).clamp(0.0, 1.0));
         return InkWell(
-          onTap: () => _playChannel(_channels.indexOf(channel), fullscreen: tv),
+          onTap: () => _playChannel(_channels.indexOf(channel), fullscreen: false),
           borderRadius: BorderRadius.circular(15),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
@@ -6253,7 +6232,40 @@ Future<void> activateForTab() async {
 
   Widget _playerView(bool tv) {
     final channel = _channels[_selected]; final c = _player;
-    final ready = c?.value.isInitialized == true; final playing = ready && c!.value.isPlaying;
+    final ready = c?.value.isInitialized == true;
+    if (tv) {
+      // No ecrã inteiro da Android TV mostramos exclusivamente a emissão.
+      // O botão Voltar fecha esta rota sem parar o controlador de vídeo.
+      return Focus(
+        autofocus: true,
+        onKeyEvent: (_, event) {
+          if (event is KeyDownEvent &&
+              (event.logicalKey == LogicalKeyboardKey.escape ||
+               event.logicalKey == LogicalKeyboardKey.goBack ||
+               event.logicalKey == LogicalKeyboardKey.browserBack)) {
+            _returnToChannels();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: ColoredBox(
+          color: Colors.black,
+          child: SizedBox.expand(
+            child: ready
+                ? FittedBox(
+                    fit: BoxFit.contain,
+                    child: SizedBox(
+                      width: c!.value.size.width,
+                      height: c.value.size.height,
+                      child: VideoPlayer(c),
+                    ),
+                  )
+                : const SizedBox.expand(),
+          ),
+        ),
+      );
+    }
+    final playing = ready && c!.value.isPlaying;
     final current = _programme(channel); final upcoming = _programme(channel, next: true);
     return Focus(autofocus: true, onKeyEvent: (_, event) {
       if (event is KeyDownEvent) {
