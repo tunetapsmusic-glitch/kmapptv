@@ -1783,17 +1783,34 @@ class _HomeScreenState extends State<HomeScreen>
       }
 
       if (lyricData == null) {
-        throw Exception('Não encontrei uma letra sincronizada compatível com a duração deste vídeo.');
+        throw Exception('Não encontrei uma letra sincronizada compatível com este vídeo.');
       }
+
+      // Fail closed: só mostrar letras quando a versão e a duração do vídeo
+      // correspondem de forma muito próxima à faixa catalogada.
+      String normaliseMatch(String value) => value
+          .toLowerCase()
+          .replaceAll(RegExp(r'[^a-z0-9 ]'), ' ')
+          .replaceAll(RegExp(r'\\s+'), ' ')
+          .trim();
+      if (videoDurationSeconds <= 0) {
+        throw Exception('Não foi possível confirmar a duração do vídeo.');
+      }
+      final lyricTitle = (lyricData['trackName'] ?? '').toString();
+      final lyricArtist = (lyricData['artistName'] ?? '').toString();
+      if (normaliseMatch(lyricTitle) != normaliseMatch(track.title) ||
+          normaliseMatch(lyricArtist) != normaliseMatch(track.artist)) {
+        throw Exception('A letra não corresponde exatamente à música reproduzida.');
+      }
+      final lyricDuration = (lyricData['duration'] as num?)?.toDouble();
+      if (lyricDuration == null ||
+          (lyricDuration - videoDurationSeconds).abs() > 3) {
+        throw Exception('A sincronização desta versão não é suficientemente fiável.');
+      }
+
       final lrc = (lyricData['syncedLyrics'] ?? '').toString().trim();
       if (lrc.isEmpty) {
         throw Exception('Não foi encontrada letra sincronizada para esta música.');
-      }
-
-      final lyricDuration = (lyricData['duration'] as num?)?.toDouble();
-      if (videoDurationSeconds > 0 && lyricDuration != null &&
-          (lyricDuration - videoDurationSeconds).abs() > 12) {
-        throw Exception('A letra disponível pertence a outra versão do vídeo. Para evitar mostrar palavras fora do tempo, a KM não a vai apresentar.');
       }
 
       final lines = <_LyricLine>[];
@@ -1828,8 +1845,13 @@ class _HomeScreenState extends State<HomeScreen>
     } catch (e) {
       if (!mounted || _cur?.favKey != track.favKey) return;
       setState(() {
+        // Se a correspondência falhar, esconder totalmente as letras.
+        // Não deixar um painel vazio ou uma letra potencialmente dessincronizada.
+        _lyricsEnabled = false;
         _lyricsLoading = false;
-        _lyricsError = e.toString().replaceFirst('Exception: ', '');
+        _lyricsError = null;
+        _syncedLyrics.clear();
+        _activeLyricIndex = -1;
       });
     }
   }
@@ -4039,58 +4061,78 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                 ),
         
-      if (_lyricsEnabled && ready)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: AnimatedOpacity(
-                      opacity: _lyricsLoading || _syncedLyrics.isNotEmpty || _lyricsError != null ? 1 : 0,
-                      duration: const Duration(milliseconds: 420),
-                      child: Container(
-                        padding: const EdgeInsets.fromLTRB(24, 22, 24, 54),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter, end: Alignment.bottomCenter,
-                            colors: [Colors.black.withOpacity(0.28), Colors.black.withOpacity(0.42), Colors.black.withOpacity(0.82)],
-                            stops: const [0, 0.52, 1],
+      if (_lyricsEnabled && ready && _activeLyricIndex >= 0 &&
+          _syncedLyrics.isNotEmpty)
+        Positioned.fill(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                opacity: 1,
+                duration: const Duration(milliseconds: 260),
+                child: Container(
+                  width: double.infinity,
+                  height: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 58),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.black.withOpacity(0.12),
+                        Colors.black.withOpacity(0.34),
+                        Colors.black.withOpacity(0.78),
+                      ],
+                      stops: const [0, 0.48, 1],
+                    ),
+                  ),
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: constraints.maxWidth * 0.92,
+                        maxHeight: constraints.maxHeight * 0.42,
+                      ),
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 300),
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        transitionBuilder: (child, animation) =>
+                            FadeTransition(opacity: animation, child: child),
+                        child: Container(
+                          key: ValueKey<int>(_activeLyricIndex),
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withOpacity(0.30),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Text(
+                            _syncedLyrics[_activeLyricIndex].text,
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            softWrap: true,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: tv ? 26 : 22,
+                              height: 1.16,
+                              fontWeight: FontWeight.w800,
+                              shadows: const [
+                                Shadow(color: Colors.black, blurRadius: 4),
+                              ],
+                            ),
                           ),
                         ),
-                        child: Column(children: [
-                          Align(alignment: Alignment.topRight, child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(color: Colors.black.withOpacity(0.48), borderRadius: BorderRadius.circular(20)),
-                            child: const Text('LRCLIB', style: TextStyle(color: Colors.white70, fontSize: 8, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
-                          )),
-                          const Spacer(),
-                          if (_lyricsLoading)
-                            const CircularProgressIndicator(color: kBlueSoft)
-                          else if (_lyricsError != null)
-                            Text(_lyricsError!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600))
-                          else if (_syncedLyrics.isNotEmpty)
-                            AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 360),
-                              switchInCurve: Curves.easeOutCubic, switchOutCurve: Curves.easeInCubic,
-                              transitionBuilder: (child, animation) => FadeTransition(opacity: animation,
-                                child: SlideTransition(position: Tween<Offset>(begin: const Offset(0, 0.12), end: Offset.zero).animate(animation), child: child)),
-                              child: Column(key: ValueKey<int>(_activeLyricIndex), mainAxisSize: MainAxisSize.min, children: [
-                                if (_activeLyricIndex > 0)
-                                  Padding(padding: const EdgeInsets.only(bottom: 5), child: Text(_syncedLyrics[_activeLyricIndex - 1].text,
-                                    textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(color: Colors.white.withOpacity(0.42), fontSize: 11, fontWeight: FontWeight.w500))),
-                                Text(_activeLyricIndex >= 0 ? _syncedLyrics[_activeLyricIndex].text : _syncedLyrics.first.text,
-                                  textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: Colors.white, fontSize: 19, height: 1.18, fontWeight: FontWeight.w700, shadows: [Shadow(color: Color(0x8C000000), blurRadius: 2)])),
-                                if (_activeLyricIndex + 1 < _syncedLyrics.length)
-                                  Padding(padding: const EdgeInsets.only(top: 5), child: Text(_syncedLyrics[_activeLyricIndex + 1].text,
-                                    textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(color: Colors.white.withOpacity(0.42), fontSize: 11, fontWeight: FontWeight.w500))),
-                              ]),
-                            ),
-                          const Spacer(),
-                        ]),
                       ),
                     ),
                   ),
                 ),
+              ),
+            ),
+          ),
+        ),
       if (_playerControlsVisible && ready)
                 Positioned(
                   left: 8,
