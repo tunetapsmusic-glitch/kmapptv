@@ -3994,52 +3994,111 @@ class _HomeScreenState extends State<HomeScreen>
             fit: StackFit.expand,
             children: [
               Container(color: Colors.black),
-              if (_loadingPlayer || !ready)
-                const Center(child: CircularProgressIndicator(color: kBluePrimary))
-              else
-                Focus(
-                  focusNode: _videoFocusNode,
-                  autofocus: horizontal,
-                  onKeyEvent: (_, event) {
-                    if (event is KeyDownEvent &&
-                        (event.logicalKey == LogicalKeyboardKey.select ||
-                         event.logicalKey == LogicalKeyboardKey.enter ||
-                         event.logicalKey == LogicalKeyboardKey.numpadEnter ||
-                         event.logicalKey == LogicalKeyboardKey.gameButtonA ||
-                         event.logicalKey == LogicalKeyboardKey.space)) {
-                      setState(() => _playerControlsVisible = true);
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (mounted && _playerControlsVisible) {
-                          _playerControlsFocusNode.requestFocus();
-                        }
-                      });
-                      return KeyEventResult.handled;
-                    }
-                    return KeyEventResult.ignored;
-                  },
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => setState(() =>
-                        _playerControlsVisible = !_playerControlsVisible),
-                    child: FittedBox(
-                      fit: BoxFit.cover,
-                      clipBehavior: Clip.hardEdge,
-                      child: ImageFiltered(
-                        imageFilter: ImageFilter.blur(
-                          sigmaX: _lyricsEnabled ? 2.6 : 0,
-                          sigmaY: _lyricsEnabled ? 2.6 : 0,
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 520),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, animation) =>
+                    FadeTransition(opacity: animation, child: child),
+                child: ready
+                    ? Focus(
+                        key: const ValueKey<String>('km-youtube-video'),
+                        focusNode: _videoFocusNode,
+                        autofocus: horizontal,
+                        onKeyEvent: (_, event) {
+                          if (event is KeyDownEvent &&
+                              (event.logicalKey == LogicalKeyboardKey.select ||
+                               event.logicalKey == LogicalKeyboardKey.enter ||
+                               event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+                               event.logicalKey == LogicalKeyboardKey.gameButtonA ||
+                               event.logicalKey == LogicalKeyboardKey.space)) {
+                            setState(() => _playerControlsVisible = true);
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (mounted && _playerControlsVisible) {
+                                _playerControlsFocusNode.requestFocus();
+                              }
+                            });
+                            return KeyEventResult.handled;
+                          }
+                          return KeyEventResult.ignored;
+                        },
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => setState(() =>
+                              _playerControlsVisible = !_playerControlsVisible),
+                          child: FittedBox(
+                            fit: BoxFit.cover,
+                            clipBehavior: Clip.hardEdge,
+                            child: ImageFiltered(
+                              imageFilter: ImageFilter.blur(
+                                sigmaX: _lyricsEnabled ? 2.6 : 0,
+                                sigmaY: _lyricsEnabled ? 2.6 : 0,
+                              ),
+                              child: SizedBox(
+                                width: constraints.maxWidth,
+                                height: constraints.maxWidth /
+                                    (_vc!.value.aspectRatio > 0
+                                        ? _vc!.value.aspectRatio : 16 / 9),
+                                child: VideoPlayer(_vc!),
+                              ),
+                            ),
+                          ),
                         ),
-                        child: SizedBox(
-                          width: constraints.maxWidth,
-                          height: constraints.maxWidth /
-                              (_vc!.value.aspectRatio > 0
-                                  ? _vc!.value.aspectRatio : 16 / 9),
-                          child: VideoPlayer(_vc!),
-                        ),
+                      )
+                    : Stack(
+                        key: const ValueKey<String>('km-track-cover-loading'),
+                        fit: StackFit.expand,
+                        children: [
+                          CachedNetworkImage(
+                            imageUrl: t.coverUrl,
+                            fit: BoxFit.cover,
+                            fadeInDuration: const Duration(milliseconds: 180),
+                            placeholder: (_, __) => Container(
+                              color: const Color(0xFF090306),
+                              child: const Center(
+                                child: Icon(Icons.music_note_rounded,
+                                    color: kBlueSoft, size: 42),
+                              ),
+                            ),
+                            errorWidget: (_, __, ___) => Container(
+                              color: const Color(0xFF090306),
+                              child: const Center(
+                                child: Icon(Icons.music_note_rounded,
+                                    color: kBlueSoft, size: 42),
+                              ),
+                            ),
+                          ),
+                          Positioned.fill(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Colors.black.withOpacity(0.08),
+                                    Colors.black.withOpacity(0.28),
+                                    Colors.black.withOpacity(0.62),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (_loadingPlayer)
+                            const Positioned(
+                              right: 14,
+                              bottom: 14,
+                              child: SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.2,
+                                  color: kBluePrimary,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
-                    ),
-                  ),
-                ),
+              ),
               if (_lyricsEnabled && ready)
                 Positioned.fill(
                   child: IgnorePointer(
@@ -4116,7 +4175,7 @@ class _HomeScreenState extends State<HomeScreen>
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: Colors.white,
-                              fontSize: tv ? 26 : 22,
+                              fontSize: horizontal ? 26 : 22,
                               height: 1.16,
                               fontWeight: FontWeight.w800,
                               shadows: const [
