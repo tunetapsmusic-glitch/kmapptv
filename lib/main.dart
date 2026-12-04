@@ -5523,17 +5523,29 @@ class _KMTvScreenState extends State<KMTvScreen> {
       if (mounted) setState(() { _starting = false; _message = 'Não foi possível iniciar esta transmissão. O canal pode estar temporariamente indisponível ou usar um formato não suportado.'; });
     }
   }
+  String _officialServiceUrl(_KMTvChannel channel) {
+    final name = channel.name.toLowerCase().trim();
+    if (name.contains('sic')) return 'https://opto.sic.pt/';
+    if (name.contains('tvi')) return 'https://tvi.iol.pt/direto';
+    if (name.contains('rtp')) {
+      if (RegExp(r'rtp\\s*2').hasMatch(name)) return 'https://www.rtp.pt/play/direto/rtp2';
+      if (RegExp(r'rtp\\s*3').hasMatch(name)) return 'https://www.rtp.pt/play/direto/rtp3';
+      return 'https://www.rtp.pt/play/direto/rtp1';
+    }
+    return 'https://www.rtp.pt/play/';
+  }
+
   Future<void> _openOfficialService() async {
-    final name = _selected >= 0 && _selected < _channels.length
-      ? _channels[_selected].name.toLowerCase() : '';
-    final url = name.contains('sic')
-      ? 'https://opto.sic.pt/'
-      : name.contains('tvi')
-        ? 'https://tvi.iol.pt/'
-        : 'https://www.rtp.pt/play/';
+    if (_selected < 0 || _selected >= _channels.length) return;
+    final url = _officialServiceUrl(_channels[_selected]);
     try {
-      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-    } catch (_) {}
+      final opened = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      if (!opened && mounted) {
+        setState(() => _message = 'Não foi possível abrir o serviço oficial. Verifica a ligação à internet e tenta novamente.');
+      }
+    } catch (_) {
+      if (mounted) setState(() => _message = 'Não foi possível abrir o serviço oficial. Verifica a ligação à internet e tenta novamente.');
+    }
   }
 
   Future<void> _returnToChannels() async {
@@ -5954,7 +5966,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
             TextButton.icon(
               onPressed: _openOfficialService,
               icon: const Icon(Icons.open_in_new_rounded, size: 16),
-              label: const Text('Abrir serviço oficial do canal'),
+              label: const Text('Ver no serviço oficial'),
               style: TextButton.styleFrom(foregroundColor: kBluePrimary),
             ),
           ]),
