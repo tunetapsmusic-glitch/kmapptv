@@ -5447,7 +5447,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
           return b.key.length.compareTo(a.key.length);
         });
       final sicId = matches.isEmpty ? '' : matches.first.value;
-      if (sicId.isEmpty) continue;
+      if (sicId.isEmpty) return;
       try {
         final uri = Uri.https('opto.sic.pt', '/api/v1/content/epg', {
           'startDate': '$startEpoch',
