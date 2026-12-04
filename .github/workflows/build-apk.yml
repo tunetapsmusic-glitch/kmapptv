@@ -168,7 +168,9 @@ jobs:
         run: flutter pub get
 
       - name: Build release APK
-        run: flutter build apk --release
+        env:
+          MUSIXMATCH_KEY: ${{ secrets.MUSIXMATCH_KEY }}
+        run: flutter build apk --release --dart-define=MUSIXMATCH_KEY="$MUSIXMATCH_KEY"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
