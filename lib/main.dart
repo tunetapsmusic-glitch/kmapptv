@@ -5202,6 +5202,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
   bool _loading = true, _starting = false, _fullScreen = false, _controls = true;
   bool _playerRouteOpen = false;
   bool _showGuide = false, _muted = false;
+  int _tvSection = 0;
   String? _message;
   String _filter = '';
   Timer? _hideTimer;
@@ -5228,10 +5229,11 @@ class _KMTvScreenState extends State<KMTvScreen> {
     final portugueseDomain = id.endsWith('.pt') || u.contains('.pt/');
     final nationalChannels = RegExp(
       r'^(rtp\s*[123]|rtp\s*\w*|sic(\s*\w+)?|tvi(\s*\w+)?|cm(tv)?|cmtv|'
-      r'canal\s*11|porto\s*canal|artv|parlamento|cnn\s*(portugal|pt))$',
+      r'canal\s*11|porto\s*canal|artv|parlamento|cnn\s*(portugal|pt)|now|now\s*canal)$',
     ).hasMatch(n);
     final cnnPortugal = RegExp(r'^cnn\s*(portugal|pt)$').hasMatch(n);
-    return portugueseGroup || portugueseDomain || nationalChannels || cnnPortugal;
+    final mediaLivreChannel = RegExp(r'^(cmtv|cm\s*tv|now|now\s*canal)$').hasMatch(n);
+    return portugueseGroup || portugueseDomain || nationalChannels || cnnPortugal || mediaLivreChannel;
   }
 
   Future<void> _loadChannels() async {
@@ -5644,15 +5646,18 @@ class _KMTvScreenState extends State<KMTvScreen> {
   }
 
   Widget _channelMenu(bool tv) {
-    final shown = _channels.where((c) =>
+    final allMatching = _channels.where((c) =>
       '${c.name} ${c.group}'.toLowerCase().contains(_filter.toLowerCase())).toList();
+    final shown = _tvSection == 2
+      ? allMatching.where(_isMediaLivreChannel).toList()
+      : allMatching;
     final now = DateTime.now();
     Widget tab(String label, IconData icon, bool active, VoidCallback onTap) =>
       _TvPill(label: label, icon: icon, active: active, onTap: onTap);
 
     final hasPlayer = _player != null && _selected >= 0 && _selected < _channels.length;
     final playlist = _channelPlaylist(shown, tv);
-    final guide = _showGuide ? _guideView(shown, tv, now) : null;
+    final guide = _tvSection == 1 ? _guideView(allMatching, tv, now) : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -5686,20 +5691,30 @@ class _KMTvScreenState extends State<KMTvScreen> {
         ),
         Padding(
           padding: EdgeInsets.fromLTRB(tv ? 30 : 4, 0, tv ? 30 : 4, 10),
-          child: Row(children: [
-            tab('Canais', Icons.live_tv_rounded, !_showGuide,
-              () => setState(() => _showGuide = false)),
-            const SizedBox(width: 8),
-            tab('Guia TV', Icons.calendar_month_rounded, _showGuide,
-              () => setState(() => _showGuide = true)),
-            const Spacer(),
-            if (!_loading && _programmes.isNotEmpty)
-              const Row(children: [
-                Icon(Icons.circle, color: Color(0xFFE50935), size: 7),
-                SizedBox(width: 5),
-                Text('EPG disponível', style: TextStyle(color: Colors.white54, fontSize: 10)),
-              ]),
-          ]),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              tab('Em direto', Icons.live_tv_rounded, _tvSection == 0,
+                () => setState(() { _tvSection = 0; _showGuide = false; })),
+              const SizedBox(width: 7),
+              tab('Programação', Icons.calendar_month_rounded, _tvSection == 1,
+                () => setState(() { _tvSection = 1; _showGuide = true; })),
+              const SizedBox(width: 7),
+              tab('Media Livre', Icons.newspaper_rounded, _tvSection == 2,
+                () => setState(() { _tvSection = 2; _showGuide = false; })),
+              const SizedBox(width: 7),
+              tab('Conteúdos', Icons.play_circle_outline_rounded, _tvSection == 3,
+                () => setState(() { _tvSection = 3; _showGuide = false; })),
+              if (!_loading && _programmes.isNotEmpty) ...[
+                const SizedBox(width: 12),
+                const Row(children: [
+                  Icon(Icons.circle, color: Color(0xFFE50935), size: 7),
+                  SizedBox(width: 5),
+                  Text('EPG disponível', style: TextStyle(color: Colors.white54, fontSize: 10)),
+                ]),
+              ],
+            ]),
+          ),
         ),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: tv ? 30 : 4),
@@ -5739,10 +5754,12 @@ class _KMTvScreenState extends State<KMTvScreen> {
                       icon: const Icon(Icons.refresh_rounded), label: const Text('Tentar novamente')),
                   ]),
                 ))
-              : guide != null
-                ? guide
-                : tv
-                  ? Padding(
+              : _tvSection == 3
+                ? _mediaLivreContents(tv)
+                : guide != null
+                  ? guide
+                  : tv
+                    ? Padding(
                       padding: const EdgeInsets.fromLTRB(30, 2, 30, 22),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -5774,7 +5791,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
                         ],
                       ),
                     )
-                  : Column(
+                    : Column(
                       children: [
                         if (hasPlayer)
                           Padding(
@@ -5786,6 +5803,129 @@ class _KMTvScreenState extends State<KMTvScreen> {
                     ),
         ),
       ],
+    );
+  }
+
+  bool _isMediaLivreChannel(_KMTvChannel channel) {
+    final name = channel.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    return name == 'cmtv' || name == 'cmtvhd' || name == 'now' ||
+      name == 'nowcanal' || name == 'nowhd' ||
+      channel.group.toLowerCase().contains('media livre');
+  }
+
+  Future<void> _openMediaLivrePage(String url) async {
+    try {
+      final opened = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      if (!opened && mounted) {
+        setState(() => _message = 'Não foi possível abrir o conteúdo oficial. Tenta novamente mais tarde.');
+      }
+    } catch (_) {
+      if (mounted) setState(() => _message = 'Não foi possível abrir o conteúdo oficial. Tenta novamente mais tarde.');
+    }
+  }
+
+  Widget _mediaLivreContents(bool tv) {
+    final cards = <({String title, String subtitle, String url, IconData icon})>[
+      (title: 'CMTV', subtitle: 'Notícias, reportagens, entrevistas e programas do canal',
+        url: 'https://www.cm-tv.pt/', icon: Icons.live_tv_rounded),
+      (title: 'NOW', subtitle: 'Notícias, atualidade, vídeos e conteúdos do canal',
+        url: 'https://www.nowcanal.pt/', icon: Icons.play_circle_outline_rounded),
+      (title: 'Correio da Manhã', subtitle: 'Últimas notícias, vídeos e reportagens',
+        url: 'https://www.cmjornal.pt/', icon: Icons.newspaper_rounded),
+      (title: 'Media Livre', subtitle: 'Portal do grupo e respetivas marcas',
+        url: 'https://www.medialivre.pt/', icon: Icons.language_rounded),
+    ];
+    return ListView(
+      padding: EdgeInsets.fromLTRB(tv ? 30 : 4, 8, tv ? 30 : 4, 24),
+      children: [
+        Text('MEDIA LIVRE', style: TextStyle(color: Colors.white,
+          fontSize: tv ? 20 : 17, fontWeight: FontWeight.w900, letterSpacing: 1)),
+        const SizedBox(height: 5),
+        const Text('Canais, programação e conteúdos oficiais do grupo.',
+          style: TextStyle(color: Colors.white54, fontSize: 11)),
+        const SizedBox(height: 16),
+        ...cards.map((card) => Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: _mediaLivreContentCard(card.title, card.subtitle, card.url, card.icon, tv),
+        )),
+        const SizedBox(height: 8),
+        const Text('CANAIS DISPONÍVEIS NA LISTA DE EMISSÃO',
+          style: TextStyle(color: Colors.white70, fontSize: 10,
+            fontWeight: FontWeight.w900, letterSpacing: 0.8)),
+        const SizedBox(height: 8),
+        ..._channels.where(_isMediaLivreChannel).map((channel) {
+          final index = _channels.indexOf(channel);
+          final current = _programme(channel);
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: InkWell(
+              onTap: () => _playChannel(index, fullscreen: false),
+              borderRadius: BorderRadius.circular(14),
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: index == _selected ? kBluePrimary.withOpacity(0.16) : Colors.white.withOpacity(0.05),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: index == _selected ? kBluePrimary.withOpacity(0.7) : Colors.white12),
+                ),
+                child: Row(children: [
+                  const Icon(Icons.live_tv_rounded, color: kBlueSoft, size: 24),
+                  const SizedBox(width: 12),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(channel.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 3),
+                    Text(current?.title ?? 'Programação via guia EPG, quando disponível',
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                  ])),
+                  const Icon(Icons.play_arrow_rounded, color: Colors.white70),
+                ]),
+              ),
+            ),
+          );
+        }),
+        if (_channels.where(_isMediaLivreChannel).isEmpty)
+          const Text('A M3U atual não devolveu streams CMTV/NOW. Os acessos oficiais acima continuam disponíveis.',
+            style: TextStyle(color: Colors.white54, fontSize: 11, height: 1.4)),
+      ],
+    );
+  }
+
+  Widget _mediaLivreContentCard(String title, String subtitle, String url, IconData icon, bool tv) {
+    return Focus(
+      child: Builder(builder: (context) {
+        final focused = Focus.of(context).hasFocus;
+        return InkWell(
+          onTap: () => _openMediaLivrePage(url),
+          borderRadius: BorderRadius.circular(15),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            padding: EdgeInsets.all(tv ? 16 : 13),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(focused ? 0.10 : 0.055),
+              borderRadius: BorderRadius.circular(15),
+              border: Border.all(color: focused ? kBlueSoft : Colors.white12,
+                width: focused ? 2 : 1),
+            ),
+            child: Row(children: [
+              Container(
+                width: tv ? 54 : 46, height: tv ? 54 : 46,
+                decoration: BoxDecoration(color: kBluePrimary.withOpacity(0.15),
+                  borderRadius: BorderRadius.circular(12)),
+                child: Icon(icon, color: kBlueSoft, size: tv ? 26 : 23),
+              ),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(title, style: TextStyle(color: Colors.white,
+                  fontSize: tv ? 15 : 14, fontWeight: FontWeight.w900)),
+                const SizedBox(height: 4),
+                Text(subtitle, style: const TextStyle(color: Colors.white60, fontSize: 10)),
+              ])),
+              const Icon(Icons.open_in_new_rounded, color: Colors.white54, size: 18),
+            ]),
+          ),
+        );
+      }),
     );
   }
 
