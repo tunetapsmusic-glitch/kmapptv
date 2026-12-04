@@ -4172,10 +4172,10 @@ class _HomeScreenState extends State<HomeScreen>
                     child: ConstrainedBox(
                       constraints: BoxConstraints(
                         maxWidth: constraints.maxWidth * 0.92,
-                        maxHeight: constraints.maxHeight * 0.42,
+                        maxHeight: constraints.maxHeight * 0.54,
                       ),
                       child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 300),
+                        duration: const Duration(milliseconds: 420),
                         switchInCurve: Curves.easeOutCubic,
                         switchOutCurve: Curves.easeInCubic,
                         transitionBuilder: (child, animation) =>
@@ -4183,19 +4183,77 @@ class _HomeScreenState extends State<HomeScreen>
                         child: SizedBox(
                           key: ValueKey<int>(_activeLyricIndex),
                           width: double.infinity,
-                          child: Text(
-                            _syncedLyrics[_activeLyricIndex].text,
-                            textAlign: TextAlign.center,
-                            maxLines: 2,
-                            softWrap: true,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: horizontal ? 23.4 : 19.8,
-                              height: 1.16,
-                              fontWeight: FontWeight.w800,
-                              shadows: const [
-                                Shadow(color: Colors.black, blurRadius: 4),
+                          child: ShaderMask(
+                            blendMode: BlendMode.dstIn,
+                            shaderCallback: (bounds) => const LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.transparent,
+                                Colors.white,
+                                Colors.white,
+                                Colors.transparent,
+                              ],
+                              stops: [0.0, 0.22, 0.78, 1.0],
+                            ).createShader(bounds),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                if (_activeLyricIndex > 0)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 9),
+                                    child: Text(
+                                      _syncedLyrics[_activeLyricIndex - 1].text,
+                                      textAlign: TextAlign.center,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: Colors.white.withOpacity(0.48),
+                                        fontSize: horizontal ? 15.5 : 13.5,
+                                        height: 1.15,
+                                        fontWeight: FontWeight.w600,
+                                        shadows: const [
+                                          Shadow(color: Colors.black, blurRadius: 4),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                Text(
+                                  _syncedLyrics[_activeLyricIndex].text,
+                                  textAlign: TextAlign.center,
+                                  maxLines: 2,
+                                  softWrap: true,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: horizontal ? 23.4 : 19.8,
+                                    height: 1.16,
+                                    fontWeight: FontWeight.w800,
+                                    shadows: const [
+                                      Shadow(color: Colors.black, blurRadius: 4),
+                                    ],
+                                  ),
+                                ),
+                                if (_activeLyricIndex + 1 < _syncedLyrics.length)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 9),
+                                    child: Text(
+                                      _syncedLyrics[_activeLyricIndex + 1].text,
+                                      textAlign: TextAlign.center,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: Colors.white.withOpacity(0.48),
+                                        fontSize: horizontal ? 15.5 : 13.5,
+                                        height: 1.15,
+                                        fontWeight: FontWeight.w600,
+                                        shadows: const [
+                                          Shadow(color: Colors.black, blurRadius: 4),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
                               ],
                             ),
                           ),
