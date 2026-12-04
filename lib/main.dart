@@ -2614,7 +2614,7 @@ class _HomeScreenState extends State<HomeScreen>
       final url = await _resolveStreamUrl(
         track,
         forceRefresh: true,
-        maxQuality: yt.VideoQuality.high480,
+        maxQuality: yt.VideoQuality.medium480,
       ).timeout(const Duration(seconds: 14));
       if (url == null || url.isEmpty || !mounted ||
           seq != _playSeq || _vc != oldController) return;
@@ -2746,7 +2746,7 @@ class _HomeScreenState extends State<HomeScreen>
             track,
             forceRefresh: qualityAttempt == 1,
             maxQuality: qualityAttempt == 1
-                ? yt.VideoQuality.high480
+                ? yt.VideoQuality.medium480
                 : yt.VideoQuality.high720,
           );
           if (seq != _playSeq || !mounted) return;
