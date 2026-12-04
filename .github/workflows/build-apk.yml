@@ -1,14 +1,12 @@
-name: Build KM APK
-# Build automatically on every update to main so the latest player changes are validated.
+name: KM - Build privado de testes
 
 on:
   push:
-    branches: [ "main" ]
-    tags: [ "v*" ]
+    branches: ["main"]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -20,34 +18,28 @@ jobs:
       KM_KEY_PASSWORD: ${{ secrets.KM_KEY_PASSWORD }}
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Java
+      - name: Java 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '17'
+          distribution: temurin
+          java-version: "17"
 
-      - name: Set up Flutter
+      - name: Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.5'
-          channel: 'stable'
+          flutter-version: "3.24.5"
+          channel: stable
 
-      - name: Create missing Android/Web/iOS scaffold if needed
+      - name: Create Android scaffold when missing
         run: |
-          if [ ! -f "android/app/build.gradle" ]; then
+          if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
             flutter create --org com.example --project-name km_app .
           fi
 
-      - name: Require permanent signing key for public releases
-        if: startsWith(github.ref, 'refs/tags/v') && env.KM_KEYSTORE_BASE64 == ''
-        run: |
-          echo "::error::Configure the KM signing secrets before publishing a release."
-          exit 1
-
-      - name: Configure permanent KM release signing
+      - name: Configure permanent KM signing when available
         if: env.KM_KEYSTORE_BASE64 != ''
         run: |
           echo "$KM_KEYSTORE_BASE64" | base64 --decode > android/app/km-upload-key.jks
@@ -59,192 +51,113 @@ jobs:
           EOF
           python3 - <<'PY'
           from pathlib import Path
-          path = Path("android/app/build.gradle")
-          content = path.read_text(encoding="utf-8")
-          if "keystoreProperties" not in content:
-              content = content.replace(
-                  "android {",
-                  """def keystoreProperties = new Properties()
+          p = Path("android/app/build.gradle")
+          if not p.exists():
+              raise SystemExit("Este workflow espera Gradle Groovy (build.gradle), mas o ficheiro não existe.")
+          s = p.read_text()
+          if "keystoreProperties" not in s:
+              block = """def keystoreProperties = new Properties()
           def keystorePropertiesFile = rootProject.file('key.properties')
           if (keystorePropertiesFile.exists()) {
               keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
           }
 
-          android {""",
-                  1,
-              )
-              content = content.replace(
-                  "    buildTypes {",
-                  """    signingConfigs {
+          """
+              s = s.replace("android {", block + "android {", 1)
+          if "signingConfigs {" not in s:
+              s = s.replace("android {", """android {
+              signingConfigs {
                   release {
                       keyAlias keystoreProperties['keyAlias']
                       keyPassword keystoreProperties['keyPassword']
-                      storeFile keystoreProperties['storeFile'] ? file(keystoreProperties['storeFile']) : null
+                      storeFile file(keystoreProperties['storeFile'])
                       storePassword keystoreProperties['storePassword']
                   }
               }
-
-              buildTypes {""",
-                  1,
-              )
-              content = content.replace(
-                  "signingConfig signingConfigs.debug",
-                  "signingConfig signingConfigs.release",
-              )
-          path.write_text(content, encoding="utf-8")
+          """, 1)
+          if "signingConfig signingConfigs.release" not in s:
+              s = s.replace("signingConfig signingConfigs.debug", "signingConfig signingConfigs.release")
+              if "signingConfig signingConfigs.release" not in s:
+                  s = s.replace("buildTypes {", "buildTypes {\n        release { signingConfig signingConfigs.release }", 1)
+          p.write_text(s)
           PY
 
-      - name: Configure KM app name and Android TV launcher
+      - name: Configure KM label and Android TV launcher
         run: |
-          python3 -c '
-          manifest_path = "android/app/src/main/AndroidManifest.xml"
-          with open(manifest_path, "r", encoding="utf-8") as f:
-              content = f.read()
-          content = content.replace("android:label=\"km_app\"", "android:label=\"KM\"")
-          # O banner horizontal é a imagem principal apresentada por muitos launchers Android TV.
-          if "android:banner=" not in content:
-              content = content.replace(
-                  "<application",
-                  "<application android:banner=\"@drawable/km_tv_banner\"",
-                  1
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          s = s.replace('android:label="km_app"', 'android:label="KM"')
+          if "android:banner=" not in s:
+              s = s.replace("<application", '<application android:banner="@drawable/km_tv_banner"', 1)
+          if "LEANBACK_LAUNCHER" not in s:
+              s = s.replace(
+                  '<category android:name="android.intent.category.LAUNCHER"/>',
+                  '<category android:name="android.intent.category.LAUNCHER"/>\n                <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>'
               )
-          if "LEANBACK_LAUNCHER" not in content:
-              content = content.replace(
-                  "<category android:name=\"android.intent.category.LAUNCHER\"/>",
-                  "<category android:name=\"android.intent.category.LAUNCHER\"/>\n                <category android:name=\"android.intent.category.LEANBACK_LAUNCHER\"/>"
+              s = s.replace(
+                  '<category android:name="android.intent.category.LAUNCHER" />',
+                  '<category android:name="android.intent.category.LAUNCHER" />\n                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />'
               )
-              content = content.replace(
-                  "<category android:name=\"android.intent.category.LAUNCHER\" />",
-                  "<category android:name=\"android.intent.category.LAUNCHER\" />\n                <category android:name=\"android.intent.category.LEANBACK_LAUNCHER\" />"
-              )
-          with open(manifest_path, "w", encoding="utf-8") as f:
-              f.write(content)
-          '
+          p.write_text(s)
+          PY
 
-      - name: Gerar ícone KM centrado com margem e fundo separado
+      - name: Generate KM launcher artwork
         run: |
           pip install --break-system-packages pillow
-          python3 -c '
+          python3 - <<'PY'
           import os
           from PIL import Image, ImageDraw, ImageFont
-
-          mipmap_sizes = {
-              "mipmap-mdpi": 48,
-              "mipmap-hdpi": 72,
-              "mipmap-xhdpi": 96,
-              "mipmap-xxhdpi": 144,
-              "mipmap-xxxhdpi": 192,
-          }
-
-          res_dir = "android/app/src/main/res"
-          values_dir = os.path.join(res_dir, "values")
-          os.makedirs(values_dir, exist_ok=True)
-          with open(os.path.join(values_dir, "km_icon_colors.xml"), "w", encoding="utf-8") as f:
-              f.write("""<?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <color name="km_pure_black">#000000</color>
-          </resources>
-          """)
-
-          adaptive_dir = os.path.join(res_dir, "mipmap-anydpi-v26")
-          os.makedirs(adaptive_dir, exist_ok=True)
-          for fname in ("ic_launcher.xml", "ic_launcher_round.xml"):
-              with open(os.path.join(adaptive_dir, fname), "w", encoding="utf-8") as f:
-                  f.write("""<?xml version="1.0" encoding="utf-8"?>
-          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-              <background android:drawable="@color/km_pure_black"/>
-              <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
-          </adaptive-icon>
-          """)
-
-          font_paths = [
-              "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-              "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-          ]
-          chosen_font = next((fp for fp in font_paths if os.path.exists(fp)), None)
-
-          canvas_px = 1024
-          foreground = Image.new("RGBA", (canvas_px, canvas_px), (0, 0, 0, 0))
-          draw = ImageDraw.Draw(foreground)
-
-          # Letras maiores, mas dentro da zona segura do ícone adaptativo.
-          # O Android TV pode aplicar máscaras e margens próprias ao ícone.
-          font_size = 540
-          if chosen_font:
-              font = ImageFont.truetype(chosen_font, font_size)
-              bbox = draw.textbbox((0, 0), "KM", font=font)
-              text_width = bbox[2] - bbox[0]
-              max_width = canvas_px * 0.66
-              if text_width > max_width:
-                  font_size = int(font_size * (max_width / text_width))
-                  font = ImageFont.truetype(chosen_font, font_size)
-          else:
-              font = ImageFont.load_default()
-
-          bbox = draw.textbbox((0, 0), "KM", font=font)
-          text_width = bbox[2] - bbox[0]
-          text_height = bbox[3] - bbox[1]
-          x = (canvas_px - text_width) / 2 - bbox[0]
-          y = (canvas_px - text_height) / 2 - bbox[1]
-          draw.text((x, y), "KM", fill=(255, 255, 255, 255), font=font)
-
-          black_background = Image.new("RGBA", (canvas_px, canvas_px), (0, 0, 0, 255))
-          complete_icon = Image.alpha_composite(black_background, foreground)
-
-          for folder, px in mipmap_sizes.items():
-              out_dir = os.path.join(res_dir, folder)
-              os.makedirs(out_dir, exist_ok=True)
-              foreground.resize((px, px), Image.Resampling.LANCZOS).save(
-                  os.path.join(out_dir, "ic_launcher_foreground.png"), optimize=True)
-              black_background.resize((px, px), Image.Resampling.LANCZOS).save(
-                  os.path.join(out_dir, "ic_launcher_background.png"), optimize=True)
-              for name in ("ic_launcher.png", "ic_launcher_round.png"):
-                  complete_icon.resize((px, px), Image.Resampling.LANCZOS).save(
-                      os.path.join(out_dir, name), optimize=True)
-
-          # Banner 16:9 dedicado a Android TV / NVIDIA Shield / Google TV.
-          # É gerado em drawable-nodpi para manter nitidez em televisores 4K.
-          banner_dir = os.path.join(res_dir, "drawable-nodpi")
-          os.makedirs(banner_dir, exist_ok=True)
-          banner = Image.new("RGB", (1280, 720), (0, 0, 0))
-          bd = ImageDraw.Draw(banner)
-          # Faixa vermelha discreta para manter a identidade visual KM.
-          bd.rounded_rectangle((94, 622, 1186, 632), radius=5, fill=(220, 25, 45))
-          banner_font_size = 300
-          if chosen_font:
-              banner_font = ImageFont.truetype(chosen_font, banner_font_size)
-          else:
-              banner_font = ImageFont.load_default()
-          bb = bd.textbbox((0, 0), "KM", font=banner_font)
-          bw, bh = bb[2] - bb[0], bb[3] - bb[1]
-          bx = (1280 - bw) / 2 - bb[0]
-          by = (720 - bh) / 2 - bb[1] - 25
-          # Sombra subtil para destacar o logótipo sem criar glow excessivo.
-          bd.text((bx + 5, by + 7), "KM", fill=(55, 0, 8), font=banner_font)
-          bd.text((bx, by), "KM", fill=(255, 255, 255), font=banner_font)
-          banner.save(os.path.join(banner_dir, "km_tv_banner.png"), optimize=True)
-
-          print("Ícone KM ampliado com margens seguras e banner 16:9 para Android TV.")
-          '
+          res = "android/app/src/main/res"
+          font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+          os.makedirs(f"{res}/values", exist_ok=True)
+          Path = __import__("pathlib").Path
+          Path(f"{res}/values/km_icon_colors.xml").write_text(
+              '<?xml version="1.0" encoding="utf-8"?><resources><color name="km_pure_black">#000000</color></resources>'
+          )
+          os.makedirs(f"{res}/mipmap-anydpi-v26", exist_ok=True)
+          for name in ("ic_launcher.xml", "ic_launcher_round.xml"):
+              Path(f"{res}/mipmap-anydpi-v26/{name}").write_text(
+                  '<?xml version="1.0" encoding="utf-8"?><adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/km_pure_black"/><foreground android:drawable="@mipmap/ic_launcher_foreground"/></adaptive-icon>'
+              )
+          font = ImageFont.truetype(font_path, 540)
+          fg = Image.new("RGBA", (1024,1024), (0,0,0,0))
+          d = ImageDraw.Draw(fg)
+          b = d.textbbox((0,0), "KM", font=font)
+          d.text(((1024-(b[2]-b[0]))/2-b[0], (1024-(b[3]-b[1]))/2-b[1]), "KM", fill="white", font=font)
+          bg = Image.new("RGBA", (1024,1024), (0,0,0,255))
+          icon = Image.alpha_composite(bg,fg)
+          for folder,size in {"mipmap-mdpi":48,"mipmap-hdpi":72,"mipmap-xhdpi":96,"mipmap-xxhdpi":144,"mipmap-xxxhdpi":192}.items():
+              os.makedirs(f"{res}/{folder}", exist_ok=True)
+              fg.resize((size,size),Image.Resampling.LANCZOS).save(f"{res}/{folder}/ic_launcher_foreground.png")
+              bg.resize((size,size),Image.Resampling.LANCZOS).save(f"{res}/{folder}/ic_launcher_background.png")
+              icon.resize((size,size),Image.Resampling.LANCZOS).save(f"{res}/{folder}/ic_launcher.png")
+              icon.resize((size,size),Image.Resampling.LANCZOS).save(f"{res}/{folder}/ic_launcher_round.png")
+          os.makedirs(f"{res}/drawable-nodpi", exist_ok=True)
+          banner=Image.new("RGB",(1280,720),"black")
+          bd=ImageDraw.Draw(banner)
+          bf=ImageFont.truetype(font_path,300)
+          bb=bd.textbbox((0,0),"KM",font=bf)
+          x=(1280-(bb[2]-bb[0]))/2-bb[0]
+          y=(720-(bb[3]-bb[1]))/2-bb[1]-25
+          bd.text((x+4,y+6),"KM",font=bf,fill=(60,0,10))
+          bd.text((x,y),"KM",font=bf,fill="white")
+          bd.rounded_rectangle((94,622,1186,632),radius=5,fill=(229,9,53))
+          banner.save(f"{res}/drawable-nodpi/km_tv_banner.png")
+          PY
 
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Build release APK
+      - name: Build private test APK
         env:
           MUSIXMATCH_KEY: ${{ secrets.MUSIXMATCH_KEY }}
         run: flutter build apk --release --dart-define=MUSIXMATCH_KEY="$MUSIXMATCH_KEY"
 
-      - name: Upload APK artifact
+      - name: Upload private test artifact
         uses: actions/upload-artifact@v4
         with:
-          name: km-release-apk
+          name: km-private-test-apk
           path: build/app/outputs/flutter-apk/app-release.apk
-
-      - name: Publish APK GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          name: KM ${{ github.ref_name }}
-          generate_release_notes: true
-          files: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 14
