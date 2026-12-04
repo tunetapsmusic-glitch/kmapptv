@@ -965,6 +965,11 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  // A KM só aceita vídeos musicais até 10 minutos. Resultados sem duração
+  // confirmada também ficam de fora para evitar vídeos longos.
+  bool _isAllowedMusicVideoDuration(Duration? duration) =>
+      duration != null && duration.inSeconds <= 600;
+
   Future<List<KMTrack>> _fetchYtPlaylistTracks(
     String playlistId,
     String category, {
@@ -990,6 +995,13 @@ class _HomeScreenState extends State<HomeScreen>
                 rawTitle.isEmpty ||
                 rawTitle.toLowerCase() == 'private video' ||
                 rawTitle.toLowerCase() == 'deleted video') {
+              continue;
+            }
+            try {
+              final details = await _yt.videos.get(vid)
+                  .timeout(const Duration(seconds: 4));
+              if (!_isAllowedMusicVideoDuration(details.duration)) continue;
+            } catch (_) {
               continue;
             }
             final owner =
@@ -1019,6 +1031,7 @@ class _HomeScreenState extends State<HomeScreen>
           .timeout(const Duration(seconds: 6), onTimeout: (s) => s.close())) {
         final vid = v.id.value.trim();
         final rawTitle = v.title.trim();
+        if (!_isAllowedMusicVideoDuration(v.duration)) continue;
         if (vid.length != 11 || rawTitle.isEmpty ||
             RegExp(r'\b(lyrics?|lyric video|karaoke|reaction|fan.?made|cover|nightcore|slowed|reverb|sped up|live concert)\b', caseSensitive: false).hasMatch(rawTitle)) continue;
         final cover = v.thumbnails.highResUrl.isNotEmpty
@@ -1211,6 +1224,7 @@ class _HomeScreenState extends State<HomeScreen>
       for (final v in res) {
         final vid = v.id.value.trim();
         final rawTitle = v.title.trim();
+        if (!_isAllowedMusicVideoDuration(v.duration)) continue;
         if (vid.length != 11 || rawTitle.isEmpty ||
             RegExp(r'\b(lyrics?|lyric video|karaoke|reaction|fan.?made|cover|nightcore|slowed|reverb|sped up|live concert)\b',
                 caseSensitive: false).hasMatch(rawTitle)) continue;
@@ -2403,7 +2417,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   int _scoreVideoCandidate(KMTrack track, yt.Video video) {
-    if (video.isLive || video.duration == null) return -1000;
+    if (video.isLive || !_isAllowedMusicVideoDuration(video.duration)) return -1000;
     final rawTitle = video.title.toLowerCase();
     final rawAuthor = video.author.toLowerCase();
     final wantedTitle = _normaliseVideoText(track.title);
