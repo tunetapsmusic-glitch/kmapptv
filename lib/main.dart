@@ -2479,7 +2479,7 @@ class _HomeScreenState extends State<HomeScreen>
           !_bufferRecoveryRunning) {
         _bufferingRecoveryTimer ??= Timer(const Duration(seconds: 9), () {
           if (mounted && _vc == controller && seq == _playSeq &&
-              controller.value.isBuffering) {
+              controller.value.isBuffering && controller.value.isPlaying) {
             unawaited(_recoverFromLongBuffer(controller, track, seq));
           }
         });
@@ -2543,7 +2543,8 @@ class _HomeScreenState extends State<HomeScreen>
       if (shouldPlay) await replacement.play();
       await oldController.dispose();
     } catch (_) {
-      if (replacement != null && _vc != replacement) {
+      if (replacement != null) {
+        if (_vc == replacement) _vc = oldController;
         await replacement.dispose();
       }
     } finally {
@@ -2687,6 +2688,8 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _closePlayer() {
     _playSeq++;
+    _bufferingRecoveryTimer?.cancel();
+    _bufferingRecoveryTimer = null;
     final oldVc = _vc;
     _vc = null;
     if (oldVc != null) {
@@ -2722,6 +2725,8 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void dispose() {
+    _bufferingRecoveryTimer?.cancel();
+    _bufferingRecoveryTimer = null;
     _lyricsTicker?.cancel();
     _anim.dispose();
     _searchCtrl.dispose();
