@@ -5286,8 +5286,15 @@ class _KMTvScreenState extends State<KMTvScreen> {
 
 Future<void> activateForTab() async {
     if (_channels.isEmpty) {
-      if (!_loading) await _loadChannels();
-      if (_channels.isEmpty) return;
+      if (!_loading) {
+        await _loadChannels();
+      } else {
+        // Aguarda o carregamento iniciado em segundo plano ao abrir a app.
+        for (var attempt = 0; attempt < 180 && mounted && _loading; attempt++) {
+          await Future.delayed(const Duration(milliseconds: 250));
+        }
+      }
+      if (!mounted || _channels.isEmpty) return;
     }
     if (_player != null && _selected >= 0 && _selected < _channels.length) {
       final controller = _player!;
@@ -5479,16 +5486,8 @@ Future<void> activateForTab() async {
         return;
       }
 
-      // Começar a emissão assim que existir uma lista validada, mesmo que o EPG
-      // ainda esteja a responder. Isto evita a sensação de que a TV só arranca
-      // quando o utilizador abre manualmente o separador.
-      if (_selected < 0) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || _selected >= 0 || _channels.isEmpty) return;
-          final preferred = _preferredChannelIndex();
-          _playChannel(preferred, fullscreen: false);
-        });
-      }
+      // A lista e o guia carregam em segundo plano; a emissão só começa
+      // quando o utilizador abre explicitamente o separador TV.
 
       final programmes = <_KMTvProgramme>[];
       try {
