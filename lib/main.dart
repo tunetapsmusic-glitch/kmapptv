@@ -1791,7 +1791,7 @@ class _HomeScreenState extends State<HomeScreen>
       String normaliseMatch(String value) => value
           .toLowerCase()
           .replaceAll(RegExp(r'[^a-z0-9 ]'), ' ')
-          .replaceAll(RegExp(r'\\s+'), ' ')
+          .replaceAll(RegExp(r'\s+'), ' ')
           .trim();
       if (videoDurationSeconds <= 0) {
         throw Exception('Não foi possível confirmar a duração do vídeo.');
