@@ -5227,7 +5227,11 @@ class _KMTvScreenState extends State<KMTvScreen> {
   Timer? _hideTimer;
   Timer? _epgRefreshTimer;
   bool get hasPlayer => _player != null && _selected >= 0 && _selected < _channels.length;
-  void stopPlayback() { unawaited(_closeMiniPlayer()); }
+  void stopPlayback() { unawaited(_stopPlayback()); }
+  Future<void> _stopPlayback() async {
+    if (_fullScreen) await _returnToChannels();
+    await _closeMiniPlayer();
+  }
   Widget buildSharedMiniPlayer(bool tv) {
     final channel = _channels[_selected];
     final controller = _player;
@@ -5696,6 +5700,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
           _starting = false;
           _message = 'A transmissão deixou de estar disponível e o canal foi ocultado.';
         });
+        widget.onStateChanged?.call();
       }
     }
   }
