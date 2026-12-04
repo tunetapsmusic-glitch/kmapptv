@@ -644,6 +644,9 @@ class _HomeScreenState extends State<HomeScreen>
   final List<String> _searchHistory = [];
   final List<_LyricLine> _syncedLyrics = [];
   Timer? _lyricsTicker;
+  Timer? _bufferingRecoveryTimer;
+  bool _bufferRecoveryUsed = false;
+  bool _bufferRecoveryRunning = false;
   bool _lyricsEnabled = false;
   bool _lyricsLoading = false;
   String? _lyricsError;
@@ -2298,12 +2301,16 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<String?> _resolveStreamUrl(KMTrack t,
-      {bool forceRefresh = false}) async {
-    if (forceRefresh) return _resolveStreamUrlInternal(t, forceRefresh: true);
+      {bool forceRefresh = false,
+      yt.VideoQuality maxQuality = yt.VideoQuality.high720}) async {
+    if (forceRefresh) {
+      return _resolveStreamUrlInternal(t,
+          forceRefresh: true, maxQuality: maxQuality);
+    }
     final key = '${t.youtubeVideoId ?? ''}__${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}';
     final pending = _streamResolveJobs[key];
     if (pending != null) return pending;
-    final job = _resolveStreamUrlInternal(t);
+    final job = _resolveStreamUrlInternal(t, maxQuality: maxQuality);
     _streamResolveJobs[key] = job;
     try {
       return await job;
@@ -2313,7 +2320,8 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<String?> _resolveStreamUrlInternal(KMTrack t,
-      {bool forceRefresh = false}) async {
+      {bool forceRefresh = false,
+      yt.VideoQuality maxQuality = yt.VideoQuality.high720}) async {
     var vid = t.youtubeVideoId;
     final queryKey =
         '${t.title.toLowerCase().trim()}__${t.artist.toLowerCase().trim()}';
@@ -2353,7 +2361,7 @@ class _HomeScreenState extends State<HomeScreen>
       // HLS continua disponível como fallback quando não existe muxed compatível.
       final muxed = manifest.muxed
           .where((stream) =>
-              stream.videoQuality.index <= yt.VideoQuality.high720.index)
+              stream.videoQuality.index <= maxQuality.index)
           .toList()
         ..sortByVideoQuality();
       final hlsStreams = manifest.streams
@@ -2459,11 +2467,101 @@ class _HomeScreenState extends State<HomeScreen>
     _prefetchNext(_queue, _qIdx);
   }
 
+  void _watchPlaybackController(
+      VideoPlayerController controller, KMTrack track, int seq) {
+    controller.addListener(() {
+      if (!mounted || _vc != controller || seq != _playSeq) return;
+      final value = controller.value;
+      if (!_dragging) setState(() {});
+
+      if (value.isBuffering && value.isPlaying &&
+          !track.isShort && !_bufferRecoveryUsed &&
+          !_bufferRecoveryRunning) {
+        _bufferingRecoveryTimer ??= Timer(const Duration(seconds: 9), () {
+          if (mounted && _vc == controller && seq == _playSeq &&
+              controller.value.isBuffering) {
+            unawaited(_recoverFromLongBuffer(controller, track, seq));
+          }
+        });
+      } else if (!value.isBuffering) {
+        _bufferingRecoveryTimer?.cancel();
+        _bufferingRecoveryTimer = null;
+      }
+
+      final ended = value.isCompleted;
+      if (ended && !_advancingOnEnd && !track.isShort &&
+          _qIdx >= 0 && _qIdx + 1 < _queue.length) {
+        _advancingOnEnd = true;
+        final nextIndex = _qIdx + 1;
+        final activeQueue = _queue;
+        final activeTitle = _qTitle;
+        scheduleMicrotask(() {
+          if (mounted && _vc == controller && seq == _playSeq) {
+            _playAt(activeQueue, nextIndex, title: activeTitle);
+          }
+        });
+      }
+    });
+  }
+
+  Future<void> _recoverFromLongBuffer(
+      VideoPlayerController oldController, KMTrack track, int seq) async {
+    if (_bufferRecoveryRunning || _bufferRecoveryUsed ||
+        !mounted || _vc != oldController || seq != _playSeq) return;
+    _bufferRecoveryRunning = true;
+    _bufferRecoveryUsed = true;
+    final resumeAt = oldController.value.position;
+    final shouldPlay = oldController.value.isPlaying;
+    VideoPlayerController? replacement;
+    try {
+      final url = await _resolveStreamUrl(
+        track,
+        forceRefresh: true,
+        maxQuality: yt.VideoQuality.high480,
+      ).timeout(const Duration(seconds: 14));
+      if (url == null || url.isEmpty || !mounted ||
+          seq != _playSeq || _vc != oldController) return;
+
+      replacement = VideoPlayerController.networkUrl(
+        Uri.parse(url),
+        videoPlayerOptions: VideoPlayerOptions(
+          allowBackgroundPlayback: false,
+        ),
+      );
+      await replacement.initialize().timeout(const Duration(seconds: 20));
+      if (!mounted || seq != _playSeq || _vc != oldController) {
+        await replacement.dispose();
+        return;
+      }
+      final duration = replacement.value.duration;
+      final safePosition = resumeAt < duration
+          ? resumeAt
+          : Duration.zero;
+      await replacement.seekTo(safePosition);
+      _vc = replacement;
+      _watchPlaybackController(replacement, track, seq);
+      if (shouldPlay) await replacement.play();
+      await oldController.dispose();
+    } catch (_) {
+      if (replacement != null && _vc != replacement) {
+        await replacement.dispose();
+      }
+    } finally {
+      _bufferRecoveryRunning = false;
+      _bufferingRecoveryTimer?.cancel();
+      _bufferingRecoveryTimer = null;
+      if (mounted && seq == _playSeq) setState(() {});
+    }
+  }
+
   Future<void> _playAt(List<KMTrack> list, int idx,
       {String? title, KMCollectionItem? collection}) async {
     if (idx < 0 || idx >= list.length) return;
     final keepShuffle = identical(list, _queue) && _queueShuffled;
     final seq = ++_playSeq;
+    _bufferingRecoveryTimer?.cancel();
+    _bufferRecoveryUsed = false;
+    _bufferRecoveryRunning = false;
     _advancingOnEnd = false;
     final track = list[idx];
     if (_lyricsEnabled) {
@@ -2520,8 +2618,15 @@ class _HomeScreenState extends State<HomeScreen>
       for (var attempt = 0; attempt < 2 && !started; attempt++) {
         VideoPlayerController? controller;
         try {
-          final streamUrl = await _resolveStreamUrl(track,
-              forceRefresh: attempt == 1);
+          final streamUrl = await _resolveStreamUrl(
+            track,
+            forceRefresh: attempt == 1,
+            // Se o primeiro arranque falhar, reduzir para 480p para iniciar
+            // mais depressa em redes/boxes com largura de banda limitada.
+            maxQuality: attempt == 1
+                ? yt.VideoQuality.high480
+                : yt.VideoQuality.high720,
+          );
           if (seq != _playSeq || !mounted) return;
           if (streamUrl == null || streamUrl.isEmpty) continue;
 
@@ -2550,23 +2655,7 @@ class _HomeScreenState extends State<HomeScreen>
               }
             });
           }
-          controller.addListener(() {
-            if (!mounted || _vc != controller) return;
-            if (!_dragging) setState(() {});
-            final ended = controller!.value.isCompleted;
-            if (ended && !_advancingOnEnd && !track.isShort &&
-                _qIdx >= 0 && _qIdx + 1 < _queue.length) {
-              _advancingOnEnd = true;
-              final nextIndex = _qIdx + 1;
-              final activeQueue = _queue;
-              final activeTitle = _qTitle;
-              scheduleMicrotask(() {
-                if (mounted && _vc == controller) {
-                  _playAt(activeQueue, nextIndex, title: activeTitle);
-                }
-              });
-            }
-          });
+          _watchPlaybackController(controller, track, seq);
           await controller.play().timeout(const Duration(seconds: 10));
           await controller.setLooping(track.isShort);
           started = true;
