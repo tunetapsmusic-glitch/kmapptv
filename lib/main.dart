@@ -5303,7 +5303,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
       channel.name.toLowerCase().trim() == 'tvi hd').toList();
     if (tviChannels.isEmpty) return;
     final today = DateTime.now();
-    final date = '\${today.year}-\${today.month.toString().padLeft(2, '0')}-\${today.day.toString().padLeft(2, '0')}';
+    final date = '${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
     for (final channel in tviChannels) {
       try {
         final uri = Uri.https('tvi.iol.pt', '/emissao/dia/tvi', {'data': date});
@@ -5369,7 +5369,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
     }
     if (rtpChannels.isEmpty) return;
     final today = DateTime.now();
-    final date = '\${today.day}-\${today.month}-\${today.year}';
+    final date = '${today.day}-${today.month}-${today.year}';
     await Future.wait(rtpChannels.entries.map((entry) async {
       final channel = entry.key;
       final code = entry.value;
