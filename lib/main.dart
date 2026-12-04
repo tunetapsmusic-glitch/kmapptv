@@ -5300,21 +5300,15 @@ Future<void> activateForTab() async {
       final controller = _player!;
       if (controller.value.isInitialized) {
         if (!controller.value.isPlaying) await controller.play();
-        final tvDevice = MediaQuery.of(context).size.width > 700;
-        if (tvDevice && !_fullScreen) {
-          setState(() { _fullScreen = true; _controls = true; });
-          _openFullscreenRoute(true);
-          await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-          await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-          _revealControls(focusPlay: true);
-        }
-        if (mounted) setState(() {});
+        if (mounted) setState(() { _fullScreen = false; });
         widget.onStateChanged?.call();
         return;
       }
     }
     final preferred = _preferredChannelIndex();
-    await _playChannel(preferred, fullscreen: true);
+    // Ao entrar no separador TV, manter o leitor embutido no menu.
+    // Só abrir fullscreen quando o utilizador focar e selecionar o vídeo.
+    await _playChannel(preferred, fullscreen: false);
   }
   Widget buildSharedMiniPlayer(bool tv) {
     final channel = _channels[_selected];
@@ -6019,7 +6013,7 @@ Future<void> activateForTab() async {
           child: Builder(builder: (context) {
             final focused = Focus.of(context).hasFocus;
             return InkWell(
-              onTap: () => _playChannel(index, fullscreen: tv),
+              onTap: () => _playChannel(index, fullscreen: false),
               borderRadius: BorderRadius.circular(14),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 140),
@@ -6206,7 +6200,7 @@ Future<void> activateForTab() async {
           ((now.toUtc().difference(current.start).inSeconds /
             current.stop.difference(current.start).inSeconds).clamp(0.0, 1.0));
         return InkWell(
-          onTap: () => _playChannel(_channels.indexOf(channel), fullscreen: tv),
+          onTap: () => _playChannel(_channels.indexOf(channel), fullscreen: false),
           borderRadius: BorderRadius.circular(15),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
@@ -6252,121 +6246,28 @@ Future<void> activateForTab() async {
   }
 
   Widget _playerView(bool tv) {
-    final channel = _channels[_selected]; final c = _player;
-    final ready = c?.value.isInitialized == true; final playing = ready && c!.value.isPlaying;
-    final current = _programme(channel); final upcoming = _programme(channel, next: true);
-    return Focus(autofocus: true, onKeyEvent: (_, event) {
-      if (event is KeyDownEvent) {
-        final key = event.logicalKey;
-        if (key == LogicalKeyboardKey.arrowRight) {
-          if (!_controls) { _changeChannel(1); return KeyEventResult.handled; }
-        }
-        if (key == LogicalKeyboardKey.arrowLeft) {
-          if (!_controls) { _changeChannel(-1); return KeyEventResult.handled; }
-        }
-        if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown) {
-          _revealControls(focusPlay: true); return KeyEventResult.handled;
-        }
-        if (key == LogicalKeyboardKey.select || key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter || key == LogicalKeyboardKey.gameButtonA || key == LogicalKeyboardKey.space) {
-          if (!_controls) { _revealControls(focusPlay: true); return KeyEventResult.handled; }
-          if (ready) { playing ? c!.pause() : c!.play(); }
-          _revealControls(); return KeyEventResult.handled;
-        }
-        if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack || key == LogicalKeyboardKey.browserBack) { _returnToChannels(); return KeyEventResult.handled; }
-      }
-      return KeyEventResult.ignored;
-    }, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _revealControls, child: Stack(fit: StackFit.expand, children: [
-      if (ready) Positioned.fill(
-        child: ClipRect(
-          child: FittedBox(
-            fit: BoxFit.cover,
-            child: SizedBox(
-              width: c!.value.size.width,
-              height: c.value.size.height,
-              child: VideoPlayer(c),
-            ),
-          ),
-        ),
-      ) else const Center(child: CircularProgressIndicator(color: kBluePrimary)),
-      if (_starting) const Center(child: CircularProgressIndicator(color: kBluePrimary)),
-      if (_controls) Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
-            colors: [Colors.black.withOpacity(0.62), Colors.transparent, Colors.black.withOpacity(0.70)],
-            stops: const [0, 0.48, 1]),
-        ),
-        child: Column(children: [
-        Padding(padding: EdgeInsets.all(tv ? 26 : 10), child: Row(children: [
-          IconButton(onPressed: _returnToChannels, icon: const Icon(Icons.arrow_back, color: Colors.white, size: 28)), const SizedBox(width: 8),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(channel.name, style: TextStyle(color: Colors.white, fontSize: tv ? 22 : 17, fontWeight: FontWeight.w900)),
-            if (current != null) Text('EM DIRETO · ${current.title}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12)),
-          ])),
-          IconButton(onPressed: () => _changeChannel(-1), icon: const Icon(Icons.skip_previous, color: Colors.white)),
-          IconButton(onPressed: () => _changeChannel(1), icon: const Icon(Icons.skip_next_rounded, color: Colors.white)),
-          IconButton(
-            tooltip: _muted ? 'Ativar som' : 'Silenciar',
-            onPressed: () async {
-              _muted = !_muted;
-              await c?.setVolume(_muted ? 0 : 1);
-              if (mounted) setState(() {});
-              _revealControls();
-            },
-            icon: Icon(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-              color: Colors.white),
-          ),
-          PopupMenuButton<String>(
-            tooltip: 'Opções do leitor',
-            icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
-            color: const Color(0xFF21151A),
-            onSelected: (value) {
-              if (value == 'channels') _returnToChannels();
-              if (value == 'reload') _playChannel(_selected);
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'channels', child: Text('Lista de canais', style: TextStyle(color: Colors.white))),
-              PopupMenuItem(value: 'reload', child: Text('Recarregar transmissão', style: TextStyle(color: Colors.white))),
-            ],
-          ),
-        ])),
-        const Spacer(),
-        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          IconButton(iconSize: tv ? 46 : 38, onPressed: () => _changeChannel(-1), icon: const Icon(Icons.chevron_left, color: Colors.white)),
-          IconButton(
-            focusNode: _tvPlayFocus,
-            autofocus: true,
-            iconSize: tv ? 58 : 48,
-            onPressed: () { if (ready) { playing ? c!.pause() : c!.play(); } _revealControls(); },
-            icon: Icon(playing ? Icons.pause_circle_filled : Icons.play_circle_fill, color: Colors.white)), 
-          IconButton(iconSize: tv ? 46 : 38, onPressed: () => _changeChannel(1), icon: const Icon(Icons.chevron_right, color: Colors.white)),
-        ]),
-        Padding(padding: EdgeInsets.fromLTRB(20, 10, 20, tv ? 26 : 16), child: Row(children: [
-          Expanded(child: Text(upcoming == null ? 'KM TV' : 'A seguir: ${upcoming.title}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70))),
-          Text('${_selected + 1} / ${_channels.length}', style: const TextStyle(color: Colors.white54)),
-        ])),
-      ])),
-      if (_message != null) Positioned(
-        bottom: 20, left: 18, right: 18,
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: const Color(0xE8171115),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: kBluePrimary.withOpacity(0.35)),
-          ),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text(_message!, textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white, fontSize: 12)),
-            const SizedBox(height: 8),
-            TextButton.icon(
-              onPressed: _loadChannels,
-              icon: const Icon(Icons.refresh_rounded, size: 16),
-              label: const Text('Tentar novamente'),
-              style: TextButton.styleFrom(foregroundColor: kBluePrimary),
-            ),
-          ]),
-        ),
+    final controller = _player;
+    final ready = controller?.value.isInitialized == true;
+    // Ecrã inteiro da TV: apenas a imagem da emissão, sem barras,
+    // identificação do canal, botões, menus ou controlos sobrepostos.
+    return ColoredBox(
+      color: Colors.black,
+      child: SizedBox.expand(
+        child: ready
+            ? ClipRect(
+                child: FittedBox(
+                  fit: BoxFit.cover,
+                  child: SizedBox(
+                    width: controller!.value.size.width,
+                    height: controller.value.size.height,
+                    child: VideoPlayer(controller),
+                  ),
+                ),
+              )
+            : const Center(
+                child: CircularProgressIndicator(color: kBluePrimary),
+              ),
       ),
-    ])));
+    );
   }
 }
