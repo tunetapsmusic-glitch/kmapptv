@@ -2093,7 +2093,9 @@ class _HomeScreenState extends State<HomeScreen>
       return false;
     }
     if (_tab != 0) {
+      final previousTab = _tab;
       setState(() => _tab = 0);
+      unawaited(_syncPlaybackForTab(0, previousTab));
       _armBackExit();
       return false;
     }
