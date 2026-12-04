@@ -4935,7 +4935,7 @@ class _HomeScreenState extends State<HomeScreen>
                                 ),
                                 const Expanded(
                                   child: Text(
-                                    'MÚSICA  •  DESCOBRE  •  OUVE',
+                                    'DESCOBRE  •  OUVE  •  VÊ',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
@@ -5809,33 +5809,6 @@ class _KMTvScreenState extends State<KMTvScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(tv ? 30 : 4, 4, tv ? 30 : 4, 12),
-          child: Row(children: [
-            if (!widget.embedded)
-              IconButton(onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
-            if (!widget.embedded) const SizedBox(width: 8),
-            Container(
-              width: 42, height: 42,
-              decoration: BoxDecoration(
-                color: kBluePrimary.withOpacity(0.16),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: kBluePrimary.withOpacity(0.38)),
-              ),
-              child: const Icon(Icons.live_tv_rounded, color: kBluePrimary, size: 23),
-            ),
-            const SizedBox(width: 12),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('KM TV', style: TextStyle(color: Colors.white,
-                fontSize: tv ? 25 : 20, fontWeight: FontWeight.w900)),
-              Text('${_channels.length} canais · TVI e CNN Portugal em destaque',
-                style: const TextStyle(color: Colors.white54, fontSize: 10)),
-            ])),
-            IconButton(tooltip: 'Atualizar canais e guia', onPressed: _loadChannels,
-              icon: const Icon(Icons.refresh_rounded, color: Colors.white70)),
-          ]),
-        ),
         Padding(
           padding: EdgeInsets.fromLTRB(tv ? 30 : 4, 0, tv ? 30 : 4, 10),
           child: SingleChildScrollView(
