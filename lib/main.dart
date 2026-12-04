@@ -5292,6 +5292,12 @@ class _KMTvScreenState extends State<KMTvScreen> {
       key == LogicalKeyboardKey.gameButtonA ||
       key == LogicalKeyboardKey.space;
 
+  bool _isRemoteBackKey(LogicalKeyboardKey key) =>
+      key == LogicalKeyboardKey.escape ||
+      key == LogicalKeyboardKey.goBack ||
+      key == LogicalKeyboardKey.browserBack ||
+      key == LogicalKeyboardKey.backspace;
+
   int _preferredChannelIndex() {
     String normalise(String value) =>
         value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
@@ -6338,7 +6344,7 @@ Future<void> activateForTab() async {
           if (ready) { playing ? c!.pause() : c!.play(); }
           _revealControls(); return KeyEventResult.handled;
         }
-        if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack || key == LogicalKeyboardKey.browserBack) { _returnToChannels(); return KeyEventResult.handled; }
+        if (_isRemoteBackKey(key)) { _returnToChannels(); return KeyEventResult.handled; }
       }
       return KeyEventResult.ignored;
     }, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _revealControls, child: Stack(fit: StackFit.expand, children: [
