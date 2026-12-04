@@ -5280,13 +5280,72 @@ class _KMTvScreenState extends State<KMTvScreen> {
         } catch (_) { /* EPG inválido não impede a apresentação da lista de canais. */ }
       }
       // Completar a grelha com a programação publicada pelo próprio serviço SIC.
-      await _loadOfficialSicEpg(channels, programmes);
+      await Future.wait([
+        _loadOfficialSicEpg(channels, programmes),
+        _loadOfficialRtpEpg(channels, programmes),
+      ]);
       if (!mounted) return;
       setState(() { _channels..clear()..addAll(channels); _programmes..clear()..addAll(programmes); _loading = false; });
       if (channels.isEmpty) setState(() => _message = 'A lista foi recebida, mas não contém canais reconhecíveis.');
     } catch (_) {
       if (mounted) setState(() { _loading = false; _message = 'Não foi possível obter a lista de canais. Confirma a ligação e tenta novamente.'; });
     }
+  }
+
+  Future<void> _loadOfficialRtpEpg(
+    List<_KMTvChannel> channels,
+    List<_KMTvProgramme> programmes,
+  ) async {
+    final rtpChannels = <_KMTvChannel, String>{};
+    for (final channel in channels) {
+      final name = channel.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+      if (name.startsWith('rtp1')) rtpChannels[channel] = '1';
+      else if (name.startsWith('rtp2')) rtpChannels[channel] = '8';
+      else if (name.startsWith('rtp3') || name.startsWith('rtpnoticias')) rtpChannels[channel] = '7';
+    }
+    if (rtpChannels.isEmpty) return;
+    final today = DateTime.now();
+    final date = '\${today.day}-\${today.month}-\${today.year}';
+    await Future.wait(rtpChannels.entries.map((entry) async {
+      final channel = entry.key;
+      final code = entry.value;
+      try {
+        final uri = Uri.https('www.rtp.pt',
+          '/EPG/json/rtp-channels-page/list-grid/tv/$code/$date/lis');
+        final response = await _client.get(uri).timeout(const Duration(seconds: 9));
+        if (response.statusCode < 200 || response.statusCode >= 300) return;
+        final data = jsonDecode(utf8.decode(response.bodyBytes));
+        if (data is! Map || data['result'] is! Map) return;
+        final result = data['result'] as Map;
+        final items = <Map>[];
+        for (final value in result.values) {
+          if (value is List) items.addAll(value.whereType<Map>());
+        }
+        final entries = <({String title, DateTime start})>[];
+        for (final item in items) {
+          final title = (item['name'] ?? '').toString().trim();
+          final rawDate = (item['date'] ?? '').toString().trim();
+          final start = DateTime.tryParse(rawDate);
+          if (title.isNotEmpty && start != null) entries.add((title: title, start: start));
+        }
+        entries.sort((a, b) => a.start.compareTo(b.start));
+        for (var i = 0; i < entries.length; i++) {
+          final current = entries[i];
+          final stop = i + 1 < entries.length
+            ? entries[i + 1].start
+            : current.start.add(const Duration(minutes: 30));
+          if (!stop.isAfter(current.start)) continue;
+          programmes.add(_KMTvProgramme(
+            current.title,
+            channel.id,
+            current.start.toUtc(),
+            stop.toUtc(),
+          ));
+        }
+      } catch (_) {
+        // Manter o XMLTV se a API oficial da RTP estiver temporariamente indisponível.
+      }
+    }));
   }
 
   Future<void> _loadOfficialSicEpg(
