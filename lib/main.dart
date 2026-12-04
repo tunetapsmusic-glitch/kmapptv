@@ -4013,7 +4013,7 @@ class _HomeScreenState extends State<HomeScreen>
             children: [
               Container(color: Colors.black),
               AnimatedSwitcher(
-                duration: const Duration(milliseconds: 520),
+                duration: const Duration(milliseconds: 160),
                 switchInCurve: Curves.easeOutCubic,
                 switchOutCurve: Curves.easeInCubic,
                 transitionBuilder: (child, animation) =>
@@ -4063,58 +4063,35 @@ class _HomeScreenState extends State<HomeScreen>
                           ),
                         ),
                       )
-                    : Stack(
-                        key: const ValueKey<String>('km-track-cover-loading'),
-                        fit: StackFit.expand,
-                        children: [
-                          CachedNetworkImage(
-                            imageUrl: t.coverUrl,
-                            fit: BoxFit.cover,
-                            fadeInDuration: const Duration(milliseconds: 180),
-                            placeholder: (_, __) => Container(
-                              color: const Color(0xFF090306),
-                              child: const Center(
-                                child: Icon(Icons.music_note_rounded,
-                                    color: kBlueSoft, size: 42),
-                              ),
-                            ),
-                            errorWidget: (_, __, ___) => Container(
-                              color: const Color(0xFF090306),
-                              child: const Center(
-                                child: Icon(Icons.music_note_rounded,
-                                    color: kBlueSoft, size: 42),
-                              ),
-                            ),
-                          ),
-                          Positioned.fill(
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    Colors.black.withOpacity(0.08),
-                                    Colors.black.withOpacity(0.28),
-                                    Colors.black.withOpacity(0.62),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (_loadingPlayer)
-                            const Positioned(
-                              right: 14,
-                              bottom: 14,
-                              child: SizedBox(
-                                width: 22,
-                                height: 22,
+                    : Container(
+                        key: const ValueKey<String>('km-direct-video-loading'),
+                        color: const Color(0xFF050505),
+                        child: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const SizedBox(
+                                width: 21,
+                                height: 21,
                                 child: CircularProgressIndicator(
-                                  strokeWidth: 2.2,
-                                  color: kBluePrimary,
+                                  strokeWidth: 2,
+                                  color: kBlueSoft,
                                 ),
                               ),
-                            ),
-                        ],
+                              const SizedBox(height: 11),
+                              Text(
+                                'A carregar os teus conteúdos…',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: Colors.white.withOpacity(0.62),
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w500,
+                                  letterSpacing: 0.15,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
               ),
               if (_lyricsEnabled && ready)
