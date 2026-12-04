@@ -5615,6 +5615,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
 
   Future<void> _playChannel(int index, {bool fullscreen = true}) async {
     if (index < 0 || index >= _channels.length) return;
+    final failedChannel = _channels[index];
     final previous = _player;
     final isTvDevice = MediaQuery.of(context).size.width > 700;
     setState(() { _selected = index; _fullScreen = fullscreen; _starting = true; _controls = true; _message = null; });
@@ -5642,7 +5643,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
       await controller.dispose();
       if (mounted) {
         setState(() {
-          _channels.removeWhere((channel) => identical(channel, _channels[index]));
+          _channels.removeWhere((channel) => identical(channel, failedChannel));
           _selected = -1;
           _starting = false;
           _message = 'A transmissão deixou de estar disponível e o canal foi ocultado.';
