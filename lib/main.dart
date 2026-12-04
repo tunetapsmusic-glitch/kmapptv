@@ -5216,15 +5216,16 @@ class _KMTvScreenState extends State<KMTvScreen> {
     final u = url.toLowerCase();
     final id = tvgId.toLowerCase();
     final radioTerms = RegExp(r'\b(radio|rádio|webradio|web radio|music radio)\b');
+    final paidTerms = RegExp(r'\b(sport\s*tv|eleven|dazn|benfica\s*tv|fox\s*sports|axn|discovery|canal\s*hollywood|nos\s*studios)\b');
     if (radioTerms.hasMatch(n) || radioTerms.hasMatch(g) ||
+        paidTerms.hasMatch(n) ||
         RegExp(r'\.(mp3|aac|ogg|opus)(\?|$)').hasMatch(u)) return false;
 
     final portugueseGroup = RegExp(r'\b(portugal|portuguese|português|pt-pt|pt)\b').hasMatch(g);
     final portugueseDomain = id.endsWith('.pt') || u.contains('.pt/');
     final nationalChannels = RegExp(
       r'^(rtp\s*[123]|rtp\s*\w*|sic(\s*\w+)?|tvi(\s*\w+)?|cm(tv)?|cmtv|'
-      r'canal\s*11|porto\s*canal|sport\s*tv(\s*\d+)?|benfica\s*tv|b\s*tv|'
-      r'canal\s*hollywood\s*portugal|fashion\s*tv\s*portugal)$',
+      r'canal\s*11|porto\s*canal|artv|parlamento)$',
     ).hasMatch(n);
     return portugueseGroup || portugueseDomain || nationalChannels;
   }
@@ -5499,6 +5500,19 @@ class _KMTvScreenState extends State<KMTvScreen> {
       if (mounted) setState(() { _starting = false; _message = 'Não foi possível iniciar esta transmissão. O canal pode estar temporariamente indisponível ou usar um formato não suportado.'; });
     }
   }
+  Future<void> _openOfficialService() async {
+    final name = _selected >= 0 && _selected < _channels.length
+      ? _channels[_selected].name.toLowerCase() : '';
+    final url = name.contains('sic')
+      ? 'https://opto.sic.pt/'
+      : name.contains('tvi')
+        ? 'https://tvi.iol.pt/'
+        : 'https://www.rtp.pt/play/';
+    try {
+      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (_) {}
+  }
+
   Future<void> _returnToChannels() async {
     _hideTimer?.cancel(); final old = _player; _player = null;
     if (mounted) setState(() { _fullScreen = false; _starting = false; _controls = true; _message = null; });
@@ -5804,7 +5818,28 @@ class _KMTvScreenState extends State<KMTvScreen> {
           Text('${_selected + 1} / ${_channels.length}', style: const TextStyle(color: Colors.white54)),
         ])),
       ])),
-      if (_message != null) Positioned(bottom: 20, left: 18, right: 18, child: Text(_message!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, backgroundColor: Colors.black87))),
+      if (_message != null) Positioned(
+        bottom: 20, left: 18, right: 18,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xE8171115),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: kBluePrimary.withOpacity(0.35)),
+          ),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(_message!, textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white, fontSize: 12)),
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: _openOfficialService,
+              icon: const Icon(Icons.open_in_new_rounded, size: 16),
+              label: const Text('Abrir serviço oficial do canal'),
+              style: TextButton.styleFrom(foregroundColor: kBluePrimary),
+            ),
+          ]),
+        ),
+      ),
     ])));
   }
 }
