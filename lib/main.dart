@@ -1502,7 +1502,7 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _saveSearchHistory() => _cache.write({'searchHistory': List<String>.from(_searchHistory)});
 
   void _rememberSearch(String value) {
-    final query = value.trim().replaceAll(RegExp(r'\\s+'), ' ');
+    final query = value.trim().replaceAll(RegExp(r'\s+'), ' ');
     if (query.isEmpty) return;
     _searchHistory.removeWhere((e) => e.toLowerCase() == query.toLowerCase());
     _searchHistory.insert(0, query);
