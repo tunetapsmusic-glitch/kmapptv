@@ -151,9 +151,7 @@ jobs:
         run: flutter pub get
 
       - name: Build private test APK
-        env:
-          MUSIXMATCH_KEY: ${{ secrets.MUSIXMATCH_KEY }}
-        run: flutter build apk --release --dart-define=MUSIXMATCH_KEY="$MUSIXMATCH_KEY"
+        run: flutter build apk --release
 
       - name: Upload private test artifact
         uses: actions/upload-artifact@v4
