@@ -2361,6 +2361,12 @@ class _HomeScreenState extends State<HomeScreen>
     final seq = ++_playSeq;
     _advancingOnEnd = false;
     final track = list[idx];
+    if (_lyricsEnabled) {
+      _lyricsTicker?.cancel();
+      _syncedLyrics.clear();
+      _activeLyricIndex = -1;
+      unawaited(_loadSyncedLyrics(track));
+    }
     setState(() {
       if (!keepShuffle) {
         _queueShuffled = false;
@@ -2519,6 +2525,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void dispose() {
+    _lyricsTicker?.cancel();
     _anim.dispose();
     _searchCtrl.dispose();
     _searchFocus.dispose();
@@ -3621,7 +3628,60 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                   ),
                 ),
-              if (_playerControlsVisible && ready)
+        
+      if (_lyricsEnabled && ready)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: AnimatedOpacity(
+                      opacity: _lyricsLoading || _syncedLyrics.isNotEmpty || _lyricsError != null ? 1 : 0,
+                      duration: const Duration(milliseconds: 420),
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(18, 18, 18, 54),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                            colors: [Colors.black.withOpacity(0.10), Colors.black.withOpacity(0.28), Colors.black.withOpacity(0.72)],
+                            stops: const [0, 0.52, 1],
+                          ),
+                        ),
+                        child: Column(children: [
+                          Align(alignment: Alignment.topRight, child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(color: Colors.black.withOpacity(0.48), borderRadius: BorderRadius.circular(20)),
+                            child: const Text('MUSIXMATCH', style: TextStyle(color: Colors.white70, fontSize: 8, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
+                          )),
+                          const Spacer(),
+                          if (_lyricsLoading)
+                            const CircularProgressIndicator(color: kBlueSoft)
+                          else if (_lyricsError != null)
+                            Text(_lyricsError!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600))
+                          else if (_syncedLyrics.isNotEmpty)
+                            AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 360),
+                              switchInCurve: Curves.easeOutCubic, switchOutCurve: Curves.easeInCubic,
+                              transitionBuilder: (child, animation) => FadeTransition(opacity: animation,
+                                child: SlideTransition(position: Tween<Offset>(begin: const Offset(0, 0.12), end: Offset.zero).animate(animation), child: child)),
+                              child: Column(key: ValueKey<int>(_activeLyricIndex), mainAxisSize: MainAxisSize.min, children: [
+                                if (_activeLyricIndex > 0)
+                                  Padding(padding: const EdgeInsets.only(bottom: 9), child: Text(_syncedLyrics[_activeLyricIndex - 1].text,
+                                    textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(color: Colors.white.withOpacity(0.34), fontSize: 12, fontWeight: FontWeight.w600))),
+                                Text(_activeLyricIndex >= 0 ? _syncedLyrics[_activeLyricIndex].text : _syncedLyrics.first.text,
+                                  textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Colors.white, fontSize: 19, height: 1.22, fontWeight: FontWeight.w900, shadows: [Shadow(color: Colors.black87, blurRadius: 12)])),
+                                if (_activeLyricIndex + 1 < _syncedLyrics.length)
+                                  Padding(padding: const EdgeInsets.only(top: 9), child: Text(_syncedLyrics[_activeLyricIndex + 1].text,
+                                    textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(color: Colors.white.withOpacity(0.40), fontSize: 12, fontWeight: FontWeight.w600))),
+                              ]),
+                            ),
+                          const Spacer(),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
+      if (_playerControlsVisible && ready)
                 Positioned(
                   left: 8,
                   right: 8,
@@ -3787,6 +3847,21 @@ class _HomeScreenState extends State<HomeScreen>
                         color: Colors.white,
                         fontWeight: FontWeight.w800,
                         fontSize: 12.5)),
+              ),
+
+              _CardBtn(
+                radius: 18, active: _lyricsEnabled, onTap: _toggleLyrics,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: _lyricsEnabled ? kBlueDeep.withOpacity(0.55) : Colors.white.withOpacity(0.045),
+                    borderRadius: BorderRadius.circular(18)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.lyrics_rounded, color: _lyricsEnabled ? kBlueSoft : Colors.white70, size: 15),
+                    const SizedBox(width: 4),
+                    Text(_lyricsEnabled ? 'Letra ativa' : 'Letra', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
+                  ]),
+                ),
               ),
               if (_queue.length > 2)
                 _CardBtn(
@@ -4348,6 +4423,7 @@ class _HomeScreenState extends State<HomeScreen>
                                                     },
                                                     onChanged: _onSearch,
                                                     onSubmitted: (value) {
+                                                      _rememberSearch(value);
                                                       _focusSearchResultsWhenReady = tv;
                                                       _searchTimer?.cancel();
                                                       _onSearch(value);
