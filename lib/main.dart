@@ -6173,7 +6173,6 @@ Future<void> activateForTab() async {
               ]),
             ),
           ),
-        ),
           ),
         ),
         const SizedBox(height: 9),
