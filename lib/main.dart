@@ -5425,9 +5425,11 @@ class _KMTvScreenState extends State<KMTvScreen> {
     final endEpoch = end.millisecondsSinceEpoch ~/ 1000;
     await Future.wait(sicChannels.map((channel) async {
       final name = channel.name.toLowerCase();
-      final sicId = name.contains('alta')
-        ? '549519c3-31fa-42de-a621-15e981082fd9'
-        : '14229a5c-765a-46ab-a43b-56822565e5b3';
+      final sicId = name.contains('replay')
+        ? 'd47400e0-19d9-4f71-94f4-2b4cfdc1a2ca'
+        : name.contains('alta') || name.contains('hd')
+          ? '549519c3-31fa-42de-a621-15e981082fd9'
+          : '14229a5c-765a-46ab-a43b-56822565e5b3';
       try {
         final uri = Uri.https('opto.sic.pt', '/api/v1/content/epg', {
           'startDate': '$startEpoch',
