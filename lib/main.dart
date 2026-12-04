@@ -5911,7 +5911,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
           return Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: InkWell(
-              onTap: () => _playChannel(index, fullscreen: false),
+              onTap: () => _playChannel(index, fullscreen: tv),
               borderRadius: BorderRadius.circular(14),
               child: Container(
                 padding: const EdgeInsets.all(12),
@@ -6187,7 +6187,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
           ((now.toUtc().difference(current.start).inSeconds /
             current.stop.difference(current.start).inSeconds).clamp(0.0, 1.0));
         return InkWell(
-          onTap: () => _playChannel(_channels.indexOf(channel)),
+          onTap: () => _playChannel(_channels.indexOf(channel), fullscreen: tv),
           borderRadius: BorderRadius.circular(15),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
