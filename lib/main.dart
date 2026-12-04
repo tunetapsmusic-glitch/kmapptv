@@ -2276,15 +2276,15 @@ class _HomeScreenState extends State<HomeScreen>
             '$artist $title official music video',
             '$artist $title official video',
             '$artist $title music video',
-            '$artist $title video',
-            '$title $artist official',
             '$artist $title',
           ];
 
+    // Consultar as pesquisas em paralelo para não fazer o utilizador esperar
+    // por várias rondas sequenciais; depois ordenar pela correspondência.
+    final resultSets = await Future.wait(queries.map(searchQuery));
     final ranked = <String, MapEntry<int, int>>{};
     var order = 0;
-    for (final query in queries) {
-      final results = await searchQuery(query);
+    for (final results in resultSets) {
       for (final video in results) {
         final id = video.id.value;
         final score = _scoreVideoCandidate(track, video);
