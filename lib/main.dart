@@ -998,7 +998,7 @@ class _HomeScreenState extends State<HomeScreen>
         final vid = v.id.value.trim();
         final rawTitle = v.title.trim();
         if (vid.length != 11 || rawTitle.isEmpty ||
-            RegExp(r'\b(lyrics?|lyric video|karaoke|reaction|fan.?made|cover|nightcore|slowed|reverb|sped up|live concert)\\b', caseSensitive: false).hasMatch(rawTitle)) continue;
+            RegExp(r'\b(lyrics?|lyric video|karaoke|reaction|fan.?made|cover|nightcore|slowed|reverb|sped up|live concert)\b', caseSensitive: false).hasMatch(rawTitle)) continue;
         final cover = v.thumbnails.highResUrl.isNotEmpty
             ? v.thumbnails.highResUrl
             : (v.thumbnails.mediumResUrl.isNotEmpty
@@ -2006,9 +2006,9 @@ class _HomeScreenState extends State<HomeScreen>
     if (wantedTitle.isEmpty || candidateTitle.isEmpty) return -1000;
 
     // Nunca selecionar vídeos de letras, lyric channels, covers ou uploads de fãs.
-    if (RegExp(r'\b(lyrics?|lyric video|audio only|visualizer|reaction|fan.?made|fan edit|cover|karaoke|nightcore|slowed|reverb|sped up|live|concert|compilation|tutorial)\\b')
+    if (RegExp(r'\b(lyrics?|lyric video|audio only|visualizer|reaction|fan.?made|fan edit|cover|karaoke|nightcore|slowed|reverb|sped up|live|concert|compilation|tutorial)\b')
         .hasMatch(rawTitle) ||
-        RegExp(r'\b(lyrics?|lyric|fan.?made|fan edit|cover|karaoke|nightcore|slowed|reverb|sped up|reaction)\\b')
+        RegExp(r'\b(lyrics?|lyric|fan.?made|fan edit|cover|karaoke|nightcore|slowed|reverb|sped up|reaction)\b')
             .hasMatch(rawAuthor)) return -1000;
 
     final titleWords = wantedTitle.split(' ').where((w) => w.length > 1).toSet();
