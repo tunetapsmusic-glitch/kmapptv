@@ -5252,6 +5252,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
   final Map<String, String> _epgChannelAliases = {};
   final _search = TextEditingController();
   final _tvPlayFocus = FocusNode(debugLabel: 'KM TV reproduzir ou pausar');
+  final _tvPreviewFocus = FocusNode(debugLabel: 'KM TV pré-visualização do canal');
   VideoPlayerController? _player;
   int _selected = -1;
   bool _loading = true, _starting = false, _fullScreen = false, _controls = true;
@@ -5356,7 +5357,7 @@ Future<void> activateForTab() async {
   @override
   void initState() { super.initState(); _loadChannels(); _epgRefreshTimer = Timer.periodic(const Duration(minutes: 30), (_) { if (mounted) _loadChannels(); }); }
   @override
-  void dispose() { _hideTimer?.cancel(); _epgRefreshTimer?.cancel(); _player?.dispose(); _client.close(); _search.dispose(); _tvPlayFocus.dispose(); super.dispose(); }
+  void dispose() { _hideTimer?.cancel(); _epgRefreshTimer?.cancel(); _player?.dispose(); _client.close(); _search.dispose(); _tvPlayFocus.dispose(); _tvPreviewFocus.dispose(); super.dispose(); }
   String _decode(String s) => s.replaceAll('&amp;', '&').replaceAll('&quot;', '"').replaceAll('&apos;', "'").trim();
 
   // Só canais nacionais portugueses; exclui rádios, áudio e canais estrangeiros.
@@ -6214,6 +6215,9 @@ Future<void> activateForTab() async {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Focus(
+          focusNode: _tvPreviewFocus,
+          canRequestFocus: tv,
+          skipTraversal: !tv,
           onFocusChange: (focused) {
             if (tv && mounted) {
               setState(() => _videoPreviewFocused = focused);
