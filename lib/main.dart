@@ -6223,6 +6223,7 @@ Future<void> activateForTab() async {
             final isConfirmKey = event.logicalKey == LogicalKeyboardKey.select ||
                 event.logicalKey == LogicalKeyboardKey.enter ||
                 event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+                event.logicalKey == LogicalKeyboardKey.gameButtonA ||
                 event.logicalKey == LogicalKeyboardKey.space;
             if (tv && event is KeyDownEvent && isConfirmKey) {
               _enterTvFullscreen();
