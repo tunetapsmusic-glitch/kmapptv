@@ -1,4 +1,5 @@
 name: Build KM APK
+# Build automatically on every update to main so the latest player changes are validated.
 
 on:
   push:
