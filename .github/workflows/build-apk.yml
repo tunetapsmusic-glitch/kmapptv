@@ -42,7 +42,7 @@ jobs:
           if "android:banner=" not in content:
               content = content.replace(
                   "<application",
-                  '<application android:banner="@drawable/km_tv_banner"',
+                  "<application android:banner=\"@drawable/km_tv_banner\"",
                   1
               )
           if "LEANBACK_LAUNCHER" not in content:
