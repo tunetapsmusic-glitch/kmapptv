@@ -607,7 +607,7 @@ class _HomeScreenState extends State<HomeScreen>
     with SingleTickerProviderStateMixin {
   static const _ytKey = String.fromEnvironment('YT_KEY');
   static const _batch = 8;
-  static const _musixmatchKey = String.fromEnvironment('MUSIXMATCH_KEY');
+  // LRCLIB fornece letras sincronizadas sem chave de API.
 
   // Charts carregados dos endpoints oficiais /chart da API pública Deezer.
   // O ID 174 identifica Portugal na API do Deezer.
@@ -1513,47 +1513,108 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _loadSyncedLyrics(KMTrack track) async {
     _lyricsTicker?.cancel();
-    if (_musixmatchKey.trim().isEmpty) {
-      if (mounted) setState(() { _lyricsLoading = false; _syncedLyrics.clear(); _activeLyricIndex = -1; _lyricsError = 'Configura a chave Musixmatch para carregar letras sincronizadas.'; });
-      return;
+    if (mounted) {
+      setState(() {
+        _lyricsLoading = true;
+        _lyricsError = null;
+        _syncedLyrics.clear();
+        _activeLyricIndex = -1;
+      });
     }
-    if (mounted) setState(() { _lyricsLoading = true; _lyricsError = null; _syncedLyrics.clear(); _activeLyricIndex = -1; });
     try {
-      final searchUri = Uri.https('api.musixmatch.com', '/ws/1.1/track.search', {'apikey': _musixmatchKey, 'q_track': track.title, 'q_artist': track.artist, 'f_has_subtitle': '1', 'page_size': '5', 's_track_rating': 'desc'});
-      final searchResponse = await http.get(searchUri).timeout(const Duration(seconds: 10));
-      if (searchResponse.statusCode != 200) throw Exception('Pesquisa Musixmatch indisponível (' + searchResponse.statusCode.toString() + ').');
-      final searchJson = json.decode(searchResponse.body) as Map<String, dynamic>;
-      final trackList = (((searchJson['message'] as Map?)?['body'] as Map?)?['track_list'] as List?) ?? [];
-      int? trackId;
-      for (final item in trackList) {
-        final data = (item as Map?)?['track'] as Map?;
-        final id = int.tryParse((data?['track_id'] ?? '').toString());
-        if (id != null) { trackId = id; break; }
+      final query = <String, String>{
+        'artist_name': track.artist,
+        'track_name': track.title,
+      };
+      final response = await http.get(
+        Uri.https('lrclib.net', '/api/get', query),
+        headers: const {
+          'Accept': 'application/json',
+          'User-Agent': 'KM Music/1.0 (Android)',
+        },
+      ).timeout(const Duration(seconds: 10));
+
+      Map<String, dynamic>? lyricData;
+      if (response.statusCode == 200) {
+        final decoded = json.decode(response.body);
+        if (decoded is Map<String, dynamic>) lyricData = decoded;
+      } else if (response.statusCode == 404) {
+        final searchResponse = await http.get(
+          Uri.https('lrclib.net', '/api/search', query),
+          headers: const {
+            'Accept': 'application/json',
+            'User-Agent': 'KM Music/1.0 (Android)',
+          },
+        ).timeout(const Duration(seconds: 10));
+        if (searchResponse.statusCode == 200) {
+          final results = json.decode(searchResponse.body);
+          if (results is List) {
+            final normalizedTitle = track.title.toLowerCase().trim();
+            final normalizedArtist = track.artist.toLowerCase().trim();
+            final candidates = results.whereType<Map>().toList();
+            candidates.sort((a, b) {
+              final aScore =
+                  ((a['syncedLyrics'] as String?)?.isNotEmpty == true ? 4 : 0) +
+                  ((a['trackName'] ?? '').toString().toLowerCase().trim() == normalizedTitle ? 2 : 0) +
+                  ((a['artistName'] ?? '').toString().toLowerCase().trim() == normalizedArtist ? 2 : 0);
+              final bScore =
+                  ((b['syncedLyrics'] as String?)?.isNotEmpty == true ? 4 : 0) +
+                  ((b['trackName'] ?? '').toString().toLowerCase().trim() == normalizedTitle ? 2 : 0) +
+                  ((b['artistName'] ?? '').toString().toLowerCase().trim() == normalizedArtist ? 2 : 0);
+              return bScore.compareTo(aScore);
+            });
+            for (final candidate in candidates) {
+              if ((candidate['syncedLyrics'] ?? '').toString().trim().isNotEmpty) {
+                lyricData = Map<String, dynamic>.from(candidate);
+                break;
+              }
+            }
+          }
+        }
+      } else {
+        throw Exception('LRCLIB indisponível (${response.statusCode}).');
       }
-      if (trackId == null) throw Exception('Não existe letra sincronizada para esta música.');
-      final subtitleUri = Uri.https('api.musixmatch.com', '/ws/1.1/track.subtitle.get', {'apikey': _musixmatchKey, 'track_id': trackId.toString(), 'subtitle_format': 'mxm'});
-      final subtitleResponse = await http.get(subtitleUri).timeout(const Duration(seconds: 10));
-      if (subtitleResponse.statusCode != 200) throw Exception('Não foi possível obter a letra sincronizada.');
-      final subtitleJson = json.decode(subtitleResponse.body) as Map<String, dynamic>;
-      final subtitle = (((subtitleJson['message'] as Map?)?['body'] as Map?)?['subtitle'] as Map?)?['subtitle_body'];
-      final decoded = subtitle is String ? json.decode(subtitle) : subtitle;
-      if (decoded is! List) throw Exception('Formato de letra sincronizada inválido.');
+
+      final lrc = (lyricData?['syncedLyrics'] ?? '').toString().trim();
+      if (lrc.isEmpty) {
+        throw Exception('Não foi encontrada letra sincronizada para esta música.');
+      }
+
       final lines = <_LyricLine>[];
-      for (final raw in decoded) {
-        if (raw is! Map) continue;
-        final lineText = (raw['text'] ?? '').toString().trim();
-        final time = raw['time'] as Map?;
-        final seconds = double.tryParse((time?['total'] ?? '').toString());
-        if (lineText.isNotEmpty && seconds != null) lines.add(_LyricLine(lineText, seconds));
+      final stampPattern = RegExp(r'\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]');
+      for (final rawLine in lrc.split(RegExp(r'\r?\n'))) {
+        final stamps = stampPattern.allMatches(rawLine).toList();
+        if (stamps.isEmpty) continue;
+        final lineText = rawLine.replaceAll(stampPattern, '').trim();
+        if (lineText.isEmpty) continue;
+        for (final stamp in stamps) {
+          final minutes = int.tryParse(stamp.group(1) ?? '') ?? 0;
+          final seconds = int.tryParse(stamp.group(2) ?? '') ?? 0;
+          final fraction = (stamp.group(3) ?? '').padRight(3, '0');
+          final millis = fraction.isEmpty ? 0 : (int.tryParse(fraction) ?? 0);
+          lines.add(_LyricLine(
+            lineText,
+            minutes * 60 + seconds + millis / 1000.0,
+          ));
+        }
       }
-      if (lines.isEmpty) throw Exception('Não há linhas sincronizadas disponíveis.');
-      lines.sort((a,b) => a.timeSeconds.compareTo(b.timeSeconds));
+      if (lines.isEmpty) {
+        throw Exception('A letra encontrada não tem tempos de sincronização válidos.');
+      }
+      lines.sort((a, b) => a.timeSeconds.compareTo(b.timeSeconds));
       if (!mounted || _cur?.favKey != track.favKey) return;
-      setState(() { _syncedLyrics..clear()..addAll(lines); _lyricsLoading = false; _lyricsError = null; });
+      setState(() {
+        _syncedLyrics..clear()..addAll(lines);
+        _lyricsLoading = false;
+        _lyricsError = null;
+      });
       _startLyricsTicker();
     } catch (e) {
       if (!mounted || _cur?.favKey != track.favKey) return;
-      setState(() { _lyricsLoading = false; _lyricsError = e.toString().replaceFirst('Exception: ', ''); });
+      setState(() {
+        _lyricsLoading = false;
+        _lyricsError = e.toString().replaceFirst('Exception: ', '');
+      });
     }
   }
 
@@ -3648,7 +3709,7 @@ class _HomeScreenState extends State<HomeScreen>
                           Align(alignment: Alignment.topRight, child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                             decoration: BoxDecoration(color: Colors.black.withOpacity(0.48), borderRadius: BorderRadius.circular(20)),
-                            child: const Text('MUSIXMATCH', style: TextStyle(color: Colors.white70, fontSize: 8, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
+                            child: const Text('LRCLIB', style: TextStyle(color: Colors.white70, fontSize: 8, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
                           )),
                           const Spacer(),
                           if (_lyricsLoading)
