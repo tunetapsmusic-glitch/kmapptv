@@ -5333,14 +5333,14 @@ class _KMTvScreenState extends State<KMTvScreen> {
   Future<void> _loadChannels() async {
     if (mounted) setState(() { _loading = true; _message = null; });
     try {
-      final responses = await Future.wait([
-        _client.get(Uri.parse(_m3uUrl)).timeout(const Duration(seconds: 30)),
-        _client.get(Uri.parse(_epgUrl)).timeout(const Duration(seconds: 40)),
-      ]);
-      if (responses[0].statusCode < 200 || responses[0].statusCode >= 300) throw Exception('M3U HTTP error');
+      // A grelha de canais e a reprodução arrancam sem esperar pelo EPG.
+      // O guia é carregado em paralelo e atualizado depois do primeiro canal iniciar.
+      final epgFuture = _client.get(Uri.parse(_epgUrl)).timeout(const Duration(seconds: 40));
+      final playlistResponse = await _client.get(Uri.parse(_m3uUrl)).timeout(const Duration(seconds: 30));
+      if (playlistResponse.statusCode < 200 || playlistResponse.statusCode >= 300) throw Exception('M3U HTTP error');
       final channels = <_KMTvChannel>[];
       String? name, id, logo, group;
-      final playlist = utf8.decode(responses[0].bodyBytes, allowMalformed: true);
+      final playlist = utf8.decode(playlistResponse.bodyBytes, allowMalformed: true);
       for (final raw in const LineSplitter().convert(playlist)) {
         final line = raw.trim();
         if (line.startsWith('#EXTINF')) {
@@ -5386,10 +5386,33 @@ class _KMTvScreenState extends State<KMTvScreen> {
         ..clear()
         ..addAll(playableChannels);
       if (channels.length > 35) channels.removeRange(35, channels.length);
+      if (!mounted) return;
+      setState(() {
+        _channels..clear()..addAll(channels);
+        _programmes.clear();
+        _loading = false;
+      });
+      if (channels.isEmpty) {
+        setState(() => _message = 'A lista foi recebida, mas não contém canais reconhecíveis.');
+        return;
+      }
+
+      // Começar a emissão assim que existir uma lista validada, mesmo que o EPG
+      // ainda esteja a responder. Isto evita a sensação de que a TV só arranca
+      // quando o utilizador abre manualmente o separador.
+      if (_selected < 0) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _selected >= 0 || _channels.isEmpty) return;
+          final tvi = _channels.indexWhere((c) => c.name.toLowerCase().startsWith('tvi'));
+          _playChannel(tvi >= 0 ? tvi : 0, fullscreen: false);
+        });
+      }
+
       final programmes = <_KMTvProgramme>[];
-      if (responses[1].statusCode >= 200 && responses[1].statusCode < 300) {
-        try {
-          final xml = XmlDocument.parse(utf8.decode(responses[1].bodyBytes, allowMalformed: true));
+      try {
+        final epgResponse = await epgFuture;
+        if (epgResponse.statusCode >= 200 && epgResponse.statusCode < 300) {
+          final xml = XmlDocument.parse(utf8.decode(epgResponse.bodyBytes, allowMalformed: true));
           String normaliseEpgName(String value) =>
               value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
           for (final channelNode in xml.findAllElements('channel')) {
@@ -5406,18 +5429,23 @@ class _KMTvScreenState extends State<KMTvScreen> {
             final stop = _parseXmlTvDate(node.getAttribute('stop') ?? '');
             final titleNodes = node.findElements('title');
             final title = titleNodes.isEmpty ? '' : _decode(titleNodes.first.innerText);
-            if (channelId.isNotEmpty && start != null && stop != null && title.isNotEmpty) programmes.add(_KMTvProgramme(title, channelId, start, stop));
+            if (channelId.isNotEmpty && start != null && stop != null && title.isNotEmpty) {
+              programmes.add(_KMTvProgramme(title, channelId, start, stop));
+            }
           }
-        } catch (_) { /* EPG inválido não impede a apresentação da lista de canais. */ }
+        }
+      } catch (_) {
+        // Falha do guia não deve interromper a transmissão em direto.
       }
-      // Completar a grelha com a programação publicada pelo próprio serviço SIC.
-      await Future.wait([
-        _loadOfficialSicEpg(channels, programmes),
-        _loadOfficialRtpEpg(channels, programmes),
-        _loadOfficialTviEpg(channels, programmes),
-      ]);
       if (!mounted) return;
-      setState(() { _channels..clear()..addAll(channels); _programmes..clear()..addAll(programmes); _loading = false; });
+      await Future.wait([
+        _loadOfficialSicEpg(_channels, programmes),
+        _loadOfficialRtpEpg(_channels, programmes),
+        _loadOfficialTviEpg(_channels, programmes),
+      ]);
+      if (mounted) setState(() {
+        _programmes..clear()..addAll(programmes);
+      });
       if (channels.isEmpty) {
         setState(() => _message = 'A lista foi recebida, mas não contém canais reconhecíveis.');
       } else if (_selected < 0) {
