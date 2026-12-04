@@ -728,6 +728,9 @@ class _HomeScreenState extends State<HomeScreen>
       );
     });
     _boot();
+    Future.delayed(const Duration(seconds: 6), () {
+      if (mounted) unawaited(_checkForUpdatesOnStartup());
+    });
   }
 
   String _decodeHtmlEntities(String input) {
@@ -1523,6 +1526,62 @@ class _HomeScreenState extends State<HomeScreen>
     return 0;
   }
 
+  Future<void> _checkForUpdatesOnStartup() async {
+    try {
+      final saved = await _cache.read();
+      final lastCheck = int.tryParse((saved['lastUpdateCheck'] ?? '0').toString()) ?? 0;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (now - lastCheck < const Duration(hours: 24).inMilliseconds) return;
+
+      final response = await http.get(
+        Uri.parse('https://api.github.com/repos/tunetapsmusic-glitch/KM-Releases/releases/latest'),
+        headers: const {
+          'Accept': 'application/vnd.github+json',
+          'User-Agent': 'KM-Android-App',
+        },
+      ).timeout(const Duration(seconds: 12));
+      await _cache.write({'lastUpdateCheck': now});
+      if (response.statusCode != 200) return;
+
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final tag = (data['tag_name'] ?? '').toString();
+      final latest = tag.replaceFirst(RegExp(r'^v'), '');
+      final info = await PackageInfo.fromPlatform();
+      if (latest.isEmpty || _compareAppVersions(latest, info.version) <= 0 || !mounted) return;
+
+      final releaseUrl = (data['html_url'] ??
+          'https://github.com/tunetapsmusic-glitch/KM-Releases/releases/latest').toString();
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: const Color(0xFF111111),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text('Atualização KM disponível',
+              style: TextStyle(color: Colors.white)),
+          content: Text(
+            'A versão $latest já está disponível. Podes atualizar agora ou continuar a usar esta versão e instalar mais tarde nas Definições.',
+            style: const TextStyle(color: Colors.white70, height: 1.4),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Mais tarde', style: TextStyle(color: Colors.white60)),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                launchUrl(Uri.parse(releaseUrl), mode: LaunchMode.externalApplication);
+              },
+              child: const Text('Ver atualização', style: TextStyle(color: kBlueSoft)),
+            ),
+          ],
+        ),
+      );
+    } catch (_) {
+      // A verificação é silenciosa quando não há rede ou o servidor está indisponível.
+    }
+  }
+
   Future<void> _showSettingsDialog() async {
     final info = await PackageInfo.fromPlatform();
     if (!mounted) return;
@@ -1580,7 +1639,7 @@ class _HomeScreenState extends State<HomeScreen>
                 });
                 try {
                   final response = await http.get(
-                    Uri.parse('https://api.github.com/repos/tunetapsmusic-glitch/kmapptv/releases/latest'),
+                    Uri.parse('https://api.github.com/repos/tunetapsmusic-glitch/KM-Releases/releases/latest'),
                     headers: const {
                       'Accept': 'application/vnd.github+json',
                       'User-Agent': 'KM-Android-App',
@@ -1592,7 +1651,7 @@ class _HomeScreenState extends State<HomeScreen>
                     final data = jsonDecode(response.body) as Map<String, dynamic>;
                     final tag = (data['tag_name'] ?? '').toString();
                     final latest = tag.replaceFirst(RegExp(r'^v'), '');
-                    releaseUrl = (data['html_url'] ?? 'https://github.com/tunetapsmusic-glitch/kmapptv/releases/latest').toString();
+                    releaseUrl = (data['html_url'] ?? 'https://github.com/tunetapsmusic-glitch/KM-Releases/releases/latest').toString();
                     updateAvailable = latest.isNotEmpty && _compareAppVersions(latest, info.version) > 0;
                     status = updateAvailable
                         ? 'Está disponível a versão $latest.'
