@@ -5214,16 +5214,16 @@ class _KMTvScreenState extends State<KMTvScreen> {
     final g = group.toLowerCase();
     final u = url.toLowerCase();
     final id = tvgId.toLowerCase();
-    final radioTerms = RegExp(r'\\b(radio|rádio|webradio|web radio|music radio)\\b');
+    final radioTerms = RegExp(r'\b(radio|rádio|webradio|web radio|music radio)\b');
     if (radioTerms.hasMatch(n) || radioTerms.hasMatch(g) ||
-        RegExp(r'\\.(mp3|aac|ogg|opus)(\\?|$)').hasMatch(u)) return false;
+        RegExp(r'\.(mp3|aac|ogg|opus)(\?|$)').hasMatch(u)) return false;
 
-    final portugueseGroup = RegExp(r'\\b(portugal|portuguese|portugu[eê]s|pt-pt|pt)\\b').hasMatch(g);
+    final portugueseGroup = RegExp(r'\b(portugal|portuguese|português|pt-pt|pt)\b').hasMatch(g);
     final portugueseDomain = id.endsWith('.pt') || u.contains('.pt/');
     final nationalChannels = RegExp(
-      r'^(rtp\\s*[123]|rtp\\s*\\w*|sic(\\s*\\w+)?|tvi(\\s*\\w+)?|cm(tv)?|cmtv|'
-      r'canal\\s*11|porto\\s*canal|sport\\s*tv(\\s*\\d+)?|benfica\\s*tv|b\\s*tv|'
-      r'canal\\s*hollywood\\s*portugal|fashion\\s*tv\\s*portugal)$',
+      r'^(rtp\s*[123]|rtp\s*\w*|sic(\s*\w+)?|tvi(\s*\w+)?|cm(tv)?|cmtv|'
+      r'canal\s*11|porto\s*canal|sport\s*tv(\s*\d+)?|benfica\s*tv|b\s*tv|'
+      r'canal\s*hollywood\s*portugal|fashion\s*tv\s*portugal)$',
     ).hasMatch(n);
     return portugueseGroup || portugueseDomain || nationalChannels;
   }
@@ -5583,7 +5583,31 @@ class _KMTvScreenState extends State<KMTvScreen> {
             if (current != null) Text('EM DIRETO · ${current.title}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12)),
           ])),
           IconButton(onPressed: () => _changeChannel(-1), icon: const Icon(Icons.skip_previous, color: Colors.white)),
-          IconButton(onPressed: () => _changeChannel(1), icon: const Icon(Icons.skip_next, color: Colors.white)),
+          IconButton(onPressed: () => _changeChannel(1), icon: const Icon(Icons.skip_next_rounded, color: Colors.white)),
+          IconButton(
+            tooltip: _muted ? 'Ativar som' : 'Silenciar',
+            onPressed: () async {
+              _muted = !_muted;
+              await c?.setVolume(_muted ? 0 : 1);
+              if (mounted) setState(() {});
+              _revealControls();
+            },
+            icon: Icon(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+              color: Colors.white),
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'Opções do leitor',
+            icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
+            color: const Color(0xFF21151A),
+            onSelected: (value) {
+              if (value == 'channels') _returnToChannels();
+              if (value == 'reload') _playChannel(_selected);
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'channels', child: Text('Lista de canais', style: TextStyle(color: Colors.white))),
+              PopupMenuItem(value: 'reload', child: Text('Recarregar transmissão', style: TextStyle(color: Colors.white))),
+            ],
+          ),
         ])),
         const Spacer(),
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
