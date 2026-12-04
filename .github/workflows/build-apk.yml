@@ -2,7 +2,7 @@ name: KM - Build privado de testes
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "stable-km-tv-2026-12-04"]
   workflow_dispatch:
 
 permissions:
