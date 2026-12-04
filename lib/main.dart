@@ -5688,7 +5688,8 @@ class _KMTvScreenState extends State<KMTvScreen> {
       await controller.setVolume(_muted ? 0 : 1);
       await controller.play();
       if (!mounted) return;
-      setState(() => _starting = false); widget.onStateChanged?.call(); _scheduleHide();
+      setState(() => _starting = false); widget.onStateChanged?.call();
+      if (useFullscreen) { _revealControls(focusPlay: true); } else { _scheduleHide(); }
     } catch (_) {
       if (_player == controller) _player = null;
       await controller.dispose();
@@ -5947,7 +5948,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
           child: Builder(builder: (context) {
             final focused = Focus.of(context).hasFocus;
             return InkWell(
-              onTap: () => _playChannel(index, fullscreen: false),
+              onTap: () => _playChannel(index, fullscreen: tv),
               borderRadius: BorderRadius.circular(14),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 140),
@@ -6204,8 +6205,18 @@ class _KMTvScreenState extends State<KMTvScreen> {
       }
       return KeyEventResult.ignored;
     }, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _revealControls, child: Stack(fit: StackFit.expand, children: [
-      if (ready) Center(child: AspectRatio(aspectRatio: c!.value.aspectRatio > 0 ? c.value.aspectRatio : 16 / 9, child: VideoPlayer(c)))
-      else const Center(child: CircularProgressIndicator(color: kBluePrimary)),
+      if (ready) Positioned.fill(
+        child: ClipRect(
+          child: FittedBox(
+            fit: BoxFit.cover,
+            child: SizedBox(
+              width: c!.value.size.width,
+              height: c.value.size.height,
+              child: VideoPlayer(c),
+            ),
+          ),
+        ),
+      ) else const Center(child: CircularProgressIndicator(color: kBluePrimary)),
       if (_starting) const Center(child: CircularProgressIndicator(color: kBluePrimary)),
       if (_controls) Container(
         decoration: BoxDecoration(
