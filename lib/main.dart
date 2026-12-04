@@ -5446,17 +5446,6 @@ class _KMTvScreenState extends State<KMTvScreen> {
       if (mounted) setState(() {
         _programmes..clear()..addAll(programmes);
       });
-      if (channels.isEmpty) {
-        setState(() => _message = 'A lista foi recebida, mas não contém canais reconhecíveis.');
-      } else if (_selected < 0) {
-        // Abrir preferencialmente a TVI; se não houver uma fonte validada,
-        // escolher a primeira transmissão efetivamente disponível.
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || _selected >= 0 || _channels.isEmpty) return;
-          final tvi = _channels.indexWhere((c) => c.name.toLowerCase().startsWith('tvi'));
-          _playChannel(tvi >= 0 ? tvi : 0, fullscreen: false);
-        });
-      }
     } catch (_) {
       if (mounted) setState(() { _loading = false; _message = 'Não foi possível obter a lista de canais. Confirma a ligação e tenta novamente.'; });
     }
