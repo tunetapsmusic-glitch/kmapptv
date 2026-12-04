@@ -5279,12 +5279,58 @@ class _KMTvScreenState extends State<KMTvScreen> {
           }
         } catch (_) { /* EPG inválido não impede a apresentação da lista de canais. */ }
       }
+      // Completar a grelha com a programação publicada pelo próprio serviço SIC.
+      await _loadOfficialSicEpg(channels, programmes);
       if (!mounted) return;
       setState(() { _channels..clear()..addAll(channels); _programmes..clear()..addAll(programmes); _loading = false; });
       if (channels.isEmpty) setState(() => _message = 'A lista foi recebida, mas não contém canais reconhecíveis.');
     } catch (_) {
       if (mounted) setState(() { _loading = false; _message = 'Não foi possível obter a lista de canais. Confirma a ligação e tenta novamente.'; });
     }
+  }
+
+  Future<void> _loadOfficialSicEpg(
+    List<_KMTvChannel> channels,
+    List<_KMTvProgramme> programmes,
+  ) async {
+    final sicChannels = channels.where((channel) =>
+      channel.name.toLowerCase().startsWith('sic')).toList();
+    if (sicChannels.isEmpty) return;
+    final start = DateTime.now().toUtc();
+    final end = start.add(const Duration(days: 1));
+    final startEpoch = start.millisecondsSinceEpoch ~/ 1000;
+    final endEpoch = end.millisecondsSinceEpoch ~/ 1000;
+    await Future.wait(sicChannels.map((channel) async {
+      final name = channel.name.toLowerCase();
+      final sicId = name.contains('alta')
+        ? '549519c3-31fa-42de-a621-15e981082fd9'
+        : '14229a5c-765a-46ab-a43b-56822565e5b3';
+      try {
+        final uri = Uri.https('opto.sic.pt', '/api/v1/content/epg', {
+          'startDate': '$startEpoch',
+          'endDate': '$endEpoch',
+          'channels': sicId,
+        });
+        final response = await _client.get(uri).timeout(const Duration(seconds: 9));
+        if (response.statusCode < 200 || response.statusCode >= 300) return;
+        final data = jsonDecode(utf8.decode(response.bodyBytes));
+        if (data is! List) return;
+        for (final item in data.whereType<Map>()) {
+          final title = (item['title'] ?? '').toString().trim();
+          final startValue = int.tryParse((item['start_time'] ?? '').toString());
+          final stopValue = int.tryParse((item['end_time'] ?? '').toString());
+          if (title.isEmpty || startValue == null || stopValue == null || stopValue <= startValue) continue;
+          programmes.add(_KMTvProgramme(
+            title,
+            channel.id,
+            DateTime.fromMillisecondsSinceEpoch(startValue * 1000, isUtc: true),
+            DateTime.fromMillisecondsSinceEpoch(stopValue * 1000, isUtc: true),
+          ));
+        }
+      } catch (_) {
+        // Se a fonte oficial estiver indisponível, manter a grelha XMLTV existente.
+      }
+    }));
   }
 
   DateTime? _parseXmlTvDate(String value) {
