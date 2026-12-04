@@ -5154,6 +5154,214 @@ class _KMTvScreenState extends State<KMTvScreen> {
   void dispose() { _hideTimer?.cancel(); _player?.dispose(); _client.close(); _search.dispose(); super.dispose(); }
   String _decode(String s) => s.replaceAll('&amp;', '&').replaceAll('&quot;', '"').replaceAll('&apos;', "'").trim();
 
+  // Só canais nacionais portugueses; exclui rádios, áudio e canais estrangeiros.
+  bool _isPortugueseTvChannel(String name, String group, String url, String tvgId) {
+    final n = name.toLowerCase().trim();
+    final g = group.toLowerCase();
+    final u = url.toLowerCase();
+    final id = tvgId.toLowerCase();
+    final radioTerms = RegExp(r'\b(radio|rádio|radio fm|fm|webradio|web radio|music radio)\b');
+    if (radioTerms.hasMatch(n) || radioTerms.hasMatch(g) ||
+        RegExp(r'\.(mp3|aac|ogg|opus)(\?|$)').hasMatch(u)) return false;
+
+    final portugueseGroup = RegExp(r'\b(portugal|portuguese|portugu[eê]s|pt-pt|pt)\b').hasMatch(g);
+    final portugueseDomain = id.endsWith('.pt') || u.contains('.pt/');
+    final nationalChannels = RegExp(
+      r'^(rtp\s*[123]|rtp\s*\w*|sic(\s*\w+)?|tvi(\s*\w+)?|cm(tv)?|cmtv|'
+      r'canal\s*11|porto\s*canal|sport\s*tv(\s*\d+)?|benfica\s*tv|b\s*tv|'
+      r'canal\s*hollywood\s*portugal|fashion\s*tv\s*portugal)
+    if (mounted) setState(() { _loading = true; _message = null; });
+    try {
+      final responses = await Future.wait([
+        _client.get(Uri.parse(_m3uUrl)).timeout(const Duration(seconds: 30)),
+        _client.get(Uri.parse(_epgUrl)).timeout(const Duration(seconds: 40)),
+      ]);
+      if (responses[0].statusCode < 200 || responses[0].statusCode >= 300) throw Exception('M3U HTTP error');
+      final channels = <_KMTvChannel>[];
+      String? name, id, logo, group;
+      final playlist = utf8.decode(responses[0].bodyBytes, allowMalformed: true);
+      for (final raw in const LineSplitter().convert(playlist)) {
+        final line = raw.trim();
+        if (line.startsWith('#EXTINF')) {
+          String attr(String key) => RegExp('$key="([^"]*)"').firstMatch(line)?.group(1) ?? '';
+          id = attr('tvg-id'); logo = attr('tvg-logo'); group = attr('group-title');
+          name = line.contains(',') ? _decode(line.substring(line.lastIndexOf(',') + 1)) : 'Canal';
+        } else if (line.isNotEmpty && !line.startsWith('#') && name != null) {
+          final uri = Uri.tryParse(line);
+          if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
+            channels.add(_KMTvChannel(name: name!, url: line, id: id ?? '', logo: logo ?? '', group: group ?? 'Canais'));
+          }
+          name = null; id = null; logo = null; group = null;
+        }
+      }
+      final programmes = <_KMTvProgramme>[];
+      if (responses[1].statusCode >= 200 && responses[1].statusCode < 300) {
+        try {
+          final xml = XmlDocument.parse(utf8.decode(responses[1].bodyBytes, allowMalformed: true));
+          for (final node in xml.findAllElements('programme')) {
+            final channelId = node.getAttribute('channel') ?? '';
+            final start = _parseXmlTvDate(node.getAttribute('start') ?? '');
+            final stop = _parseXmlTvDate(node.getAttribute('stop') ?? '');
+            final titleNodes = node.findElements('title');
+            final title = titleNodes.isEmpty ? '' : _decode(titleNodes.first.innerText);
+            if (channelId.isNotEmpty && start != null && stop != null && title.isNotEmpty) programmes.add(_KMTvProgramme(title, channelId, start, stop));
+          }
+        } catch (_) { /* EPG inválido não impede a apresentação da lista de canais. */ }
+      }
+      if (!mounted) return;
+      setState(() { _channels..clear()..addAll(channels); _programmes..clear()..addAll(programmes); _loading = false; });
+      if (channels.isEmpty) setState(() => _message = 'A lista foi recebida, mas não contém canais reconhecíveis.');
+    } catch (_) {
+      if (mounted) setState(() { _loading = false; _message = 'Não foi possível obter a lista de canais. Confirma a ligação e tenta novamente.'; });
+    }
+  }
+
+  DateTime? _parseXmlTvDate(String value) {
+    final m = RegExp(r'^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(?:\s*([+-])(\d{2})(\d{2}))?').firstMatch(value);
+    if (m == null) return null;
+    try {
+      final date = DateTime.utc(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!), int.parse(m[4]!), int.parse(m[5]!), int.parse(m[6]!));
+      if (m[7] == null) return date;
+      final offset = Duration(hours: int.parse(m[8]!), minutes: int.parse(m[9]!));
+      return m[7] == '+' ? date.subtract(offset) : date.add(offset);
+    } catch (_) { return null; }
+  }
+  _KMTvProgramme? _programme(_KMTvChannel channel, {bool next = false}) {
+    if (channel.id.isEmpty) return null;
+    final now = DateTime.now().toUtc();
+    final list = _programmes.where((p) => p.channelId == channel.id).toList()..sort((a,b) => a.start.compareTo(b.start));
+    for (final p in list) { if (next ? p.start.isAfter(now) : (!now.isBefore(p.start) && now.isBefore(p.stop))) return p; }
+    return null;
+  }
+
+  Future<void> _playChannel(int index) async {
+    if (index < 0 || index >= _channels.length) return;
+    final previous = _player;
+    setState(() { _selected = index; _fullScreen = true; _starting = true; _controls = true; _message = null; });
+    _player = null; await previous?.dispose();
+    final controller = VideoPlayerController.networkUrl(Uri.parse(_channels[index].url), videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: false));
+    _player = controller;
+    try {
+      await controller.initialize().timeout(const Duration(seconds: 35));
+      if (!mounted || _player != controller) { await controller.dispose(); return; }
+      await controller.play();
+      if (!mounted) return;
+      setState(() => _starting = false); _scheduleHide();
+    } catch (_) {
+      if (mounted) setState(() { _starting = false; _message = 'Não foi possível iniciar esta transmissão. O canal pode estar temporariamente indisponível ou usar um formato não suportado.'; });
+    }
+  }
+  Future<void> _returnToChannels() async {
+    _hideTimer?.cancel(); final old = _player; _player = null;
+    if (mounted) setState(() { _fullScreen = false; _starting = false; _controls = true; _message = null; });
+    await old?.dispose();
+  }
+  Future<bool> _onBack() async { if (_fullScreen) { await _returnToChannels(); return false; } return true; }
+  void _scheduleHide() {
+    _hideTimer?.cancel();
+    _hideTimer = Timer(const Duration(seconds: 5), () { if (mounted && _fullScreen && _player?.value.isPlaying == true) setState(() => _controls = false); });
+  }
+  void _revealControls() { if (!_controls) setState(() => _controls = true); _scheduleHide(); }
+  Future<void> _changeChannel(int delta) async { if (_channels.isNotEmpty) await _playChannel((_selected + delta + _channels.length) % _channels.length); }
+
+  @override
+  Widget build(BuildContext context) {
+    final tv = MediaQuery.of(context).size.width > 700;
+    return WillPopScope(onWillPop: _onBack, child: Scaffold(backgroundColor: Colors.black, body: SafeArea(child: _fullScreen ? _playerView(tv) : _channelMenu(tv))));
+  }
+
+  Widget _channelMenu(bool tv) {
+    final shown = _channels.where((c) => '${c.name} ${c.group}'.toLowerCase().contains(_filter.toLowerCase())).toList();
+    return Column(children: [
+      Padding(padding: EdgeInsets.fromLTRB(tv ? 32 : 14, 10, tv ? 32 : 14, 12), child: Row(children: [
+        IconButton(onPressed: () => Navigator.of(context).pop(), icon: const Icon(Icons.arrow_back, color: Colors.white)),
+        const SizedBox(width: 8), const Text('KM TV', style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w900)),
+        const Spacer(), IconButton(tooltip: 'Atualizar canais e EPG', onPressed: _loadChannels, icon: const Icon(Icons.refresh, color: Colors.white70)),
+      ])),
+      Padding(padding: EdgeInsets.symmetric(horizontal: tv ? 38 : 16), child: TextField(
+        controller: _search, onChanged: (v) => setState(() => _filter = v), style: const TextStyle(color: Colors.white),
+        decoration: InputDecoration(hintText: 'Pesquisar canais', hintStyle: const TextStyle(color: Colors.white38), prefixIcon: const Icon(Icons.search, color: Colors.white54), filled: true, fillColor: const Color(0xFF151515), border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none)),
+      )),
+      if (_loading) const Expanded(child: Center(child: CircularProgressIndicator(color: kBluePrimary)))
+      else if (_channels.isEmpty) Expanded(child: Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Icon(Icons.live_tv, color: Colors.white38, size: 44), const SizedBox(height: 12),
+        Text(_message ?? 'Sem canais disponíveis.', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
+        const SizedBox(height: 16), ElevatedButton(onPressed: _loadChannels, child: const Text('Tentar novamente')),
+      ]))))
+      else Expanded(child: GridView.builder(
+        padding: EdgeInsets.fromLTRB(tv ? 38 : 16, 20, tv ? 38 : 16, 26),
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: tv ? 5 : (MediaQuery.of(context).size.width >= 430 ? 3 : 2), childAspectRatio: tv ? 1.48 : 1.22, crossAxisSpacing: 12, mainAxisSpacing: 12),
+        itemCount: shown.length,
+        itemBuilder: (context, i) {
+          final channel = shown[i]; final index = _channels.indexOf(channel);
+          final now = _programme(channel); final next = _programme(channel, next: true);
+          return Focus(autofocus: i == 0, child: Builder(builder: (context) {
+            final focused = Focus.of(context).hasFocus;
+            return InkWell(onTap: () => _playChannel(index), borderRadius: BorderRadius.circular(16), child: AnimatedContainer(
+              duration: const Duration(milliseconds: 120), padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: const Color(0xFF121212), borderRadius: BorderRadius.circular(16), border: Border.all(color: focused ? kBluePrimary : Colors.white12, width: focused ? 2.4 : 1)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: Center(child: channel.logo.isNotEmpty ? CachedNetworkImage(imageUrl: channel.logo, fit: BoxFit.contain, errorWidget: (_, __, ___) => const Icon(Icons.live_tv, color: Colors.white54, size: 34)) : const Icon(Icons.live_tv, color: Colors.white54, size: 34))),
+                const SizedBox(height: 7), Text(channel.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                if (now != null) Text('AGORA · ${now.title}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                if (next != null) Text('A SEGUIR · ${next.title}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white38, fontSize: 9)),
+              ]),
+            ));
+          }));
+        },
+      )),
+    ]);
+  }
+
+  Widget _playerView(bool tv) {
+    final channel = _channels[_selected]; final c = _player;
+    final ready = c?.value.isInitialized == true; final playing = ready && c!.value.isPlaying;
+    final current = _programme(channel); final upcoming = _programme(channel, next: true);
+    return Focus(autofocus: true, onKeyEvent: (_, event) {
+      if (event is KeyDownEvent) {
+        final key = event.logicalKey;
+        if (key == LogicalKeyboardKey.arrowRight) { _changeChannel(1); return KeyEventResult.handled; }
+        if (key == LogicalKeyboardKey.arrowLeft) { _changeChannel(-1); return KeyEventResult.handled; }
+        if (key == LogicalKeyboardKey.select || key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter || key == LogicalKeyboardKey.gameButtonA || key == LogicalKeyboardKey.space) {
+          if (ready) { playing ? c!.pause() : c!.play(); } _revealControls(); return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack || key == LogicalKeyboardKey.browserBack) { _returnToChannels(); return KeyEventResult.handled; }
+      }
+      return KeyEventResult.ignored;
+    }, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _revealControls, child: Stack(fit: StackFit.expand, children: [
+      if (ready) Center(child: AspectRatio(aspectRatio: c!.value.aspectRatio > 0 ? c.value.aspectRatio : 16 / 9, child: VideoPlayer(c)))
+      else const Center(child: CircularProgressIndicator(color: kBluePrimary)),
+      if (_starting) const Center(child: CircularProgressIndicator(color: kBluePrimary)),
+      if (_controls) Container(color: Colors.black.withOpacity(0.34), child: Column(children: [
+        Padding(padding: EdgeInsets.all(tv ? 26 : 10), child: Row(children: [
+          IconButton(onPressed: _returnToChannels, icon: const Icon(Icons.arrow_back, color: Colors.white, size: 28)), const SizedBox(width: 8),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(channel.name, style: TextStyle(color: Colors.white, fontSize: tv ? 22 : 17, fontWeight: FontWeight.w900)),
+            if (current != null) Text('EM DIRETO · ${current.title}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          ])),
+          IconButton(onPressed: () => _changeChannel(-1), icon: const Icon(Icons.skip_previous, color: Colors.white)),
+          IconButton(onPressed: () => _changeChannel(1), icon: const Icon(Icons.skip_next, color: Colors.white)),
+        ])),
+        const Spacer(),
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          IconButton(iconSize: tv ? 46 : 38, onPressed: () => _changeChannel(-1), icon: const Icon(Icons.chevron_left, color: Colors.white)),
+          IconButton(iconSize: tv ? 58 : 48, onPressed: () { if (ready) { playing ? c!.pause() : c!.play(); } _revealControls(); }, icon: Icon(playing ? Icons.pause_circle_filled : Icons.play_circle_fill, color: Colors.white)),
+          IconButton(iconSize: tv ? 46 : 38, onPressed: () => _changeChannel(1), icon: const Icon(Icons.chevron_right, color: Colors.white)),
+        ]),
+        Padding(padding: EdgeInsets.fromLTRB(20, 10, 20, tv ? 26 : 16), child: Row(children: [
+          Expanded(child: Text(upcoming == null ? 'KM TV' : 'A seguir: ${upcoming.title}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70))),
+          Text('${_selected + 1} / ${_channels.length}', style: const TextStyle(color: Colors.white54)),
+        ])),
+      ])),
+      if (_message != null) Positioned(bottom: 20, left: 18, right: 18, child: Text(_message!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, backgroundColor: Colors.black87))),
+    ])));
+  }
+}
+,
+    ).hasMatch(n);
+    return portugueseGroup || portugueseDomain || nationalChannels;
+  }
+
   Future<void> _loadChannels() async {
     if (mounted) setState(() { _loading = true; _message = null; });
     try {
