@@ -710,6 +710,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   VideoPlayerController? _vc;
   KMTrack? _cur;
+  final GlobalKey<_KMTvScreenState> _tvScreenKey = GlobalKey<_KMTvScreenState>();
 
   @override
   void initState() {
@@ -2782,6 +2783,7 @@ class _HomeScreenState extends State<HomeScreen>
       {String? title, KMCollectionItem? collection}) async {
     if (idx < 0 || idx >= list.length) return;
     final keepShuffle = identical(list, _queue) && _queueShuffled;
+    _tvScreenKey.currentState?.stopPlayback();
     final seq = ++_playSeq;
     _bufferingRecoveryTimer?.cancel();
     _bufferRecoveryUsed = false;
@@ -5126,9 +5128,20 @@ class _HomeScreenState extends State<HomeScreen>
                                     ),
                             ),
                           ),
-                              const KMTvScreen(embedded: true),
+                              KMTvScreen(
+                                key: _tvScreenKey,
+                                embedded: true,
+                                onPlaybackStarted: _closePlayer,
+                                onStateChanged: () { if (mounted) setState(() {}); },
+                                onOpenTvTab: () => _selectTab(3),
+                              ),
                             ]),
                   ),
+                  if (_tab != 3 && _cur == null && _tvScreenKey.currentState?.hasPlayer == true)
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1280),
+                      child: _tvScreenKey.currentState!.buildSharedMiniPlayer(tv),
+                    ),
                   if (_cur != null && _minimized)
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 1280),
@@ -5187,7 +5200,10 @@ class _KMTvProgramme {
 }
 class KMTvScreen extends StatefulWidget {
   final bool embedded;
-  const KMTvScreen({super.key, this.embedded = false});
+  final VoidCallback? onPlaybackStarted;
+  final VoidCallback? onStateChanged;
+  final VoidCallback? onOpenTvTab;
+  const KMTvScreen({super.key, this.embedded = false, this.onPlaybackStarted, this.onStateChanged, this.onOpenTvTab});
   @override
   State<KMTvScreen> createState() => _KMTvScreenState();
 }
@@ -5210,6 +5226,50 @@ class _KMTvScreenState extends State<KMTvScreen> {
   String _filter = '';
   Timer? _hideTimer;
   Timer? _epgRefreshTimer;
+  bool get hasPlayer => _player != null && _selected >= 0 && _selected < _channels.length;
+  void stopPlayback() { unawaited(_closeMiniPlayer()); }
+  Widget buildSharedMiniPlayer(bool tv) {
+    final channel = _channels[_selected];
+    final controller = _player;
+    final ready = controller?.value.isInitialized == true;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(tv ? 24 : 10, 2, tv ? 24 : 10, tv ? 5 : 3),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Material(
+          color: const Color(0xFF090D14),
+          child: InkWell(
+            onTap: widget.onOpenTvTab,
+            child: Container(
+              height: tv ? 58 : 52,
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(colors: [Color(0xFF211018), Color(0xFF090D14)]),
+                border: Border.all(color: Colors.white.withOpacity(0.10)),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(children: [
+                ClipRRect(borderRadius: BorderRadius.circular(7), child: SizedBox(
+                  width: tv ? 68 : 58, height: tv ? 46 : 40,
+                  child: ready ? FittedBox(fit: BoxFit.cover, child: SizedBox(
+                    width: controller!.value.aspectRatio * 44, height: 44, child: VideoPlayer(controller)))
+                    : const ColoredBox(color: Colors.black, child: Icon(Icons.live_tv_rounded, color: kBlueSoft)),
+                )),
+                const SizedBox(width: 10),
+                Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(channel.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
+                  const SizedBox(height: 2),
+                  const Text('EM DIRETO · KM TV', style: TextStyle(color: kBlueSoft, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: .6)),
+                ])),
+                IconButton(tooltip: 'Pausar/Reproduzir', onPressed: !ready ? null : () { controller!.value.isPlaying ? controller.pause() : controller.play(); }, icon: Icon(ready && controller!.value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 25)),
+                IconButton(tooltip: 'Fechar leitor', onPressed: stopPlayback, icon: const Icon(Icons.close_rounded, color: Colors.white60, size: 20)),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
   @override
   void initState() { super.initState(); _loadChannels(); _epgRefreshTimer = Timer.periodic(const Duration(minutes: 30), (_) { if (mounted) _loadChannels(); }); }
   @override
@@ -5603,10 +5663,12 @@ class _KMTvScreenState extends State<KMTvScreen> {
   Future<void> _playChannel(int index, {bool fullscreen = true}) async {
     if (index < 0 || index >= _channels.length) return;
     final failedChannel = _channels[index];
+    widget.onPlaybackStarted?.call();
     final previous = _player;
     final isTvDevice = MediaQuery.of(context).size.width > 700;
     final useFullscreen = fullscreen && isTvDevice;
     setState(() { _selected = index; _fullScreen = useFullscreen; _starting = true; _controls = true; _message = null; });
+    widget.onStateChanged?.call();
     if (useFullscreen) {
       _openFullscreenRoute(true);
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
@@ -5623,7 +5685,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
       await controller.setVolume(_muted ? 0 : 1);
       await controller.play();
       if (!mounted) return;
-      setState(() => _starting = false); _scheduleHide();
+      setState(() => _starting = false); widget.onStateChanged?.call(); _scheduleHide();
     } catch (_) {
       if (_player == controller) _player = null;
       await controller.dispose();
@@ -5679,6 +5741,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
     _hideTimer?.cancel();
     final old = _player; _player = null;
     if (mounted) setState(() { _selected = -1; _starting = false; _message = null; });
+    widget.onStateChanged?.call();
     await old?.dispose();
   }
   Future<bool> _onBack() async { if (_fullScreen) { await _returnToChannels(); return false; } return true; }
