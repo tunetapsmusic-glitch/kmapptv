@@ -23,6 +23,12 @@ const String kSubscribeUrl =
 
 enum KMCollectionType { playlist, artist, album }
 
+class _LyricLine {
+ final String text;
+ final double timeSeconds;
+ const _LyricLine(this.text,this.timeSeconds);
+}
+
 class KMTrack {
   final String title;
   final String artist;
@@ -601,6 +607,7 @@ class _HomeScreenState extends State<HomeScreen>
     with SingleTickerProviderStateMixin {
   static const _ytKey = String.fromEnvironment('YT_KEY');
   static const _batch = 8;
+  static const _musixmatchKey = String.fromEnvironment('MUSIXMATCH_KEY');
 
   // Charts carregados dos endpoints oficiais /chart da API pública Deezer.
   // O ID 174 identifica Portugal na API do Deezer.
@@ -634,6 +641,13 @@ class _HomeScreenState extends State<HomeScreen>
   final Map<String, DateTime> _streamCacheAt = {};
   final Map<String, Future<String?>> _streamResolveJobs = {};
   final List<KMTrack> _heardTracks = [];
+  final List<String> _searchHistory = [];
+  final List<_LyricLine> _syncedLyrics = [];
+  Timer? _lyricsTicker;
+  bool _lyricsEnabled = false;
+  bool _lyricsLoading = false;
+  String? _lyricsError;
+  int _activeLyricIndex = -1;
 
   List<KMTrack> _allShorts = [];
   List<KMTrack> _shorts = [];
@@ -763,6 +777,9 @@ class _HomeScreenState extends State<HomeScreen>
           ..addAll(((s['favAlbums'] as List?) ?? [])
               .whereType<Map>()
               .map((e) => KMCollectionItem.fromJson(e)));
+        _searchHistory
+          ..clear()
+          ..addAll(((s['searchHistory'] as List?) ?? []).map((e) => e.toString()).where((e) => e.trim().isNotEmpty).take(12));
         _heardTracks
           ..clear()
           ..addAll(((s['heardTracks'] as List?) ?? [])
@@ -1481,6 +1498,83 @@ class _HomeScreenState extends State<HomeScreen>
         'idCache': _idCache,
         'heardTracks': _heardTracks.take(40).map((e) => e.toJson()).toList(),
       });
+
+  Future<void> _saveSearchHistory() => _cache.write({'searchHistory': List<String>.from(_searchHistory)});
+
+  void _rememberSearch(String value) {
+    final query = value.trim().replaceAll(RegExp(r'\\s+'), ' ');
+    if (query.isEmpty) return;
+    _searchHistory.removeWhere((e) => e.toLowerCase() == query.toLowerCase());
+    _searchHistory.insert(0, query);
+    if (_searchHistory.length > 12) _searchHistory.removeRange(12, _searchHistory.length);
+    unawaited(_saveSearchHistory());
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _loadSyncedLyrics(KMTrack track) async {
+    _lyricsTicker?.cancel();
+    if (_musixmatchKey.trim().isEmpty) {
+      if (mounted) setState(() { _lyricsLoading = false; _syncedLyrics.clear(); _activeLyricIndex = -1; _lyricsError = 'Configura a chave Musixmatch para carregar letras sincronizadas.'; });
+      return;
+    }
+    if (mounted) setState(() { _lyricsLoading = true; _lyricsError = null; _syncedLyrics.clear(); _activeLyricIndex = -1; });
+    try {
+      final searchUri = Uri.https('api.musixmatch.com', '/ws/1.1/track.search', {'apikey': _musixmatchKey, 'q_track': track.title, 'q_artist': track.artist, 'f_has_subtitle': '1', 'page_size': '5', 's_track_rating': 'desc'});
+      final searchResponse = await http.get(searchUri).timeout(const Duration(seconds: 10));
+      if (searchResponse.statusCode != 200) throw Exception('Pesquisa Musixmatch indisponível (' + searchResponse.statusCode.toString() + ').');
+      final searchJson = json.decode(searchResponse.body) as Map<String, dynamic>;
+      final trackList = (((searchJson['message'] as Map?)?['body'] as Map?)?['track_list'] as List?) ?? [];
+      int? trackId;
+      for (final item in trackList) {
+        final data = (item as Map?)?['track'] as Map?;
+        final id = int.tryParse((data?['track_id'] ?? '').toString());
+        if (id != null) { trackId = id; break; }
+      }
+      if (trackId == null) throw Exception('Não existe letra sincronizada para esta música.');
+      final subtitleUri = Uri.https('api.musixmatch.com', '/ws/1.1/track.subtitle.get', {'apikey': _musixmatchKey, 'track_id': trackId.toString(), 'subtitle_format': 'mxm'});
+      final subtitleResponse = await http.get(subtitleUri).timeout(const Duration(seconds: 10));
+      if (subtitleResponse.statusCode != 200) throw Exception('Não foi possível obter a letra sincronizada.');
+      final subtitleJson = json.decode(subtitleResponse.body) as Map<String, dynamic>;
+      final subtitle = (((subtitleJson['message'] as Map?)?['body'] as Map?)?['subtitle'] as Map?)?['subtitle_body'];
+      final decoded = subtitle is String ? json.decode(subtitle) : subtitle;
+      if (decoded is! List) throw Exception('Formato de letra sincronizada inválido.');
+      final lines = <_LyricLine>[];
+      for (final raw in decoded) {
+        if (raw is! Map) continue;
+        final lineText = (raw['text'] ?? '').toString().trim();
+        final time = raw['time'] as Map?;
+        final seconds = double.tryParse((time?['total'] ?? '').toString());
+        if (lineText.isNotEmpty && seconds != null) lines.add(_LyricLine(lineText, seconds));
+      }
+      if (lines.isEmpty) throw Exception('Não há linhas sincronizadas disponíveis.');
+      lines.sort((a,b) => a.timeSeconds.compareTo(b.timeSeconds));
+      if (!mounted || _cur?.favKey != track.favKey) return;
+      setState(() { _syncedLyrics..clear()..addAll(lines); _lyricsLoading = false; _lyricsError = null; });
+      _startLyricsTicker();
+    } catch (e) {
+      if (!mounted || _cur?.favKey != track.favKey) return;
+      setState(() { _lyricsLoading = false; _lyricsError = e.toString().replaceFirst('Exception: ', ''); });
+    }
+  }
+
+  void _startLyricsTicker() {
+    _lyricsTicker?.cancel();
+    _lyricsTicker = Timer.periodic(const Duration(milliseconds: 180), (_) {
+      if (!mounted || !_lyricsEnabled || _vc == null || _syncedLyrics.isEmpty) return;
+      final seconds = _vc!.value.position.inMilliseconds / 1000.0;
+      var index = -1;
+      for (var i = 0; i < _syncedLyrics.length; i++) { if (_syncedLyrics[i].timeSeconds <= seconds + 0.08) index = i; else break; }
+      if (index != _activeLyricIndex) setState(() => _activeLyricIndex = index);
+    });
+  }
+
+  void _toggleLyrics() {
+    final next = !_lyricsEnabled;
+    setState(() => _lyricsEnabled = next);
+    if (!next) { _lyricsTicker?.cancel(); return; }
+    final track = _cur;
+    if (track != null) unawaited(_loadSyncedLyrics(track));
+  }
 
   void _recordHeardTrack(KMTrack t) {
     _heardTracks.removeWhere((x) => x.favKey == t.favKey);
