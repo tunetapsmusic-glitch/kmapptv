@@ -1688,6 +1688,19 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _loadSyncedLyrics(KMTrack track) async {
     _lyricsTicker?.cancel();
+    // Shorts não recebem letras sincronizadas no player.
+    if (track.isShort) {
+      if (mounted) {
+        setState(() {
+          _lyricsEnabled = false;
+          _lyricsLoading = false;
+          _lyricsError = null;
+          _syncedLyrics.clear();
+          _activeLyricIndex = -1;
+        });
+      }
+      return;
+    }
     if (mounted) {
       setState(() {
         _lyricsLoading = true;
@@ -1868,6 +1881,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _toggleLyrics() {
+    if (_cur?.isShort == true) return;
     final next = !_lyricsEnabled;
     setState(() => _lyricsEnabled = next);
     if (!next) { _lyricsTicker?.cancel(); return; }
@@ -2771,7 +2785,11 @@ class _HomeScreenState extends State<HomeScreen>
 
     // Só procurar a letra depois de atualizar a faixa atual; evita descartar
     // a resposta por ainda estar associado à música anterior.
-    if (_lyricsEnabled) unawaited(_loadSyncedLyrics(track));
+    if (_lyricsEnabled && !track.isShort) {
+      unawaited(_loadSyncedLyrics(track));
+    } else if (track.isShort) {
+      _lyricsEnabled = false;
+    }
 
     _recordHeardTrack(track);
     // Mantém a faixa atual visível na lista relacionada sem alterar a ordem da fila.
@@ -4158,15 +4176,9 @@ class _HomeScreenState extends State<HomeScreen>
                         switchOutCurve: Curves.easeInCubic,
                         transitionBuilder: (child, animation) =>
                             FadeTransition(opacity: animation, child: child),
-                        child: Container(
+                        child: SizedBox(
                           key: ValueKey<int>(_activeLyricIndex),
                           width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withOpacity(0.30),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
                           child: Text(
                             _syncedLyrics[_activeLyricIndex].text,
                             textAlign: TextAlign.center,
@@ -4175,7 +4187,7 @@ class _HomeScreenState extends State<HomeScreen>
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: Colors.white,
-                              fontSize: horizontal ? 26 : 22,
+                              fontSize: horizontal ? 23.4 : 19.8,
                               height: 1.16,
                               fontWeight: FontWeight.w800,
                               shadows: const [
