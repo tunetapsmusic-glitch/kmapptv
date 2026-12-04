@@ -13,6 +13,11 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      KM_KEYSTORE_BASE64: ${{ secrets.KM_KEYSTORE_BASE64 }}
+      KM_KEYSTORE_PASSWORD: ${{ secrets.KM_KEYSTORE_PASSWORD }}
+      KM_KEY_ALIAS: ${{ secrets.KM_KEY_ALIAS }}
+      KM_KEY_PASSWORD: ${{ secrets.KM_KEY_PASSWORD }}
 
     steps:
       - name: Checkout repository
@@ -35,6 +40,59 @@ jobs:
           if [ ! -f "android/app/build.gradle" ]; then
             flutter create --org com.example --project-name km_app .
           fi
+
+      - name: Require permanent signing key for public releases
+        if: startsWith(github.ref, 'refs/tags/v') && env.KM_KEYSTORE_BASE64 == ''
+        run: |
+          echo "::error::Configure the KM signing secrets before publishing a release."
+          exit 1
+
+      - name: Configure permanent KM release signing
+        if: env.KM_KEYSTORE_BASE64 != ''
+        run: |
+          echo "$KM_KEYSTORE_BASE64" | base64 --decode > android/app/km-upload-key.jks
+          cat > android/key.properties <<EOF
+          storePassword=$KM_KEYSTORE_PASSWORD
+          keyPassword=$KM_KEY_PASSWORD
+          keyAlias=$KM_KEY_ALIAS
+          storeFile=km-upload-key.jks
+          EOF
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("android/app/build.gradle")
+          content = path.read_text(encoding="utf-8")
+          if "keystoreProperties" not in content:
+              content = content.replace(
+                  "android {",
+                  """def keystoreProperties = new Properties()
+          def keystorePropertiesFile = rootProject.file('key.properties')
+          if (keystorePropertiesFile.exists()) {
+              keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+          }
+
+          android {""",
+                  1,
+              )
+              content = content.replace(
+                  "    buildTypes {",
+                  """    signingConfigs {
+                  release {
+                      keyAlias keystoreProperties['keyAlias']
+                      keyPassword keystoreProperties['keyPassword']
+                      storeFile keystoreProperties['storeFile'] ? file(keystoreProperties['storeFile']) : null
+                      storePassword keystoreProperties['storePassword']
+                  }
+              }
+
+              buildTypes {""",
+                  1,
+              )
+              content = content.replace(
+                  "signingConfig signingConfigs.debug",
+                  "signingConfig signingConfigs.release",
+              )
+          path.write_text(content, encoding="utf-8")
+          PY
 
       - name: Configure KM app name and Android TV launcher
         run: |
