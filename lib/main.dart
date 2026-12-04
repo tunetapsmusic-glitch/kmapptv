@@ -3927,11 +3927,11 @@ class _HomeScreenState extends State<HomeScreen>
                                     style: TextStyle(color: Colors.white.withOpacity(0.42), fontSize: 11, fontWeight: FontWeight.w500))),
                                 Text(_activeLyricIndex >= 0 ? _syncedLyrics[_activeLyricIndex].text : _syncedLyrics.first.text,
                                   textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: Colors.white, fontSize: 19, height: 1.18, fontWeight: FontWeight.w700, shadows: [Shadow(color: Colors.black.withOpacity(0.55), blurRadius: 2)])),
+                                  style: const TextStyle(color: Colors.white, fontSize: 19, height: 1.18, fontWeight: FontWeight.w700, shadows: [Shadow(color: Color(0x8C000000), blurRadius: 2)])),
                                 if (_activeLyricIndex + 1 < _syncedLyrics.length)
                                   Padding(padding: const EdgeInsets.only(top: 5), child: Text(_syncedLyrics[_activeLyricIndex + 1].text,
                                     textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(color: Colors.white.withOpacity(0.48), fontSize: 14, fontWeight: FontWeight.w700))),
+                                    style: TextStyle(color: Colors.white.withOpacity(0.42), fontSize: 11, fontWeight: FontWeight.w500))),
                               ]),
                             ),
                           const Spacer(),
