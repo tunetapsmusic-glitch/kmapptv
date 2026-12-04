@@ -1913,6 +1913,17 @@ class _HomeScreenState extends State<HomeScreen>
     unawaited(_savePlaybackCache());
   }
 
+  List<KMTrack> _personalSearchSuggestions() {
+    final result = <KMTrack>[];
+    final seen = <String>{};
+    for (final track in [..._heardTracks, ..._favTracks]) {
+      final key = track.favKey;
+      if (key.isNotEmpty && seen.add(key)) result.add(track);
+      if (result.length >= 8) break;
+    }
+    return result;
+  }
+
   void _openArtistSearch(KMTrack track) {
     final artist = track.artist.trim();
     if (artist.isEmpty) return;
@@ -2016,6 +2027,11 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _selectTab(int idx) {
     setState(() { _tab = idx; if (_cur != null) _minimized = true; });
+    if (idx == 1 && MediaQuery.of(context).size.width > 700) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _tab == 1) _searchFocus.requestFocus();
+      });
+    }
     if (idx == 2 && _favAlbums.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _tab == 2) _favAlbumFocus.requestFocus();
@@ -4915,16 +4931,8 @@ class _HomeScreenState extends State<HomeScreen>
                                           if (_tab == 0) _homeView(tv),
                                                                                     if (_tab == 1)
                                             Container(
-                                              padding: const EdgeInsets.all(18),
-                                              decoration: BoxDecoration(
-                                                  color: Colors.black.withOpacity(0.24),
-                                                  borderRadius:
-                                                      BorderRadius.circular(18),
-                                                  border: Border.all(
-                                                    color: Colors.white.withOpacity(0.10),
-                                                    width: 1,
-                                                  ),
-                                              ),
+                                              padding: EdgeInsets.zero,
+                                              decoration: const BoxDecoration(),
                                               child: Column(
                                                 crossAxisAlignment:
                                                     CrossAxisAlignment.start,
@@ -4957,11 +4965,9 @@ class _HomeScreenState extends State<HomeScreen>
                                                       if (!tv) FocusScope.of(context).unfocus();
                                                     },
                                                     decoration: InputDecoration(
-                                                      hintText:
-                                                          'Pesquisar música, artista ou álbum',
-                                                      prefixIcon: const Icon(
-                                                          Icons.search,
-                                                          color: kBlueSoft),
+                                                      hintText: 'O que queres ouvir?',
+                                                      hintStyle: const TextStyle(color: Colors.white54, fontSize: 14),
+                                                      prefixIcon: const Icon(Icons.search_rounded, color: Colors.white70),
                                                       suffixIcon: _searchCtrl.text.isNotEmpty
                                                           ? IconButton(
                                                               tooltip: 'Limpar pesquisa',
@@ -4975,16 +4981,17 @@ class _HomeScreenState extends State<HomeScreen>
                                                             )
                                                           : null,
                                                       filled: true,
-                                                      fillColor: Colors.white.withOpacity(0.045),
-                                                      border: OutlineInputBorder(
-                                                          borderRadius:
-                                                              BorderRadius
-                                                                  .circular(
-                                                                      30),
-                                                          borderSide: BorderSide(
-                                                            color: Colors.white.withOpacity(0.12),
-                                                            width: 1,
-                                                          )),
+                                                      fillColor: const Color(0xFF171717),
+                                                      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+                                                      enabledBorder: OutlineInputBorder(
+                                                        borderRadius: BorderRadius.circular(16),
+                                                        borderSide: BorderSide(color: Colors.white.withOpacity(0.10)),
+                                                      ),
+                                                      focusedBorder: OutlineInputBorder(
+                                                        borderRadius: BorderRadius.circular(16),
+                                                        borderSide: const BorderSide(color: kBluePrimary, width: 1.8),
+                                                      ),
+                                                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
                                                     ),
                                                   ),
                                                   if (_searching)
@@ -4998,56 +5005,16 @@ class _HomeScreenState extends State<HomeScreen>
                                                                       kBluePrimary)),
                                                     )
                                                   else ...[
-                                                    if (_searchCtrl.text.trim().isEmpty && _searchHistory.isNotEmpty) ...[
-
-                                                      const SizedBox(height: 16),
-
-                                                      const Text('Pesquisas recentes', style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w800)),
-
-                                                      const SizedBox(height: 8),
-
-                                                      Wrap(spacing: 7, runSpacing: 7,
-
-                                                        children: _searchHistory.map((query) => _CardBtn(
-
-                                                          radius: 18,
-
-                                                          onTap: () {
-
-                                                            _searchCtrl.text = query;
-
-                                                            _searchCtrl.selection = TextSelection.collapsed(offset: query.length);
-
-                                                            _onSearch(query);
-
-                                                          },
-
-                                                          child: Container(
-
-                                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-
-                                                            decoration: BoxDecoration(color: Colors.white.withOpacity(0.055), borderRadius: BorderRadius.circular(18)),
-
-                                                            child: Row(mainAxisSize: MainAxisSize.min, children: [
-
-                                                              const Icon(Icons.history_rounded, color: Colors.white54, size: 13),
-
-                                                              const SizedBox(width: 5),
-
-                                                              ConstrainedBox(constraints: const BoxConstraints(maxWidth: 190),
-
-                                                                child: Text(query, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 10.5))),
-
-                                                            ]),
-
-                                                          ),
-
-                                                        )).toList(),
-
+                                                    if (_searchCtrl.text.trim().isEmpty && _personalSearchSuggestions().isNotEmpty) ...[
+                                                      const SizedBox(height: 22),
+                                                      _trackList(
+                                                        title: 'Sugestões para ti',
+                                                        tracks: _personalSearchSuggestions(),
+                                                        tv: tv,
+                                                        queueTitle: 'Sugestões',
+                                                        firstItemFocusNode: tv ? _searchTrackResultFocus : null,
                                                       ),
-
                                                     ],
-
                                                     if (_searchAlbums.isNotEmpty) ...[
                                                       const SizedBox(
                                                           height: 18),
