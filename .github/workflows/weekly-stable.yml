@@ -174,9 +174,7 @@ jobs:
 
       - name: Build signed stable APK
         if: steps.gate.outputs.ready == 'true'
-        env:
-          MUSIXMATCH_KEY: ${{ secrets.MUSIXMATCH_KEY }}
-        run: flutter build apk --release --dart-define=MUSIXMATCH_KEY="$MUSIXMATCH_KEY"
+        run: flutter build apk --release
 
       - name: Publish stable GitHub Release
         if: steps.gate.outputs.ready == 'true'
