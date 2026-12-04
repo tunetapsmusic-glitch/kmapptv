@@ -2230,8 +2230,9 @@ class _HomeScreenState extends State<HomeScreen>
         (candidateAuthor == wantedArtist ||
          rawAuthor.contains('official') ||
          rawAuthor.contains('vevo'));
-    if (!artistOfficialChannel && !vevoChannel) return -1000;
-    if (!titleExact && titleRatio < 0.72) return -1000;
+    final officialChannelEvidence = artistOfficialChannel || vevoChannel;
+    if (!titleExact && titleRatio < 0.66) return -1000;
+    if (!officialChannelEvidence && !artistInTitle) return -1000;
     if (!artistInTitle && !artistInChannel &&
         !candidateTitle.contains(wantedArtist)) return -1000;
 
@@ -2244,60 +2245,69 @@ class _HomeScreenState extends State<HomeScreen>
     if (artistInChannel) score += 35;
     if (vevoChannel) score += 24;
     if (officialVideo) score += 45;
+    if (!officialChannelEvidence && artistInTitle) score -= 18;
     if (rawTitle.contains('4k') || rawTitle.contains('hd')) score += 2;
     return score;
   }
 
   Future<String?> _findMatchingVideoId(KMTrack track) async {
+    final ids = await _findMatchingVideoIds(track);
+    return ids.isEmpty ? null : ids.first;
+  }
+
+  Future<List<String>> _findMatchingVideoIds(KMTrack track) async {
     final artist = _cleanQuery(track.artist);
     final title = _cleanQuery(track.title);
-    if (artist.isEmpty || title.isEmpty) return null;
-
-    if (track.isShort) {
-      try {
-        final results = await _yt.search.search('$artist $title official short')
-            .timeout(const Duration(seconds: 6));
-        yt.Video? best;
-        var bestScore = -1000;
-        for (final video in results.take(10)) {
-          final score = _scoreVideoCandidate(track, video);
-          if (score > bestScore) { best = video; bestScore = score; }
-        }
-        return bestScore >= 100 ? best?.id.value : null;
-      } catch (_) { return null; }
-    }
+    if (artist.isEmpty || title.isEmpty) return <String>[];
 
     Future<List<yt.Video>> searchQuery(String query) async {
       try {
         final results = await _yt.search.search(query)
-            .timeout(const Duration(seconds: 6));
-        return results.take(12).toList();
-      } catch (_) { return <yt.Video>[]; }
-    }
-
-    yt.Video? chooseOfficialVideo(List<yt.Video> videos) {
-      yt.Video? best;
-      var bestScore = -1000;
-      for (final video in videos) {
-        final score = _scoreVideoCandidate(track, video);
-        if (score > bestScore) { best = video; bestScore = score; }
+            .timeout(const Duration(seconds: 8));
+        return results.take(20).toList();
+      } catch (_) {
+        return <yt.Video>[];
       }
-      // Exigir evidência de canal oficial e de correspondência do título.
-      return bestScore >= 145 ? best : null;
     }
 
-    // A primeira procura é sempre pelo videoclipe, não por "official audio".
-    final queries = [
-      '$artist $title official music video',
-      '$artist $title official video',
-      '$artist official channel $title music video',
-    ];
+    final queries = track.isShort
+        ? ['$artist $title official short', '$artist $title short']
+        : [
+            '$artist $title official music video',
+            '$artist $title official video',
+            '$artist $title music video',
+            '$artist $title video',
+            '$title $artist official',
+            '$artist $title',
+          ];
+
+    final ranked = <String, MapEntry<int, int>>{};
+    var order = 0;
     for (final query in queries) {
-      final match = chooseOfficialVideo(await searchQuery(query));
-      if (match != null) return match.id.value;
+      final results = await searchQuery(query);
+      for (final video in results) {
+        final id = video.id.value;
+        final score = _scoreVideoCandidate(track, video);
+        if (score > -500) {
+          final previous = ranked[id];
+          // Repetição em pesquisas diferentes é um sinal adicional de relevância.
+          final adjusted = score + (previous == null ? 0 : 7);
+          if (previous == null || adjusted > previous.key) {
+            ranked[id] = MapEntry(adjusted, order);
+          }
+        }
+        order++;
+      }
+      // Não parar na primeira correspondência: recolher alternativas caso
+      // o primeiro vídeo esteja bloqueado, indisponível ou sem stream.
     }
-    // Sem resultado oficial, não cair em letras, Topic ou canais de terceiros.
-    return null;
+
+    final candidates = ranked.entries.toList()
+      ..sort((a, b) {
+        final byScore = b.value.key.compareTo(a.value.key);
+        return byScore != 0 ? byScore : a.value.value.compareTo(b.value.value);
+      });
+    return candidates.take(8).map((entry) => entry.key).toList();
   }
 
   Future<String?> _resolveStreamUrl(KMTrack t,
@@ -2614,17 +2624,32 @@ class _HomeScreenState extends State<HomeScreen>
 
     var started = false;
     try {
-      // A URL guardada pode ter expirado. Se a inicialização falhar,
-      // resolve novamente o vídeo/stream uma única vez.
-      for (var attempt = 0; attempt < 2 && !started; attempt++) {
+      // Pesquisar várias alternativas em vez de desistir após um único
+      // vídeo: primeiro os resultados mais relevantes/oficiais, depois opções
+      // adicionais com correspondência forte de artista e título.
+      final candidateIds = await _findMatchingVideoIds(track)
+          .timeout(const Duration(seconds: 45), onTimeout: () => <String>[]);
+      final cachedId = track.youtubeVideoId;
+      final orderedIds = <String>[
+        if (cachedId != null && cachedId.isNotEmpty) cachedId,
+        ...candidateIds,
+      ].toSet().take(8).toList();
+      for (var candidateIndex = 0;
+          candidateIndex < orderedIds.length && !started;
+          candidateIndex++) {
+        final candidateId = orderedIds[candidateIndex];
+        track.youtubeVideoId = candidateId;
+        _idCache['${track.title.toLowerCase().trim()}__${track.artist.toLowerCase().trim()}'] = candidateId;
+        // Tentar 720p e, se necessário, renovar o manifesto em 480p.
+        for (var qualityAttempt = 0;
+            qualityAttempt < 2 && !started;
+            qualityAttempt++) {
         VideoPlayerController? controller;
         try {
           final streamUrl = await _resolveStreamUrl(
             track,
-            forceRefresh: attempt == 1,
-            // Se o primeiro arranque falhar, reduzir para 480p para iniciar
-            // mais depressa em redes/boxes com largura de banda limitada.
-            maxQuality: attempt == 1
+            forceRefresh: qualityAttempt == 1,
+            maxQuality: qualityAttempt == 1
                 ? yt.VideoQuality.high480
                 : yt.VideoQuality.high720,
           );
@@ -2670,6 +2695,7 @@ class _HomeScreenState extends State<HomeScreen>
             _streamCache.remove(track.youtubeVideoId);
             _streamCacheAt.remove(track.youtubeVideoId);
           }
+        }
         }
       }
       if (!started && seq == _playSeq && mounted) {
@@ -3880,14 +3906,14 @@ class _HomeScreenState extends State<HomeScreen>
                                 child: SlideTransition(position: Tween<Offset>(begin: const Offset(0, 0.12), end: Offset.zero).animate(animation), child: child)),
                               child: Column(key: ValueKey<int>(_activeLyricIndex), mainAxisSize: MainAxisSize.min, children: [
                                 if (_activeLyricIndex > 0)
-                                  Padding(padding: const EdgeInsets.only(bottom: 9), child: Text(_syncedLyrics[_activeLyricIndex - 1].text,
+                                  Padding(padding: const EdgeInsets.only(bottom: 5), child: Text(_syncedLyrics[_activeLyricIndex - 1].text,
                                     textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(color: Colors.white.withOpacity(0.42), fontSize: 14, fontWeight: FontWeight.w700))),
+                                    style: TextStyle(color: Colors.white.withOpacity(0.42), fontSize: 11, fontWeight: FontWeight.w500))),
                                 Text(_activeLyricIndex >= 0 ? _syncedLyrics[_activeLyricIndex].text : _syncedLyrics.first.text,
                                   textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: Colors.white, fontSize: 24, height: 1.25, fontWeight: FontWeight.w900, shadows: [Shadow(color: Colors.black, blurRadius: 18), Shadow(color: Color(0xFFE50935), blurRadius: 8)])),
+                                  style: const TextStyle(color: Colors.white, fontSize: 19, height: 1.18, fontWeight: FontWeight.w700, shadows: [Shadow(color: Colors.black.withOpacity(0.55), blurRadius: 2)])),
                                 if (_activeLyricIndex + 1 < _syncedLyrics.length)
-                                  Padding(padding: const EdgeInsets.only(top: 9), child: Text(_syncedLyrics[_activeLyricIndex + 1].text,
+                                  Padding(padding: const EdgeInsets.only(top: 5), child: Text(_syncedLyrics[_activeLyricIndex + 1].text,
                                     textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis,
                                     style: TextStyle(color: Colors.white.withOpacity(0.48), fontSize: 14, fontWeight: FontWeight.w700))),
                               ]),
