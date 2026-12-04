@@ -5194,6 +5194,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
   final _client = http.Client();
   final _channels = <_KMTvChannel>[];
   final _programmes = <_KMTvProgramme>[];
+  final Map<String, String> _epgChannelAliases = {};
   final _search = TextEditingController();
   VideoPlayerController? _player;
   int _selected = -1;
@@ -5258,6 +5259,16 @@ class _KMTvScreenState extends State<KMTvScreen> {
       if (responses[1].statusCode >= 200 && responses[1].statusCode < 300) {
         try {
           final xml = XmlDocument.parse(utf8.decode(responses[1].bodyBytes, allowMalformed: true));
+          String normaliseEpgName(String value) =>
+              value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+          for (final channelNode in xml.findAllElements('channel')) {
+            final epgId = channelNode.getAttribute('id') ?? '';
+            if (epgId.isEmpty) continue;
+            for (final display in channelNode.findElements('display-name')) {
+              final alias = normaliseEpgName(display.innerText);
+              if (alias.isNotEmpty) _epgChannelAliases[alias] = epgId;
+            }
+          }
           for (final node in xml.findAllElements('programme')) {
             final channelId = node.getAttribute('channel') ?? '';
             final start = _parseXmlTvDate(node.getAttribute('start') ?? '');
@@ -5290,7 +5301,11 @@ class _KMTvScreenState extends State<KMTvScreen> {
     if (channel.id.isEmpty) return null;
     final now = DateTime.now().toUtc();
     String key(String value) => value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-    final channelKeys = {key(channel.id), key(channel.name)}..remove('');
+    final channelKeys = {
+      key(channel.id), key(channel.name),
+      _epgChannelAliases[key(channel.id)] ?? '',
+      _epgChannelAliases[key(channel.name)] ?? '',
+    }..remove('');
     final list = _programmes.where((p) =>
       channelKeys.contains(key(p.channelId))).toList()
       ..sort((a,b) => a.start.compareTo(b.start));
@@ -5308,6 +5323,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
     try {
       await controller.initialize().timeout(const Duration(seconds: 35));
       if (!mounted || _player != controller) { await controller.dispose(); return; }
+      await controller.setVolume(_muted ? 0 : 1);
       await controller.play();
       if (!mounted) return;
       setState(() => _starting = false); _scheduleHide();
@@ -5332,7 +5348,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
   Widget build(BuildContext context) {
     final tv = MediaQuery.of(context).size.width > 700;
     return WillPopScope(
-      onWillPop: widget.embedded ? () async => false : _onBack,
+      onWillPop: _fullScreen ? _onBack : (widget.embedded ? () async => true : _onBack),
       child: Scaffold(
         backgroundColor: Colors.transparent,
         body: SafeArea(
