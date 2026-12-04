@@ -168,6 +168,63 @@ jobs:
           p.write_text(s)
           PY
 
+      - name: Generate KM launcher artwork
+        run: |
+          pip install --break-system-packages pillow
+          python3 - <<'PY'
+          import os
+          from PIL import Image, ImageDraw, ImageFont
+          res = "android/app/src/main/res"
+          font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+          os.makedirs(f"{res}/values", exist_ok=True)
+          Path = __import__("pathlib").Path
+          Path(f"{res}/values/km_icon_colors.xml").write_text(
+              '<?xml version="1.0" encoding="utf-8"?><resources><color name="km_pure_black">#000000</color></resources>'
+          )
+          os.makedirs(f"{res}/mipmap-anydpi-v26", exist_ok=True)
+          for name in ("ic_launcher.xml", "ic_launcher_round.xml"):
+              Path(f"{res}/mipmap-anydpi-v26/{name}").write_text(
+                  '<?xml version="1.0" encoding="utf-8"?><adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/km_pure_black"/><foreground android:drawable="@mipmap/ic_launcher_foreground"/></adaptive-icon>'
+              )
+          # Adaptive icon: manter o monograma dentro da zona segura central
+          # para não ser cortado por máscaras circulares, quadradas ou squircle.
+          fg = Image.new("RGBA", (1024,1024), (0,0,0,0))
+          d = ImageDraw.Draw(fg)
+          max_w, max_h = 650, 420
+          font_size = 420
+          while font_size > 100:
+              font = ImageFont.truetype(font_path, font_size)
+              box = d.textbbox((0,0), "KM", font=font, stroke_width=0)
+              if (box[2]-box[0]) <= max_w and (box[3]-box[1]) <= max_h:
+                  break
+              font_size -= 4
+          box = d.textbbox((0,0), "KM", font=font)
+          text_w, text_h = box[2]-box[0], box[3]-box[1]
+          # Centro geométrico real, compensando os offsets da tipografia.
+          x = (1024-text_w)/2 - box[0]
+          y = (1024-text_h)/2 - box[1]
+          d.text((x,y), "KM", fill=(255,255,255,255), font=font)
+          bg = Image.new("RGBA", (1024,1024), (0,0,0,255))
+          icon = Image.alpha_composite(bg,fg)
+          for folder,size in {"mipmap-mdpi":48,"mipmap-hdpi":72,"mipmap-xhdpi":96,"mipmap-xxhdpi":144,"mipmap-xxxhdpi":192}.items():
+              os.makedirs(f"{res}/{folder}", exist_ok=True)
+              fg.resize((size,size),Image.Resampling.LANCZOS).save(f"{res}/{folder}/ic_launcher_foreground.png")
+              bg.resize((size,size),Image.Resampling.LANCZOS).save(f"{res}/{folder}/ic_launcher_background.png")
+              icon.resize((size,size),Image.Resampling.LANCZOS).save(f"{res}/{folder}/ic_launcher.png")
+              icon.resize((size,size),Image.Resampling.LANCZOS).save(f"{res}/{folder}/ic_launcher_round.png")
+          os.makedirs(f"{res}/drawable-nodpi", exist_ok=True)
+          banner=Image.new("RGB",(1280,720),"black")
+          bd=ImageDraw.Draw(banner)
+          bf=ImageFont.truetype(font_path,300)
+          bb=bd.textbbox((0,0),"KM",font=bf)
+          x=(1280-(bb[2]-bb[0]))/2-bb[0]
+          y=(720-(bb[3]-bb[1]))/2-bb[1]-25
+          bd.text((x+4,y+6),"KM",font=bf,fill=(60,0,10))
+          bd.text((x,y),"KM",font=bf,fill="white")
+          bd.rounded_rectangle((94,622,1186,632),radius=5,fill=(229,9,53))
+          banner.save(f"{res}/drawable-nodpi/km_tv_banner.png")
+          PY
+
       - name: Install dependencies
         if: steps.gate.outputs.ready == 'true'
         run: flutter pub get
