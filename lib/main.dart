@@ -5268,7 +5268,23 @@ class _KMTvScreenState extends State<KMTvScreen> {
     await _closeMiniPlayer();
   }
 
-  Future<void> activateForTab() async {
+    int _preferredChannelIndex() {
+    String normalise(String value) =>
+        value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    final cnn = _channels.indexWhere((channel) {
+      final name = normalise(channel.name);
+      return name == 'cnnportugal' || name.startsWith('cnnportugal') ||
+          name == 'cnnpt' || name.startsWith('cnnpt');
+    });
+    if (cnn >= 0) return cnn;
+    final tvi = _channels.indexWhere((channel) {
+      final name = normalise(channel.name);
+      return name == 'tvi' || name.startsWith('tvi');
+    });
+    return tvi >= 0 ? tvi : 0;
+  }
+
+Future<void> activateForTab() async {
     if (_channels.isEmpty) {
       if (!_loading) await _loadChannels();
       if (_channels.isEmpty) return;
@@ -5290,8 +5306,8 @@ class _KMTvScreenState extends State<KMTvScreen> {
         return;
       }
     }
-    final tvi = _channels.indexWhere((c) => c.name.toLowerCase().trim() == 'tvi' || c.name.toLowerCase().trim() == 'tvi hd');
-    await _playChannel(tvi >= 0 ? tvi : 0, fullscreen: true);
+    final preferred = _preferredChannelIndex();
+    await _playChannel(preferred, fullscreen: true);
   }
   Widget buildSharedMiniPlayer(bool tv) {
     final channel = _channels[_selected];
@@ -5469,8 +5485,8 @@ class _KMTvScreenState extends State<KMTvScreen> {
       if (_selected < 0) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || _selected >= 0 || _channels.isEmpty) return;
-          final tvi = _channels.indexWhere((c) => c.name.toLowerCase().startsWith('tvi'));
-          _playChannel(tvi >= 0 ? tvi : 0, fullscreen: false);
+          final preferred = _preferredChannelIndex();
+          _playChannel(preferred, fullscreen: false);
         });
       }
 
