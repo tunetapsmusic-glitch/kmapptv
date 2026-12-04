@@ -1513,8 +1513,8 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   int _compareAppVersions(String a, String b) {
-    final aa = RegExp(r'\\d+').allMatches(a).map((m) => int.parse(m.group(0)!)).toList();
-    final bb = RegExp(r'\\d+').allMatches(b).map((m) => int.parse(m.group(0)!)).toList();
+    final aa = RegExp(r'\d+').allMatches(a).map((m) => int.parse(m.group(0)!)).toList();
+    final bb = RegExp(r'\d+').allMatches(b).map((m) => int.parse(m.group(0)!)).toList();
     for (var i = 0; i < 3; i++) {
       final av = i < aa.length ? aa[i] : 0;
       final bv = i < bb.length ? bb[i] : 0;
@@ -1614,7 +1614,7 @@ class _HomeScreenState extends State<HomeScreen>
             ),
             if (releaseUrl != null)
               TextButton(
-                onPressed: () => launchUrl(Uri.parse(releaseUrl!), mode: LaunchMode.externalApplication),
+                onPressed: () { launchUrl(Uri.parse(releaseUrl!), mode: LaunchMode.externalApplication); },
                 child: Text(updateAvailable ? 'Ver atualização' : 'Abrir Releases', style: const TextStyle(color: Colors.white)),
               ),
             TextButton(
