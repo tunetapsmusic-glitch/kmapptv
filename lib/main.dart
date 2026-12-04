@@ -5204,10 +5204,11 @@ class _KMTvScreenState extends State<KMTvScreen> {
   String? _message;
   String _filter = '';
   Timer? _hideTimer;
+  Timer? _epgRefreshTimer;
   @override
-  void initState() { super.initState(); _loadChannels(); }
+  void initState() { super.initState(); _loadChannels(); _epgRefreshTimer = Timer.periodic(const Duration(minutes: 30), (_) { if (mounted && !_fullScreen) _loadChannels(); }); }
   @override
-  void dispose() { _hideTimer?.cancel(); _player?.dispose(); _client.close(); _search.dispose(); _tvPlayFocus.dispose(); super.dispose(); }
+  void dispose() { _hideTimer?.cancel(); _epgRefreshTimer?.cancel(); _player?.dispose(); _client.close(); _search.dispose(); _tvPlayFocus.dispose(); super.dispose(); }
   String _decode(String s) => s.replaceAll('&amp;', '&').replaceAll('&quot;', '"').replaceAll('&apos;', "'").trim();
 
   // Só canais nacionais portugueses; exclui rádios, áudio e canais estrangeiros.
@@ -5251,13 +5252,13 @@ class _KMTvScreenState extends State<KMTvScreen> {
         } else if (line.isNotEmpty && !line.startsWith('#') && name != null) {
           final uri = Uri.tryParse(line);
           if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https') &&
-              channels.length < 35 &&
               _isPortugueseTvChannel(name!, group ?? '', line, id ?? '')) {
             channels.add(_KMTvChannel(name: name!, url: line, id: id ?? '', logo: logo ?? '', group: group ?? 'Portugal'));
           }
           name = null; id = null; logo = null; group = null;
         }
       }
+      if (channels.length > 35) channels.removeRange(35, channels.length);
       final programmes = <_KMTvProgramme>[];
       if (responses[1].statusCode >= 200 && responses[1].statusCode < 300) {
         try {
@@ -5418,20 +5419,28 @@ class _KMTvScreenState extends State<KMTvScreen> {
     List<_KMTvChannel> channels,
     List<_KMTvProgramme> programmes,
   ) async {
-    final sicChannels = channels.where((channel) =>
-      channel.name.toLowerCase().startsWith('sic')).toList();
+    final sicChannels = channels.where((channel) => channel.name.toLowerCase().startsWith('sic')).toList();
     if (sicChannels.isEmpty) return;
+    final officialIds = <String, String>{};
+    try {
+      final response = await _client.get(Uri.https('opto.sic.pt', '/api/v1/content/channel')).timeout(const Duration(seconds: 10));
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final data = jsonDecode(utf8.decode(response.bodyBytes));
+        if (data is List) for (final item in data.whereType<Map>()) {
+          final id = (item['id'] ?? '').toString().trim();
+          final name = (item['name'] ?? '').toString().toLowerCase().trim();
+          if (id.isNotEmpty && name.isNotEmpty) officialIds[name] = id;
+        }
+      }
+    } catch (_) {}
     final start = DateTime.now().toUtc();
     final end = start.add(const Duration(days: 1));
     final startEpoch = start.millisecondsSinceEpoch ~/ 1000;
     final endEpoch = end.millisecondsSinceEpoch ~/ 1000;
     await Future.wait(sicChannels.map((channel) async {
       final name = channel.name.toLowerCase();
-      final sicId = name.contains('replay')
-        ? 'd47400e0-19d9-4f71-94f4-2b4cfdc1a2ca'
-        : name.contains('alta') || name.contains('hd')
-          ? '549519c3-31fa-42de-a621-15e981082fd9'
-          : '14229a5c-765a-46ab-a43b-56822565e5b3';
+      final sicId = officialIds.entries.firstWhere((entry) => name == entry.key || name.contains(entry.key) || entry.key.contains(name), orElse: () => const MapEntry('', '')).value;
+      if (sicId.isEmpty) continue;
       try {
         final uri = Uri.https('opto.sic.pt', '/api/v1/content/epg', {
           'startDate': '$startEpoch',
@@ -5490,6 +5499,9 @@ class _KMTvScreenState extends State<KMTvScreen> {
     if (index < 0 || index >= _channels.length) return;
     final previous = _player;
     setState(() { _selected = index; _fullScreen = true; _starting = true; _controls = true; _message = null; });
+    final isTvDevice = MediaQuery.of(context).size.width > 700;
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    if (isTvDevice) await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     _player = null; await previous?.dispose();
     final controller = VideoPlayerController.networkUrl(Uri.parse(_channels[index].url), videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: false));
     _player = controller;
@@ -5520,6 +5532,8 @@ class _KMTvScreenState extends State<KMTvScreen> {
   Future<void> _returnToChannels() async {
     _hideTimer?.cancel(); final old = _player; _player = null;
     if (mounted) setState(() { _fullScreen = false; _starting = false; _controls = true; _message = null; });
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     await old?.dispose();
   }
   Future<bool> _onBack() async { if (_fullScreen) { await _returnToChannels(); return false; } return true; }
@@ -5646,9 +5660,9 @@ class _KMTvScreenState extends State<KMTvScreen> {
           Expanded(child: GridView.builder(
             padding: EdgeInsets.fromLTRB(tv ? 30 : 4, 4, tv ? 30 : 4, 24),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: tv ? 5 : (MediaQuery.of(context).size.width >= 430 ? 3 : 2),
-              childAspectRatio: tv ? 2.05 : 1.55,
-              crossAxisSpacing: tv ? 10 : 9, mainAxisSpacing: tv ? 10 : 9,
+              crossAxisCount: tv ? 6 : (MediaQuery.of(context).size.width >= 430 ? 3 : 2),
+              childAspectRatio: tv ? 2.35 : 1.62,
+              crossAxisSpacing: tv ? 9 : 8, mainAxisSpacing: tv ? 9 : 8,
             ),
             itemCount: shown.length,
             itemBuilder: (context, i) {
@@ -5698,8 +5712,13 @@ class _KMTvScreenState extends State<KMTvScreen> {
                                 const Text('LIVE', style: TextStyle(color: Colors.white60, fontSize: 8, fontWeight: FontWeight.w900, letterSpacing: 0.7)),
                               ]),
                               const SizedBox(height: 5),
-                              Text(current?.title ?? 'Emissão em direto', maxLines: 2, overflow: TextOverflow.ellipsis,
-                                style: TextStyle(color: Colors.white.withOpacity(0.78), fontSize: tv ? 10 : 9, height: 1.1)),
+                              Text(current?.title ?? 'Emissão em direto', maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: Colors.white.withOpacity(0.82), fontSize: tv ? 10 : 9, height: 1.1)),
+                              if (next != null) ...[
+                                const SizedBox(height: 3),
+                                Text('A seguir · ${TimeOfDay.fromDateTime(next.start.toLocal()).format(context)}  ${next.title}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: Colors.white.withOpacity(0.48), fontSize: tv ? 8 : 7.5)),
+                              ],
                               if (current != null) ...[
                                 const SizedBox(height: 5),
                                 ClipRRect(borderRadius: BorderRadius.circular(4), child: LinearProgressIndicator(
