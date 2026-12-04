@@ -1332,6 +1332,9 @@ class _HomeScreenState extends State<HomeScreen>
       category: track.category,
       youtubeVideoId: track.youtubeVideoId,
     )).toList();
+    // Começar a associar Deezer -> vídeo oficial assim que a tracklist chega.
+    _prefetchTrackIds(tracks, limit: 8);
+    
   }
 
   Future<void> _fetchExplorePlaylists() async {
@@ -2003,11 +2006,16 @@ class _HomeScreenState extends State<HomeScreen>
     final candidateAuthor = _normaliseVideoText(video.author);
     if (wantedTitle.isEmpty || candidateTitle.isEmpty) return -1000;
 
+    // Nunca selecionar vídeos de letras, lyric channels, covers ou uploads de fãs.
+    if (RegExp(r'\\b(lyrics?|lyric video|audio only|visualizer|reaction|fan.?made|fan edit|cover|karaoke|nightcore|slowed|reverb|sped up|live|concert|compilation|tutorial)\\b')
+        .hasMatch(rawTitle) ||
+        RegExp(r'\\b(lyrics?|lyric|fan.?made|fan edit|cover|karaoke|nightcore|slowed|reverb|sped up|reaction)\\b')
+            .hasMatch(rawAuthor)) return -1000;
+
     final titleWords = wantedTitle.split(' ').where((w) => w.length > 1).toSet();
     final candidateWords = candidateTitle.split(' ').where((w) => w.length > 1).toSet();
-    final titleRatio = titleWords.isEmpty
-        ? 0.0
-        : titleWords.intersection(candidateWords).length / titleWords.length;
+    final titleRatio = titleWords.isEmpty ? 0.0 :
+        titleWords.intersection(candidateWords).length / titleWords.length;
     final titleExact = candidateTitle == wantedTitle ||
         candidateTitle.startsWith('$wantedTitle ') ||
         candidateTitle.contains(wantedTitle);
@@ -2015,37 +2023,30 @@ class _HomeScreenState extends State<HomeScreen>
     final artistInTitle = artistWords.isNotEmpty &&
         artistWords.every((w) => candidateWords.contains(w));
     final artistInChannel = wantedArtist.isNotEmpty &&
-        (candidateAuthor.contains(wantedArtist) ||
-            artistWords.any((w) => candidateAuthor.contains(w)));
-    final officialChannel = artistInChannel &&
         (candidateAuthor == wantedArtist ||
-            rawAuthor.contains('vevo') ||
-            rawAuthor.contains('official') ||
-            rawAuthor.contains('topic'));
-    if (!officialChannel) return -1000;
-    if (!titleExact && titleRatio < 0.60) return -1000;
+         candidateAuthor.contains(wantedArtist) ||
+         artistWords.isNotEmpty && artistWords.every((w) => candidateAuthor.contains(w)));
+    final vevoChannel = rawAuthor.contains('vevo') &&
+        (artistInChannel || artistWords.any((w) => candidateAuthor.contains(w)));
+    final artistOfficialChannel = artistInChannel &&
+        (candidateAuthor == wantedArtist ||
+         rawAuthor.contains('official') ||
+         rawAuthor.contains('vevo'));
+    if (!artistOfficialChannel && !vevoChannel) return -1000;
+    if (!titleExact && titleRatio < 0.72) return -1000;
     if (!artistInTitle && !artistInChannel &&
-        (wantedArtist.isEmpty || !candidateTitle.contains(wantedArtist))) {
-      return -1000;
-    }
+        !candidateTitle.contains(wantedArtist)) return -1000;
 
-    if (RegExp(r'\b(lyrics?|lyric video|react|reaction|reactions|fan edit|fanmade|edit|cover|karaoke|nightcore|slowed|reverb|sped up|live|concert|compilation|tutorial)\b')
-        .hasMatch(rawTitle) ||
-        RegExp(r'\b(react|reaction|fan edit|fanmade|cover|karaoke|nightcore|slowed|reverb|sped up|live|concert)\b')
-            .hasMatch(rawAuthor)) return -1000;
-
-    var score = titleExact ? 72 : (titleRatio * 55).round();
-    if (artistInTitle) score += 28;
-    if (artistInChannel) score += 32;
-    // Avaliar as expressões no título original: _cleanQuery remove estes sufixos.
-    if (RegExp(r'official music video|official video|video oficial|videoclip')
-        .hasMatch(rawTitle)) score += 32;
-    if (RegExp(r'official audio|audio oficial').hasMatch(rawTitle)) score += 27;
-    if (RegExp(r'official lyrics|official lyric video|lyric video|lyrics')
-        .hasMatch(rawTitle)) score += 20;
-    if (rawAuthor.contains(' - topic') || rawAuthor.contains('topic')) score += 22;
-    if (rawAuthor.contains('vevo')) score += 18;
-    if (rawAuthor.contains('official')) score += 14;
+    final officialVideo = RegExp(
+      r'official music video|official video|music video|video oficial|videoclip oficial',
+    ).hasMatch(rawTitle);
+    // Pontuar o videoclipe oficial acima de qualquer outro tipo de publicação.
+    var score = titleExact ? 75 : (titleRatio * 58).round();
+    if (artistInTitle) score += 22;
+    if (artistInChannel) score += 35;
+    if (vevoChannel) score += 24;
+    if (officialVideo) score += 45;
+    if (rawTitle.contains('4k') || rawTitle.contains('hd')) score += 2;
     return score;
   }
 
@@ -2056,59 +2057,49 @@ class _HomeScreenState extends State<HomeScreen>
 
     if (track.isShort) {
       try {
-        final shortResults = await _yt.search.search('$title $artist short')
-            .timeout(const Duration(seconds: 5));
+        final results = await _yt.search.search('$artist $title official short')
+            .timeout(const Duration(seconds: 6));
         yt.Video? best;
         var bestScore = -1000;
-        for (final video in shortResults.take(8)) {
+        for (final video in results.take(10)) {
           final score = _scoreVideoCandidate(track, video);
-          if (score > bestScore) {
-            best = video;
-            bestScore = score;
-          }
+          if (score > bestScore) { best = video; bestScore = score; }
         }
-        return bestScore >= 92 ? best?.id.value : null;
-      } catch (_) {
-        return null;
-      }
+        return bestScore >= 100 ? best?.id.value : null;
+      } catch (_) { return null; }
     }
 
     Future<List<yt.Video>> searchQuery(String query) async {
       try {
         final results = await _yt.search.search(query)
-            .timeout(const Duration(seconds: 5));
-        return results.take(8).toList();
-      } catch (_) {
-        return <yt.Video>[];
-      }
+            .timeout(const Duration(seconds: 6));
+        return results.take(12).toList();
+      } catch (_) { return <yt.Video>[]; }
     }
 
-    yt.Video? chooseOfficial(List<yt.Video> videos) {
+    yt.Video? chooseOfficialVideo(List<yt.Video> videos) {
       yt.Video? best;
       var bestScore = -1000;
       for (final video in videos) {
         final score = _scoreVideoCandidate(track, video);
-        if (score > bestScore) {
-          best = video;
-          bestScore = score;
-        }
+        if (score > bestScore) { best = video; bestScore = score; }
       }
-      return bestScore >= 92 ? best : null;
+      // Exigir evidência de canal oficial e de correspondência do título.
+      return bestScore >= 145 ? best : null;
     }
 
-    // Uma pesquisa principal em vez de três pesquisas simultâneas:
-    // reduz pedidos e evita esperar pelo mais lento dos três resultados.
-    final primary = await searchQuery(track.isShort
-        ? '$artist $title short'
-        : '$artist $title official audio');
-    final firstMatch = chooseOfficial(primary);
-    if (firstMatch != null) return firstMatch.id.value;
-
-    // Só faz a segunda pesquisa quando a principal não encontra canal oficial.
-    final secondary = await searchQuery(track.isShort
-        ? '$title $artist official short'
-        : '$artist $title official music video');
-    return chooseOfficial(secondary)?.id.value;
+    // A primeira procura é sempre pelo videoclipe, não por "official audio".
+    final queries = [
+      '$artist $title official music video',
+      '$artist $title official video',
+      '$artist official channel $title music video',
+    ];
+    for (final query in queries) {
+      final match = chooseOfficialVideo(await searchQuery(query));
+      if (match != null) return match.id.value;
+    }
+    // Sem resultado oficial, não cair em letras, Topic ou canais de terceiros.
+    return null;
   }
 
   Future<String?> _resolveStreamUrl(KMTrack t,
@@ -2190,31 +2181,46 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  void _prefetchNext(List<KMTrack> list, int idx) {
-    // Preparar ID e manifesto (pedido pequeno), nunca descarregar o vídeo
-    // seguinte antecipadamente. Assim a troca de faixa já tem o stream pronto.
-    final nextIdx = idx + 1;
-    if (nextIdx < 0 || nextIdx >= list.length) return;
-    unawaited(() async {
-      final next = list[nextIdx];
-      final key =
-          '${next.title.toLowerCase().trim()}__${next.artist.toLowerCase().trim()}';
-      var id = (next.youtubeVideoId ?? '').trim();
-      if (id.isEmpty) id = (_idCache[key] ?? '').trim();
-      if (id.isEmpty) {
-        try {
-          id = (await _findMatchingVideoId(next) ?? '').trim();
-        } catch (_) {
-          id = '';
+  void _prefetchTrackIds(List<KMTrack> tracks, {int limit = 8}) {
+    if (tracks.isEmpty) return;
+    final selected = tracks.take(limit).toList();
+    // Dois pedidos simultâneos: não saturar a rede nem atrasar o ecrã/listas.
+    var cursor = 0;
+    Future<void> worker() async {
+      while (cursor < selected.length && mounted) {
+        final track = selected[cursor++];
+        if (track.isShort) continue;
+        final key = '${track.title.toLowerCase().trim()}__${track.artist.toLowerCase().trim()}';
+        if ((track.youtubeVideoId ?? '').isNotEmpty || (_idCache[key] ?? '').isNotEmpty) {
+          track.youtubeVideoId ??= _idCache[key];
+          continue;
         }
+        try {
+          final id = await _findMatchingVideoId(track);
+          if (id == null || id.isEmpty || !mounted) continue;
+          track.youtubeVideoId = id;
+          _idCache[key] = id;
+        } catch (_) {}
       }
-      if (id.isEmpty || !mounted) return;
-      next.youtubeVideoId = id;
-      _idCache[key] = id;
-      unawaited(_savePlaybackCache());
-      try {
-        await _resolveStreamUrl(next);
-      } catch (_) {}
+    }
+    unawaited(() async {
+      await Future.wait([worker(), worker()]);
+      if (mounted) unawaited(_savePlaybackCache());
+    }());
+  }
+
+  void _prefetchNext(List<KMTrack> list, int idx) {
+    // Deixar já resolvidos os próximos três IDs e manifestos, sem descarregar vídeo.
+    if (list.isEmpty) return;
+    final upcoming = list.skip(idx + 1).take(3).toList();
+    _prefetchTrackIds(upcoming, limit: 3);
+    unawaited(() async {
+      for (final next in upcoming) {
+        if (!mounted) return;
+        try {
+          await _resolveStreamUrl(next);
+        } catch (_) {}
+      }
     }());
   }
 
