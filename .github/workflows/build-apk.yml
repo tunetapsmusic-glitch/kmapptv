@@ -121,11 +121,24 @@ jobs:
               Path(f"{res}/mipmap-anydpi-v26/{name}").write_text(
                   '<?xml version="1.0" encoding="utf-8"?><adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/km_pure_black"/><foreground android:drawable="@mipmap/ic_launcher_foreground"/></adaptive-icon>'
               )
-          font = ImageFont.truetype(font_path, 540)
+          # Adaptive icon: manter o monograma dentro da zona segura central
+          # para não ser cortado por máscaras circulares, quadradas ou squircle.
           fg = Image.new("RGBA", (1024,1024), (0,0,0,0))
           d = ImageDraw.Draw(fg)
-          b = d.textbbox((0,0), "KM", font=font)
-          d.text(((1024-(b[2]-b[0]))/2-b[0], (1024-(b[3]-b[1]))/2-b[1]), "KM", fill="white", font=font)
+          max_w, max_h = 650, 420
+          font_size = 420
+          while font_size > 100:
+              font = ImageFont.truetype(font_path, font_size)
+              box = d.textbbox((0,0), "KM", font=font, stroke_width=0)
+              if (box[2]-box[0]) <= max_w and (box[3]-box[1]) <= max_h:
+                  break
+              font_size -= 4
+          box = d.textbbox((0,0), "KM", font=font)
+          text_w, text_h = box[2]-box[0], box[3]-box[1]
+          # Centro geométrico real, compensando os offsets da tipografia.
+          x = (1024-text_w)/2 - box[0]
+          y = (1024-text_h)/2 - box[1]
+          d.text((x,y), "KM", fill=(255,255,255,255), font=font)
           bg = Image.new("RGBA", (1024,1024), (0,0,0,255))
           icon = Image.alpha_composite(bg,fg)
           for folder,size in {"mipmap-mdpi":48,"mipmap-hdpi":72,"mipmap-xhdpi":96,"mipmap-xxhdpi":144,"mipmap-xxxhdpi":192}.items():
