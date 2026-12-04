@@ -5252,13 +5252,11 @@ class _KMTvScreenState extends State<KMTvScreen> {
   final Map<String, String> _epgChannelAliases = {};
   final _search = TextEditingController();
   final _tvPlayFocus = FocusNode(debugLabel: 'KM TV reproduzir ou pausar');
-  final _tvPreviewFocus = FocusNode(debugLabel: 'KM TV pré-visualização do canal');
   VideoPlayerController? _player;
   int _selected = -1;
   bool _loading = true, _starting = false, _fullScreen = false, _controls = true;
   bool _playerRouteOpen = false;
   bool _showGuide = false, _muted = false;
-  bool _videoPreviewFocused = false;
   int _tvSection = 0;
   String? _message;
   String _filter = '';
@@ -5302,14 +5300,12 @@ Future<void> activateForTab() async {
       final controller = _player!;
       if (controller.value.isInitialized) {
         if (!controller.value.isPlaying) await controller.play();
-        if (mounted) setState(() { _fullScreen = false; });
+        if (mounted) setState(() {});
         widget.onStateChanged?.call();
         return;
       }
     }
     final preferred = _preferredChannelIndex();
-    // Ao entrar no separador TV, manter o leitor embutido no menu.
-    // Só abrir fullscreen quando o utilizador focar e selecionar o vídeo.
     await _playChannel(preferred, fullscreen: false);
   }
   Widget buildSharedMiniPlayer(bool tv) {
@@ -5357,7 +5353,7 @@ Future<void> activateForTab() async {
   @override
   void initState() { super.initState(); _loadChannels(); _epgRefreshTimer = Timer.periodic(const Duration(minutes: 30), (_) { if (mounted) _loadChannels(); }); }
   @override
-  void dispose() { _hideTimer?.cancel(); _epgRefreshTimer?.cancel(); _player?.dispose(); _client.close(); _search.dispose(); _tvPlayFocus.dispose(); _tvPreviewFocus.dispose(); super.dispose(); }
+  void dispose() { _hideTimer?.cancel(); _epgRefreshTimer?.cancel(); _player?.dispose(); _client.close(); _search.dispose(); _tvPlayFocus.dispose(); super.dispose(); }
   String _decode(String s) => s.replaceAll('&amp;', '&').replaceAll('&quot;', '"').replaceAll('&apos;', "'").trim();
 
   // Só canais nacionais portugueses; exclui rádios, áudio e canais estrangeiros.
@@ -5734,7 +5730,7 @@ Future<void> activateForTab() async {
   }
 
   void _openFullscreenRoute(bool tv) {
-    if (!widget.embedded || _playerRouteOpen || !mounted) return;
+    if (_playerRouteOpen || !mounted) return;
     _playerRouteOpen = true;
     Navigator.of(context, rootNavigator: true).push<void>(PageRouteBuilder<void>(
       opaque: true,
@@ -5757,7 +5753,7 @@ Future<void> activateForTab() async {
     });
   }
 
-  Future<void> _playChannel(int index, {bool fullscreen = true}) async {
+  Future<void> _playChannel(int index, {bool fullscreen = false}) async {
     if (index < 0 || index >= _channels.length) return;
     final failedChannel = _channels[index];
     widget.onPlaybackStarted?.call();
@@ -6083,12 +6079,12 @@ Future<void> activateForTab() async {
   }
 
   Future<void> _enterTvFullscreen() async {
-    if (!mounted || _player?.value.isInitialized != true) return;
+    if (!mounted || _fullScreen || _player == null) return;
     setState(() { _fullScreen = true; _controls = false; });
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     await SystemChrome.setPreferredOrientations(
       [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-    _openFullscreenRoute(true);
+    if (mounted) _openFullscreenRoute(true);
   }
 
   Widget _miniChannelPlayer(bool tv) {
@@ -6096,182 +6092,99 @@ Future<void> activateForTab() async {
     final controller = _player;
     final ready = controller?.value.isInitialized == true;
     final current = _programme(channel);
-
-    final preview = InkWell(
-      onTap: () async {
-        if (tv) {
-          await _enterTvFullscreen();
-        } else if (ready) {
-          if (controller!.value.isPlaying) {
-            await controller.pause();
-          } else {
-            await controller.play();
-          }
-          if (mounted) setState(() {});
-        }
-      },
-      borderRadius: BorderRadius.circular(16),
-      child: AspectRatio(
-        aspectRatio: 16 / 9,
-        child: Container(
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: const Color(0xFF080808),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: _videoPreviewFocused
-                  ? kBlueSoft
-                  : kBluePrimary.withOpacity(0.42),
-              width: _videoPreviewFocused ? 2.8 : 1.2,
-            ),
-          ),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (ready)
-                FittedBox(
-                  fit: BoxFit.cover,
-                  child: SizedBox(
-                    width: controller!.value.size.width,
-                    height: controller.value.size.height,
-                    child: VideoPlayer(controller),
-                  ),
-                )
-              else
-                const Center(
-                  child: Icon(
-                    Icons.live_tv_rounded,
-                    color: Colors.white54,
-                    size: 42,
-                  ),
-                ),
-              Positioned(
-                left: 12,
-                top: 12,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: const Color(0xCCB20D2D),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: const Text(
-                    'EM DIRETO',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 9,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 0.6,
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                right: 12,
-                top: 10,
-                child: IconButton(
-                  tooltip: 'Fechar reprodução',
-                  onPressed: _closeMiniPlayer,
-                  style: IconButton.styleFrom(
-                    backgroundColor: Colors.black54,
-                  ),
-                  icon: const Icon(
-                    Icons.close_rounded,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-              if (tv)
-                const Center(
-                  child: Icon(
-                    Icons.fullscreen_rounded,
-                    color: Colors.white70,
-                    size: 34,
-                  ),
-                ),
-              if (tv)
-                const Positioned(
-                  left: 14,
-                  right: 14,
-                  bottom: 12,
-                  child: Text(
-                    'Selecionar para ver em ecrã inteiro',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      shadows: [Shadow(color: Colors.black, blurRadius: 8)],
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Focus(
-          focusNode: _tvPreviewFocus,
           canRequestFocus: tv,
           skipTraversal: !tv,
-          onFocusChange: (focused) {
-            if (tv && mounted) {
-              setState(() => _videoPreviewFocused = focused);
-            }
-          },
           onKeyEvent: (_, event) {
-            final isConfirmKey = event.logicalKey == LogicalKeyboardKey.select ||
-                event.logicalKey == LogicalKeyboardKey.enter ||
-                event.logicalKey == LogicalKeyboardKey.numpadEnter ||
-                event.logicalKey == LogicalKeyboardKey.gameButtonA ||
-                event.logicalKey == LogicalKeyboardKey.space;
-            if (tv && event is KeyDownEvent && isConfirmKey) {
+            if (tv && event is KeyDownEvent &&
+                (event.logicalKey == LogicalKeyboardKey.select ||
+                 event.logicalKey == LogicalKeyboardKey.enter ||
+                 event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+                 event.logicalKey == LogicalKeyboardKey.gameButtonA ||
+                 event.logicalKey == LogicalKeyboardKey.space)) {
               _enterTvFullscreen();
               return KeyEventResult.handled;
             }
             return KeyEventResult.ignored;
           },
-          child: preview,
+          child: InkWell(
+          onTap: () async {
+            if (tv) {
+              await _enterTvFullscreen();
+            } else if (ready) {
+              if (controller!.value.isPlaying) { await controller.pause(); }
+              else { await controller.play(); }
+              if (mounted) setState(() {});
+            }
+          },
+          borderRadius: BorderRadius.circular(16),
+          child: AspectRatio(
+            aspectRatio: 16 / 9,
+            child: Container(
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: const Color(0xFF080808),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: kBluePrimary.withOpacity(0.42), width: 1.2),
+              ),
+              child: Stack(fit: StackFit.expand, children: [
+                if (ready)
+                  FittedBox(
+                    fit: BoxFit.cover,
+                    child: SizedBox(
+                      width: controller!.value.size.width,
+                      height: controller.value.size.height,
+                      child: VideoPlayer(controller),
+                    ),
+                  )
+                else
+                  const Center(child: Icon(Icons.live_tv_rounded, color: Colors.white54, size: 42)),
+                Positioned(
+                  left: 12, top: 12,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                    decoration: BoxDecoration(color: const Color(0xCCB20D2D), borderRadius: BorderRadius.circular(6)),
+                    child: const Text('EM DIRETO', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w900, letterSpacing: 0.6)),
+                  ),
+                ),
+                Positioned(
+                  right: 12, top: 10,
+                  child: IconButton(
+                    tooltip: 'Fechar reprodução',
+                    onPressed: _closeMiniPlayer,
+                    style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                    icon: const Icon(Icons.close_rounded, color: Colors.white),
+                  ),
+                ),
+                if (tv) const Center(child: Icon(Icons.fullscreen_rounded, color: Colors.white70, size: 34)),
+                if (tv) const Positioned(
+                  left: 14, right: 14, bottom: 12,
+                  child: Text('Selecionar para ver em ecrã inteiro', textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700,
+                      shadows: [Shadow(color: Colors.black, blurRadius: 8)])),
+                ),
+              ]),
+            ),
+          ),
+          ),
         ),
         const SizedBox(height: 9),
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    channel.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w900,
-                      fontSize: tv ? 16 : 14,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    current?.title ?? 'Emissão em direto',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white60,
-                      fontSize: 10,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+        Row(children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(channel.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: tv ? 16 : 14)),
+            const SizedBox(height: 3),
+            Text(current?.title ?? 'Emissão em direto', maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white60, fontSize: 10)),
+          ])),
+        ]),
       ],
     );
   }
+
 
   Widget _guideView(List<_KMTvChannel> shown, bool tv, DateTime now) {
     if (_programmes.isEmpty) {
@@ -6339,28 +6252,151 @@ Future<void> activateForTab() async {
   }
 
   Widget _playerView(bool tv) {
-    final controller = _player;
-    final ready = controller?.value.isInitialized == true;
-    // Ecrã inteiro da TV: apenas a imagem da emissão, sem barras,
-    // identificação do canal, botões, menus ou controlos sobrepostos.
-    return ColoredBox(
-      color: Colors.black,
-      child: SizedBox.expand(
-        child: ready
-            ? ClipRect(
-                child: FittedBox(
-                  fit: BoxFit.cover,
-                  child: SizedBox(
-                    width: controller!.value.size.width,
-                    height: controller.value.size.height,
-                    child: VideoPlayer(controller),
+    final channel = _channels[_selected]; final c = _player;
+    final ready = c?.value.isInitialized == true; final playing = ready && c!.value.isPlaying;
+    final current = _programme(channel); final upcoming = _programme(channel, next: true);
+    if (tv) {
+      return Focus(
+        autofocus: true,
+        onKeyEvent: (_, event) {
+          if (event is KeyDownEvent &&
+              (event.logicalKey == LogicalKeyboardKey.escape ||
+               event.logicalKey == LogicalKeyboardKey.goBack ||
+               event.logicalKey == LogicalKeyboardKey.browserBack)) {
+            _returnToChannels();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: ColoredBox(
+          color: Colors.black,
+          child: ready
+              ? SizedBox.expand(
+                  child: FittedBox(
+                    fit: BoxFit.cover,
+                    child: SizedBox(
+                      width: c!.value.size.width,
+                      height: c.value.size.height,
+                      child: VideoPlayer(c),
+                    ),
                   ),
-                ),
-              )
-            : const Center(
-                child: CircularProgressIndicator(color: kBluePrimary),
-              ),
+                )
+              : const SizedBox.expand(),
+        ),
+      );
+    }
+    return Focus(autofocus: true, onKeyEvent: (_, event) {
+      if (event is KeyDownEvent) {
+        final key = event.logicalKey;
+        if (key == LogicalKeyboardKey.arrowRight) {
+          if (!_controls) { _changeChannel(1); return KeyEventResult.handled; }
+        }
+        if (key == LogicalKeyboardKey.arrowLeft) {
+          if (!_controls) { _changeChannel(-1); return KeyEventResult.handled; }
+        }
+        if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown) {
+          _revealControls(focusPlay: true); return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.select || key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter || key == LogicalKeyboardKey.gameButtonA || key == LogicalKeyboardKey.space) {
+          if (!_controls) { _revealControls(focusPlay: true); return KeyEventResult.handled; }
+          if (ready) { playing ? c!.pause() : c!.play(); }
+          _revealControls(); return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack || key == LogicalKeyboardKey.browserBack) { _returnToChannels(); return KeyEventResult.handled; }
+      }
+      return KeyEventResult.ignored;
+    }, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _revealControls, child: Stack(fit: StackFit.expand, children: [
+      if (ready) Positioned.fill(
+        child: ClipRect(
+          child: FittedBox(
+            fit: BoxFit.cover,
+            child: SizedBox(
+              width: c!.value.size.width,
+              height: c.value.size.height,
+              child: VideoPlayer(c),
+            ),
+          ),
+        ),
+      ) else const Center(child: CircularProgressIndicator(color: kBluePrimary)),
+      if (_starting) const Center(child: CircularProgressIndicator(color: kBluePrimary)),
+      if (_controls) Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
+            colors: [Colors.black.withOpacity(0.62), Colors.transparent, Colors.black.withOpacity(0.70)],
+            stops: const [0, 0.48, 1]),
+        ),
+        child: Column(children: [
+        Padding(padding: EdgeInsets.all(tv ? 26 : 10), child: Row(children: [
+          IconButton(onPressed: _returnToChannels, icon: const Icon(Icons.arrow_back, color: Colors.white, size: 28)), const SizedBox(width: 8),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(channel.name, style: TextStyle(color: Colors.white, fontSize: tv ? 22 : 17, fontWeight: FontWeight.w900)),
+            if (current != null) Text('EM DIRETO · ${current.title}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          ])),
+          IconButton(onPressed: () => _changeChannel(-1), icon: const Icon(Icons.skip_previous, color: Colors.white)),
+          IconButton(onPressed: () => _changeChannel(1), icon: const Icon(Icons.skip_next_rounded, color: Colors.white)),
+          IconButton(
+            tooltip: _muted ? 'Ativar som' : 'Silenciar',
+            onPressed: () async {
+              _muted = !_muted;
+              await c?.setVolume(_muted ? 0 : 1);
+              if (mounted) setState(() {});
+              _revealControls();
+            },
+            icon: Icon(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+              color: Colors.white),
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'Opções do leitor',
+            icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
+            color: const Color(0xFF21151A),
+            onSelected: (value) {
+              if (value == 'channels') _returnToChannels();
+              if (value == 'reload') _playChannel(_selected);
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'channels', child: Text('Lista de canais', style: TextStyle(color: Colors.white))),
+              PopupMenuItem(value: 'reload', child: Text('Recarregar transmissão', style: TextStyle(color: Colors.white))),
+            ],
+          ),
+        ])),
+        const Spacer(),
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          IconButton(iconSize: tv ? 46 : 38, onPressed: () => _changeChannel(-1), icon: const Icon(Icons.chevron_left, color: Colors.white)),
+          IconButton(
+            focusNode: _tvPlayFocus,
+            autofocus: true,
+            iconSize: tv ? 58 : 48,
+            onPressed: () { if (ready) { playing ? c!.pause() : c!.play(); } _revealControls(); },
+            icon: Icon(playing ? Icons.pause_circle_filled : Icons.play_circle_fill, color: Colors.white)), 
+          IconButton(iconSize: tv ? 46 : 38, onPressed: () => _changeChannel(1), icon: const Icon(Icons.chevron_right, color: Colors.white)),
+        ]),
+        Padding(padding: EdgeInsets.fromLTRB(20, 10, 20, tv ? 26 : 16), child: Row(children: [
+          Expanded(child: Text(upcoming == null ? 'KM TV' : 'A seguir: ${upcoming.title}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70))),
+          Text('${_selected + 1} / ${_channels.length}', style: const TextStyle(color: Colors.white54)),
+        ])),
+      ])),
+      if (_message != null) Positioned(
+        bottom: 20, left: 18, right: 18,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xE8171115),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: kBluePrimary.withOpacity(0.35)),
+          ),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(_message!, textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white, fontSize: 12)),
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: _loadChannels,
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              label: const Text('Tentar novamente'),
+              style: TextButton.styleFrom(foregroundColor: kBluePrimary),
+            ),
+          ]),
+        ),
       ),
-    );
+    ])));
   }
 }
