@@ -4,7 +4,11 @@ name: Build KM APK
 on:
   push:
     branches: [ "main" ]
+    tags: [ "v*" ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -178,3 +182,11 @@ jobs:
         with:
           name: km-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Publish APK GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: KM ${{ github.ref_name }}
+          generate_release_notes: true
+          files: build/app/outputs/flutter-apk/app-release.apk
