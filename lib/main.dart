@@ -4473,8 +4473,57 @@ class _HomeScreenState extends State<HomeScreen>
                                                                       kBluePrimary)),
                                                     )
                                                   else ...[
-                                                    if (_searchAlbums
-                                                        .isNotEmpty) ...[
+                                                    if (_searchCtrl.text.trim().isEmpty && _searchHistory.isNotEmpty) ...[
+
+                                                      const SizedBox(height: 16),
+
+                                                      const Text('Pesquisas recentes', style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w800)),
+
+                                                      const SizedBox(height: 8),
+
+                                                      Wrap(spacing: 7, runSpacing: 7,
+
+                                                        children: _searchHistory.map((query) => _CardBtn(
+
+                                                          radius: 18,
+
+                                                          onTap: () {
+
+                                                            _searchCtrl.text = query;
+
+                                                            _searchCtrl.selection = TextSelection.collapsed(offset: query.length);
+
+                                                            _onSearch(query);
+
+                                                          },
+
+                                                          child: Container(
+
+                                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+
+                                                            decoration: BoxDecoration(color: Colors.white.withOpacity(0.055), borderRadius: BorderRadius.circular(18)),
+
+                                                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+
+                                                              const Icon(Icons.history_rounded, color: Colors.white54, size: 13),
+
+                                                              const SizedBox(width: 5),
+
+                                                              ConstrainedBox(constraints: const BoxConstraints(maxWidth: 190),
+
+                                                                child: Text(query, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 10.5))),
+
+                                                            ]),
+
+                                                          ),
+
+                                                        )).toList(),
+
+                                                      ),
+
+                                                    ],
+
+                                                    if (_searchAlbums.isNotEmpty) ...[
                                                       const SizedBox(
                                                           height: 18),
                                                       _carouselItems(
