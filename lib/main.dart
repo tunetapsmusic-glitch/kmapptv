@@ -2783,7 +2783,7 @@ class _HomeScreenState extends State<HomeScreen>
       {String? title, KMCollectionItem? collection}) async {
     if (idx < 0 || idx >= list.length) return;
     final keepShuffle = identical(list, _queue) && _queueShuffled;
-    _tvScreenKey.currentState?.stopPlayback();
+    await _tvScreenKey.currentState?.stopPlayback();
     final seq = ++_playSeq;
     _bufferingRecoveryTimer?.cancel();
     _bufferRecoveryUsed = false;
@@ -5227,8 +5227,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
   Timer? _hideTimer;
   Timer? _epgRefreshTimer;
   bool get hasPlayer => _player != null && _selected >= 0 && _selected < _channels.length;
-  void stopPlayback() { unawaited(_stopPlayback()); }
-  Future<void> _stopPlayback() async {
+  Future<void> stopPlayback() async {
     if (_fullScreen) await _returnToChannels();
     await _closeMiniPlayer();
   }
