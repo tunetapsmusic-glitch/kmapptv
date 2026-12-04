@@ -5692,7 +5692,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
           ),
         ),
         const SizedBox(height: 12),
-        if (_player != null && _selected >= 0 && _selected < _channels.length)
+        if (!_playerRouteOpen && _player != null && _selected >= 0 && _selected < _channels.length)
           Padding(padding: EdgeInsets.fromLTRB(tv ? 30 : 4, 0, tv ? 30 : 4, 12), child: _miniChannelPlayer(tv)),
         if (_loading)
           const Expanded(child: Center(child: CircularProgressIndicator(color: kBluePrimary)))
@@ -5715,8 +5715,8 @@ class _KMTvScreenState extends State<KMTvScreen> {
           Expanded(child: GridView.builder(
             padding: EdgeInsets.fromLTRB(tv ? 30 : 4, 4, tv ? 30 : 4, 24),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: tv ? 6 : (MediaQuery.of(context).size.width >= 430 ? 3 : 2),
-              childAspectRatio: tv ? 2.35 : 1.62,
+              crossAxisCount: tv ? 3 : 1,
+              childAspectRatio: tv ? 3.15 : 3.25,
               crossAxisSpacing: tv ? 9 : 8, mainAxisSpacing: tv ? 9 : 8,
             ),
             itemCount: shown.length,
