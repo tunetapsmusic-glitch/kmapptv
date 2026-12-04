@@ -121,33 +121,47 @@ jobs:
               Path(f"{res}/mipmap-anydpi-v26/{name}").write_text(
                   '<?xml version="1.0" encoding="utf-8"?><adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/km_pure_black"/><foreground android:drawable="@mipmap/ic_launcher_foreground"/></adaptive-icon>'
               )
-          # Adaptive icon: manter o monograma dentro da zona segura central
-          # para não ser cortado por máscaras circulares, quadradas ou squircle.
+          # Reproduzir o selo circular usado no interior da app KM:
+          # disco preto, aro vermelho/rosa, brilho vermelho subtil e KM branco.
           fg = Image.new("RGBA", (1024,1024), (0,0,0,0))
           d = ImageDraw.Draw(fg)
-          max_w, max_h = 650, 420
-          font_size = 420
+          center = (512,512)
+          outer_r = 330
+          # Halo exterior suave para manter o brilho discreto da identidade KM.
+          for width, alpha in [(34,18),(24,28),(14,42)]:
+              halo = Image.new("RGBA",(1024,1024),(0,0,0,0))
+              hd = ImageDraw.Draw(halo)
+              hd.ellipse((center[0]-outer_r-width,center[1]-outer_r-width,
+                          center[0]+outer_r+width,center[1]+outer_r+width),
+                         outline=(229,9,53,alpha),width=width)
+              fg = Image.alpha_composite(fg,halo)
+          d = ImageDraw.Draw(fg)
+          d.ellipse((center[0]-outer_r,center[1]-outer_r,
+                     center[0]+outer_r,center[1]+outer_r),
+                    fill=(0,0,0,255),outline=(255,82,107,255),width=15)
+          # O texto fica dentro da zona segura das máscaras circulares e quadradas.
+          max_w, max_h = 490, 300
+          font_size = 360
           while font_size > 100:
-              font = ImageFont.truetype(font_path, font_size)
-              box = d.textbbox((0,0), "KM", font=font, stroke_width=0)
+              font = ImageFont.truetype(font_path,font_size)
+              box = d.textbbox((0,0),"KM",font=font,stroke_width=0)
               if (box[2]-box[0]) <= max_w and (box[3]-box[1]) <= max_h:
                   break
               font_size -= 4
-          box = d.textbbox((0,0), "KM", font=font)
-          text_w, text_h = box[2]-box[0], box[3]-box[1]
-          # Centro geométrico real, compensando os offsets da tipografia.
-          x = (1024-text_w)/2 - box[0]
-          y = (1024-text_h)/2 - box[1]
-          d.text((x,y), "KM", fill=(255,255,255,255), font=font)
-          bg = Image.new("RGBA", (1024,1024), (0,0,0,255))
+          box = d.textbbox((0,0),"KM",font=font)
+          text_w,text_h = box[2]-box[0],box[3]-box[1]
+          x = (1024-text_w)/2-box[0]
+          y = (1024-text_h)/2-box[1]
+          d.text((x,y),"KM",fill=(255,255,255,255),font=font)
+          bg = Image.new("RGBA",(1024,1024),(0,0,0,255))
           icon = Image.alpha_composite(bg,fg)
           for folder,size in {"mipmap-mdpi":48,"mipmap-hdpi":72,"mipmap-xhdpi":96,"mipmap-xxhdpi":144,"mipmap-xxxhdpi":192}.items():
-              os.makedirs(f"{res}/{folder}", exist_ok=True)
+              os.makedirs(f"{res}/{folder}",exist_ok=True)
               fg.resize((size,size),Image.Resampling.LANCZOS).save(f"{res}/{folder}/ic_launcher_foreground.png")
               bg.resize((size,size),Image.Resampling.LANCZOS).save(f"{res}/{folder}/ic_launcher_background.png")
               icon.resize((size,size),Image.Resampling.LANCZOS).save(f"{res}/{folder}/ic_launcher.png")
               icon.resize((size,size),Image.Resampling.LANCZOS).save(f"{res}/{folder}/ic_launcher_round.png")
-          os.makedirs(f"{res}/drawable-nodpi", exist_ok=True)
+                    os.makedirs(f"{res}/drawable-nodpi", exist_ok=True)
           banner=Image.new("RGB",(1280,720),"black")
           bd=ImageDraw.Draw(banner)
           bf=ImageFont.truetype(font_path,300)
