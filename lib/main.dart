@@ -4704,6 +4704,14 @@ class _HomeScreenState extends State<HomeScreen>
                                   ),
                                 ),
                               ),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: IconButton(
+                                  tooltip: 'Definições',
+                                  onPressed: _showSettingsDialog,
+                                  icon: const Icon(Icons.tune_rounded, color: Colors.white70, size: 22),
+                                ),
+                              ),
                             ],
                           )
                         : SizedBox(
