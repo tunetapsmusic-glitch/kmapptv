@@ -11,6 +11,7 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
 import 'package:video_player/video_player.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 const Color kBluePrimary = Color(0xFFE50935);
 const Color kBlueSoft = Color(0xFFFF526B);
@@ -904,9 +905,7 @@ class _HomeScreenState extends State<HomeScreen>
         _spotlightPlaylist = playlist;
         _spotlightTracks = readyTracks;
       });
-      // Antecipar a primeira faixa em segundo plano para que o primeiro toque
-      // não tenha de esperar pela pesquisa e resolução do stream.
-      if (readyTracks.isNotEmpty) _prefetchNext(readyTracks, -1);
+      // Não procurar vídeos antes de o utilizador escolher uma faixa.
     } catch (_) {}
   }
 
@@ -1351,8 +1350,7 @@ class _HomeScreenState extends State<HomeScreen>
       category: track.category,
       youtubeVideoId: track.youtubeVideoId,
     )).toList();
-    // Iniciar a associação Deezer -> videoclipe oficial assim que a lista chega.
-    _prefetchTrackIds(tracks, limit: 8);
+    // A pesquisa do YouTube começa apenas quando o utilizador escolhe uma faixa.
     return tracks;
   }
 
@@ -1512,6 +1510,121 @@ class _HomeScreenState extends State<HomeScreen>
     if (_searchHistory.length > 12) _searchHistory.removeRange(12, _searchHistory.length);
     unawaited(_saveSearchHistory());
     if (mounted) setState(() {});
+  }
+
+  int _compareAppVersions(String a, String b) {
+    final aa = RegExp(r'\\d+').allMatches(a).map((m) => int.parse(m.group(0)!)).toList();
+    final bb = RegExp(r'\\d+').allMatches(b).map((m) => int.parse(m.group(0)!)).toList();
+    for (var i = 0; i < 3; i++) {
+      final av = i < aa.length ? aa[i] : 0;
+      final bv = i < bb.length ? bb[i] : 0;
+      if (av != bv) return av.compareTo(bv);
+    }
+    return 0;
+  }
+
+  Future<void> _showSettingsDialog() async {
+    final info = await PackageInfo.fromPlatform();
+    if (!mounted) return;
+    var checking = false;
+    var updateAvailable = false;
+    var status = 'Verifica se existe uma versão mais recente da KM.';
+    String? releaseUrl;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          backgroundColor: const Color(0xFF111111),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: kBluePrimary.withOpacity(0.35)),
+          ),
+          title: const Row(
+            children: [
+              Icon(Icons.tune_rounded, color: kBlueSoft),
+              SizedBox(width: 10),
+              Text('Definições KM', style: TextStyle(color: Colors.white)),
+            ],
+          ),
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Versão instalada', style: TextStyle(color: Colors.white60, fontSize: 12)),
+                const SizedBox(height: 4),
+                Text('${info.version} (${info.buildNumber})',
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 18),
+                const Text('Atualizações', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 7),
+                Text(status, style: const TextStyle(color: Colors.white70, height: 1.4)),
+                const SizedBox(height: 8),
+                const Text(
+                  'Quando existir uma nova versão, podes abrir a página oficial da KM e instalar o APK. O Android poderá pedir confirmação para instalar a atualização.',
+                  style: TextStyle(color: Colors.white38, fontSize: 11, height: 1.4),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: checking ? null : () async {
+                setDialogState(() {
+                  checking = true;
+                  updateAvailable = false;
+                  releaseUrl = null;
+                  status = 'A procurar uma nova versão...';
+                });
+                try {
+                  final response = await http.get(
+                    Uri.parse('https://api.github.com/repos/tunetapsmusic-glitch/kmapptv/releases/latest'),
+                    headers: const {
+                      'Accept': 'application/vnd.github+json',
+                      'User-Agent': 'KM-Android-App',
+                    },
+                  ).timeout(const Duration(seconds: 12));
+                  if (response.statusCode == 404) {
+                    status = 'Ainda não foi publicada uma versão estável. Volta a verificar mais tarde.';
+                  } else if (response.statusCode == 200) {
+                    final data = jsonDecode(response.body) as Map<String, dynamic>;
+                    final tag = (data['tag_name'] ?? '').toString();
+                    final latest = tag.replaceFirst(RegExp(r'^v'), '');
+                    releaseUrl = (data['html_url'] ?? 'https://github.com/tunetapsmusic-glitch/kmapptv/releases/latest').toString();
+                    updateAvailable = latest.isNotEmpty && _compareAppVersions(latest, info.version) > 0;
+                    status = updateAvailable
+                        ? 'Está disponível a versão $latest.'
+                        : latest.isEmpty
+                            ? 'Não foi possível identificar a versão publicada.'
+                            : 'Já tens a versão mais recente ($latest).';
+                  } else {
+                    status = 'Não foi possível verificar agora. Tenta novamente mais tarde.';
+                  }
+                } catch (_) {
+                  status = 'Sem ligação ao servidor de atualizações. Verifica a Internet e tenta novamente.';
+                } finally {
+                  setDialogState(() => checking = false);
+                }
+              },
+              child: checking
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: kBluePrimary))
+                  : const Text('Procurar atualizações', style: TextStyle(color: kBlueSoft)),
+            ),
+            if (releaseUrl != null)
+              TextButton(
+                onPressed: () => launchUrl(Uri.parse(releaseUrl!), mode: LaunchMode.externalApplication),
+                child: Text(updateAvailable ? 'Ver atualização' : 'Abrir Releases', style: const TextStyle(color: Colors.white)),
+              ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Fechar', style: TextStyle(color: Colors.white54)),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _loadSyncedLyrics(KMTrack track) async {
@@ -2255,7 +2368,7 @@ class _HomeScreenState extends State<HomeScreen>
     return ids.isEmpty ? null : ids.first;
   }
 
-  Future<List<String>> _findMatchingVideoIds(KMTrack track) async {
+  Future<List<String>> _findMatchingVideoIds(KMTrack track, {bool broadSearch = true}) async {
     final artist = _cleanQuery(track.artist);
     final title = _cleanQuery(track.title);
     if (artist.isEmpty || title.isEmpty) return <String>[];
@@ -2270,7 +2383,7 @@ class _HomeScreenState extends State<HomeScreen>
       }
     }
 
-    final queries = track.isShort
+    final allQueries = track.isShort
         ? ['$artist $title official short', '$artist $title short']
         : [
             '$artist $title official music video',
@@ -2278,6 +2391,9 @@ class _HomeScreenState extends State<HomeScreen>
             '$artist $title music video',
             '$artist $title',
           ];
+    // Primeiro procurar apenas nas duas variantes mais específicas. As
+    // pesquisas mais amplas ficam reservadas para quando a primeira tentativa falhar.
+    final queries = broadSearch ? allQueries : allQueries.take(2).toList();
 
     // Consultar as pesquisas em paralelo para não fazer o utilizador esperar
     // por várias rondas sequenciais; depois ordenar pela correspondência.
@@ -2428,8 +2544,7 @@ class _HomeScreenState extends State<HomeScreen>
   void _prefetchNext(List<KMTrack> list, int idx) {
     // Deixar já resolvidos os próximos três IDs e manifestos, sem descarregar vídeo.
     if (list.isEmpty) return;
-    final upcoming = list.skip(idx + 1).take(3).toList();
-    _prefetchTrackIds(upcoming, limit: 3);
+    final upcoming = list.skip(idx + 1).take(2).toList();
     unawaited(() async {
       for (final next in upcoming) {
         if (!mounted) return;
@@ -2634,10 +2749,15 @@ class _HomeScreenState extends State<HomeScreen>
       if (cachedId != null && cachedId.isNotEmpty) {
         orderedIds.add(cachedId);
       } else {
-        orderedIds.addAll(await _findMatchingVideoIds(track)
-            .timeout(const Duration(seconds: 45), onTimeout: () => <String>[]));
+        orderedIds.addAll(await _findMatchingVideoIds(track, broadSearch: false)
+            .timeout(const Duration(seconds: 12), onTimeout: () => <String>[]));
       }
-      var alternativesSearched = cachedId == null || cachedId.isEmpty;
+      var alternativesSearched = false;
+      if (orderedIds.isEmpty && (cachedId == null || cachedId.isEmpty)) {
+        orderedIds.addAll(await _findMatchingVideoIds(track)
+            .timeout(const Duration(seconds: 12), onTimeout: () => <String>[]));
+        alternativesSearched = true;
+      }
       for (var candidateIndex = 0;
           candidateIndex < orderedIds.length && !started;
           candidateIndex++) {
@@ -2707,7 +2827,7 @@ class _HomeScreenState extends State<HomeScreen>
             candidateIndex == orderedIds.length - 1) {
           alternativesSearched = true;
           final alternatives = await _findMatchingVideoIds(track)
-              .timeout(const Duration(seconds: 45),
+              .timeout(const Duration(seconds: 12),
                   onTimeout: () => <String>[]);
           for (final id in alternatives) {
             if (!orderedIds.contains(id)) orderedIds.add(id);
@@ -4617,9 +4737,9 @@ class _HomeScreenState extends State<HomeScreen>
                                   },
                                   icon: const Icon(Icons.search_rounded, color: Colors.white, size: 23),
                                 ),
-                                const IconButton(
-                                  tooltip: 'Definições ainda indisponíveis',
-                                  onPressed: null,
+                                IconButton(
+                                  tooltip: 'Definições',
+                                  onPressed: _showSettingsDialog,
                                   icon: Icon(Icons.tune_rounded, color: Colors.white24, size: 21),
                                 ),
                               ],
