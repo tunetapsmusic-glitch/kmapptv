@@ -5437,7 +5437,11 @@ class _KMTvScreenState extends State<KMTvScreen> {
       // HTML de portais. Testar um pequeno intervalo do stream antes de o listar.
       final candidates = channels.take(80).toList();
       final playableChannels = <_KMTvChannel>[];
-      for (var start = 0; start < candidates.length; start += 10) {
+      // Validar em lotes até obter o máximo de 35 canais apresentados.
+      // Evita testar dezenas de streams desnecessários e acelera o arranque.
+      for (var start = 0;
+          start < candidates.length && playableChannels.length < 35;
+          start += 10) {
         final batch = candidates.skip(start).take(10).toList();
         final checks = await Future.wait(batch.map(_isPlayableStream));
         for (var i = 0; i < batch.length; i++) {
