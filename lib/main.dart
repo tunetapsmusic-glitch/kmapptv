@@ -5537,10 +5537,15 @@ class _KMTvScreenState extends State<KMTvScreen> {
   }
 
   Future<void> _returnToChannels() async {
-    _hideTimer?.cancel(); final old = _player; _player = null;
+    _hideTimer?.cancel();
     if (mounted) setState(() { _fullScreen = false; _starting = false; _controls = true; _message = null; });
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+  }
+  Future<void> _closeMiniPlayer() async {
+    _hideTimer?.cancel();
+    final old = _player; _player = null;
+    if (mounted) setState(() { _selected = -1; _starting = false; _message = null; });
     await old?.dispose();
   }
   Future<bool> _onBack() async { if (_fullScreen) { await _returnToChannels(); return false; } return true; }
@@ -5646,6 +5651,8 @@ class _KMTvScreenState extends State<KMTvScreen> {
           ),
         ),
         const SizedBox(height: 12),
+        if (_player != null && _selected >= 0 && _selected < _channels.length)
+          Padding(padding: EdgeInsets.fromLTRB(tv ? 30 : 4, 0, tv ? 30 : 4, 12), child: _miniChannelPlayer(tv)),
         if (_loading)
           const Expanded(child: Center(child: CircularProgressIndicator(color: kBluePrimary)))
         else if (_channels.isEmpty)
@@ -5746,6 +5753,39 @@ class _KMTvScreenState extends State<KMTvScreen> {
             },
           )),
       ],
+    );
+  }
+
+  Widget _miniChannelPlayer(bool tv) {
+    final channel = _channels[_selected];
+    final controller = _player;
+    final ready = controller?.value.isInitialized == true;
+    final current = _programme(channel);
+    return InkWell(
+      onTap: () async {
+        setState(() { _fullScreen = true; _controls = true; });
+        await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+        if (tv) await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+        _revealControls(focusPlay: true);
+      },
+      borderRadius: BorderRadius.circular(16),
+      child: Container(height: tv ? 104 : 86, clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(color: Colors.white.withOpacity(0.055), borderRadius: BorderRadius.circular(16), border: Border.all(color: kBluePrimary.withOpacity(0.34))),
+        child: Row(children: [
+          SizedBox(width: tv ? 176 : 132, height: double.infinity, child: Stack(fit: StackFit.expand, children: [
+            if (ready) FittedBox(fit: BoxFit.cover, child: SizedBox(width: controller!.value.size.width, height: controller.value.size.height, child: VideoPlayer(controller)))
+            else Container(color: Colors.black26, child: const Center(child: Icon(Icons.live_tv_rounded, color: Colors.white54))),
+            Positioned(left: 8, top: 7, child: Container(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3), decoration: BoxDecoration(color: const Color(0xCCB20D2D), borderRadius: BorderRadius.circular(5)), child: const Text('LIVE', style: TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.w900)))),
+          ])),
+          const SizedBox(width: 12),
+          Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(channel.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: tv ? 15 : 13)),
+            const SizedBox(height: 4), Text(current?.title ?? 'Emissão em direto', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white60, fontSize: 10)),
+            const SizedBox(height: 4), const Text('A reproduzir · OK para expandir', style: TextStyle(color: Colors.white38, fontSize: 9)),
+          ])),
+          IconButton(tooltip: 'Fechar mini player', onPressed: _closeMiniPlayer, icon: const Icon(Icons.close_rounded, color: Colors.white70)),
+        ]),
+      ),
     );
   }
 
