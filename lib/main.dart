@@ -5206,7 +5206,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
   Timer? _hideTimer;
   Timer? _epgRefreshTimer;
   @override
-  void initState() { super.initState(); _loadChannels(); _epgRefreshTimer = Timer.periodic(const Duration(minutes: 30), (_) { if (mounted && !_fullScreen) _loadChannels(); }); }
+  void initState() { super.initState(); _loadChannels(); _epgRefreshTimer = Timer.periodic(const Duration(minutes: 30), (_) { if (mounted) _loadChannels(); }); }
   @override
   void dispose() { _hideTimer?.cancel(); _epgRefreshTimer?.cancel(); _player?.dispose(); _client.close(); _search.dispose(); _tvPlayFocus.dispose(); super.dispose(); }
   String _decode(String s) => s.replaceAll('&amp;', '&').replaceAll('&quot;', '"').replaceAll('&apos;', "'").trim();
@@ -5439,7 +5439,14 @@ class _KMTvScreenState extends State<KMTvScreen> {
     final endEpoch = end.millisecondsSinceEpoch ~/ 1000;
     await Future.wait(sicChannels.map((channel) async {
       final name = channel.name.toLowerCase();
-      final sicId = officialIds.entries.firstWhere((entry) => name == entry.key || name.contains(entry.key) || entry.key.contains(name), orElse: () => const MapEntry('', '')).value;
+      final matches = officialIds.entries.where((entry) => name == entry.key || name.contains(entry.key) || entry.key.contains(name)).toList()
+        ..sort((a, b) {
+          final aExact = name == a.key ? 1 : 0;
+          final bExact = name == b.key ? 1 : 0;
+          if (aExact != bExact) return bExact.compareTo(aExact);
+          return b.key.length.compareTo(a.key.length);
+        });
+      final sicId = matches.isEmpty ? '' : matches.first.value;
       if (sicId.isEmpty) continue;
       try {
         final uri = Uri.https('opto.sic.pt', '/api/v1/content/epg', {
