@@ -6008,7 +6008,8 @@ Future<void> activateForTab() async {
         final current = _programme(channel);
         final selected = index == _selected;
         return Focus(
-          autofocus: i == 0,
+          // Na TV, o foco inicial fica na pré-visualização 16:9.
+          autofocus: i == 0 && !tv,
           child: Builder(builder: (context) {
             final focused = Focus.of(context).hasFocus;
             return InkWell(
