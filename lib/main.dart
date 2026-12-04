@@ -5236,6 +5236,49 @@ class _KMTvScreenState extends State<KMTvScreen> {
     return portugueseGroup || portugueseDomain || nationalChannels || cnnPortugal || mediaLivreChannel;
   }
 
+  Future<bool> _isPlayableStream(_KMTvChannel channel) async {
+    try {
+      final request = http.Request('GET', Uri.parse(channel.url))
+        ..headers.addAll({
+          'Range': 'bytes=0-2047',
+          'Accept': '*/*',
+          'User-Agent': 'KM-TV/1.0',
+        });
+      final response = await _client.send(request).timeout(const Duration(seconds: 7));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        await response.stream.listen((_) {}).cancel();
+        return false;
+      }
+      final contentType = (response.headers['content-type'] ?? '').toLowerCase();
+      if (contentType.contains('text/html') ||
+          contentType.contains('application/json')) {
+        await response.stream.listen((_) {}).cancel();
+        return false;
+      }
+      final bytes = <int>[];
+      await for (final chunk in response.stream) {
+        bytes.addAll(chunk);
+        if (bytes.length >= 512) break;
+      }
+      if (bytes.isEmpty) return false;
+      final sample = latin1.decode(bytes.take(512).toList(), allowInvalid: true)
+        .trimLeft()
+        .toLowerCase();
+      if (sample.startsWith('<!doctype html') ||
+          sample.startsWith('<html') ||
+          sample.startsWith('<head')) return false;
+      final isHls = sample.startsWith('#extm3u') ||
+          contentType.contains('mpegurl') ||
+          contentType.contains('vnd.apple');
+      final isVideo = contentType.startsWith('video/') ||
+          contentType.contains('octet-stream') ||
+          contentType.contains('mp2t');
+      return isHls || isVideo;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> _loadChannels() async {
     if (mounted) setState(() { _loading = true; _message = null; });
     try {
@@ -5262,19 +5305,36 @@ class _KMTvScreenState extends State<KMTvScreen> {
           name = null; id = null; logo = null; group = null;
         }
       }
-      // A lista começa pela TVI e mantém a CNN Portugal logo a seguir, quando disponível.
+      // Prioridade editorial: primeiro o grupo TVI, depois RTP.
+      // CNN Portugal e Media Livre só entram se a própria fonte M3U fornecer
+      // uma transmissão que passe a validação técnica abaixo.
       int priority(_KMTvChannel channel) {
         final n = channel.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-        if (n == 'tvi' || n == 'tvihd') return 0;
-        if (n == 'cnnportugal' || n == 'cnnpt') return 1;
-        if (n == 'cmtv' || n == 'cmtvhd') return 2;
-        if (n == 'now' || n == 'nowcanal' || n == 'nowhd') return 3;
+        if (n == 'tvi' || n.startsWith('tvi')) return 0;
+        if (n.startsWith('rtp1')) return 1;
+        if (n.startsWith('rtp2')) return 2;
+        if (n.startsWith('rtp3') || n.startsWith('rtpnoticias')) return 3;
         return 4;
       }
       channels.sort((a, b) {
         final p = priority(a).compareTo(priority(b));
         return p != 0 ? p : a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
+
+      // Não mostrar entradas que sejam páginas web, streams mortos ou respostas
+      // HTML de portais. Testar um pequeno intervalo do stream antes de o listar.
+      final candidates = channels.take(80).toList();
+      final playableChannels = <_KMTvChannel>[];
+      for (var start = 0; start < candidates.length; start += 10) {
+        final batch = candidates.skip(start).take(10).toList();
+        final checks = await Future.wait(batch.map(_isPlayableStream));
+        for (var i = 0; i < batch.length; i++) {
+          if (checks[i]) playableChannels.add(batch[i]);
+        }
+      }
+      channels
+        ..clear()
+        ..addAll(playableChannels);
       if (channels.length > 35) channels.removeRange(35, channels.length);
       final programmes = <_KMTvProgramme>[];
       if (responses[1].statusCode >= 200 && responses[1].statusCode < 300) {
@@ -5311,11 +5371,11 @@ class _KMTvScreenState extends State<KMTvScreen> {
       if (channels.isEmpty) {
         setState(() => _message = 'A lista foi recebida, mas não contém canais reconhecíveis.');
       } else if (_selected < 0) {
-        // Ao abrir KM TV, iniciar a TVI na janela principal; o utilizador escolhe
-        // quando pretende passar o vídeo para ecrã inteiro.
+        // Abrir preferencialmente a TVI; se não houver uma fonte validada,
+        // escolher a primeira transmissão efetivamente disponível.
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || _selected >= 0) return;
-          final tvi = _channels.indexWhere((c) => c.name.toLowerCase().trim() == 'tvi' || c.name.toLowerCase().trim() == 'tvi hd');
+          if (!mounted || _selected >= 0 || _channels.isEmpty) return;
+          final tvi = _channels.indexWhere((c) => c.name.toLowerCase().startsWith('tvi'));
           _playChannel(tvi >= 0 ? tvi : 0, fullscreen: false);
         });
       }
@@ -5576,7 +5636,18 @@ class _KMTvScreenState extends State<KMTvScreen> {
       if (!mounted) return;
       setState(() => _starting = false); _scheduleHide();
     } catch (_) {
-      if (mounted) setState(() { _starting = false; _message = 'Não foi possível iniciar esta transmissão. O canal pode estar temporariamente indisponível ou usar um formato não suportado.'; });
+      // Se o leitor não conseguir inicializar a transmissão, retirar o canal
+      // da lista em vez de deixar um cartão que não reproduz.
+      if (_player == controller) _player = null;
+      await controller.dispose();
+      if (mounted) {
+        setState(() {
+          _channels.removeWhere((channel) => identical(channel, _channels[index]));
+          _selected = -1;
+          _starting = false;
+          _message = 'A transmissão deixou de estar disponível e o canal foi ocultado.';
+        });
+      }
     }
   }
   String _officialServiceUrl(_KMTvChannel channel) {
@@ -5686,7 +5757,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('KM TV', style: TextStyle(color: Colors.white,
                 fontSize: tv ? 25 : 20, fontWeight: FontWeight.w900)),
-              Text('${_channels.length} canais · TVI em destaque · CNN Portugal incluída',
+              Text('${_channels.length} canais · TVI e RTP em destaque · streams válidos',
                 style: const TextStyle(color: Colors.white54, fontSize: 10)),
             ])),
             IconButton(tooltip: 'Atualizar canais e guia', onPressed: _loadChannels,
@@ -5706,9 +5777,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
               const SizedBox(width: 7),
               tab('Media Livre', Icons.newspaper_rounded, _tvSection == 2,
                 () => setState(() { _tvSection = 2; _showGuide = false; })),
-              const SizedBox(width: 7),
-              tab('Conteúdos', Icons.play_circle_outline_rounded, _tvSection == 3,
-                () => setState(() { _tvSection = 3; _showGuide = false; })),
+
               if (!_loading && _programmes.isNotEmpty) ...[
                 const SizedBox(width: 12),
                 const Row(children: [
@@ -5758,9 +5827,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
                       icon: const Icon(Icons.refresh_rounded), label: const Text('Tentar novamente')),
                   ]),
                 ))
-              : _tvSection == 3
-                ? _mediaLivreContents(tv)
-                : guide != null
+              : guide != null
                   ? guide
                   : tv
                     ? Padding(
