@@ -38,6 +38,13 @@ jobs:
           with open(manifest_path, "r", encoding="utf-8") as f:
               content = f.read()
           content = content.replace("android:label=\"km_app\"", "android:label=\"KM\"")
+          # O banner horizontal é a imagem principal apresentada por muitos launchers Android TV.
+          if "android:banner=" not in content:
+              content = content.replace(
+                  "<application",
+                  '<application android:banner="@drawable/km_tv_banner"',
+                  1
+              )
           if "LEANBACK_LAUNCHER" not in content:
               content = content.replace(
                   "<category android:name=\"android.intent.category.LAUNCHER\"/>",
@@ -97,14 +104,14 @@ jobs:
           foreground = Image.new("RGBA", (canvas_px, canvas_px), (0, 0, 0, 0))
           draw = ImageDraw.Draw(foreground)
 
-          # Letras mais pequenas, com espaço de segurança em redor para
-          # não parecerem encostadas nem cortadas pelas máscaras dos launchers.
-          font_size = 380
+          # Letras maiores, mas dentro da zona segura do ícone adaptativo.
+          # O Android TV pode aplicar máscaras e margens próprias ao ícone.
+          font_size = 540
           if chosen_font:
               font = ImageFont.truetype(chosen_font, font_size)
               bbox = draw.textbbox((0, 0), "KM", font=font)
               text_width = bbox[2] - bbox[0]
-              max_width = canvas_px * 0.44
+              max_width = canvas_px * 0.66
               if text_width > max_width:
                   font_size = int(font_size * (max_width / text_width))
                   font = ImageFont.truetype(chosen_font, font_size)
@@ -132,7 +139,29 @@ jobs:
                   complete_icon.resize((px, px), Image.Resampling.LANCZOS).save(
                       os.path.join(out_dir, name), optimize=True)
 
-          print("Ícone KM centrado, com letras menores e margens equilibradas.")
+          # Banner 16:9 dedicado a Android TV / NVIDIA Shield / Google TV.
+          # É gerado em drawable-nodpi para manter nitidez em televisores 4K.
+          banner_dir = os.path.join(res_dir, "drawable-nodpi")
+          os.makedirs(banner_dir, exist_ok=True)
+          banner = Image.new("RGB", (1280, 720), (0, 0, 0))
+          bd = ImageDraw.Draw(banner)
+          # Faixa vermelha discreta para manter a identidade visual KM.
+          bd.rounded_rectangle((94, 622, 1186, 632), radius=5, fill=(220, 25, 45))
+          banner_font_size = 300
+          if chosen_font:
+              banner_font = ImageFont.truetype(chosen_font, banner_font_size)
+          else:
+              banner_font = ImageFont.load_default()
+          bb = bd.textbbox((0, 0), "KM", font=banner_font)
+          bw, bh = bb[2] - bb[0], bb[3] - bb[1]
+          bx = (1280 - bw) / 2 - bb[0]
+          by = (720 - bh) / 2 - bb[1] - 25
+          # Sombra subtil para destacar o logótipo sem criar glow excessivo.
+          bd.text((bx + 5, by + 7), "KM", fill=(55, 0, 8), font=banner_font)
+          bd.text((bx, by), "KM", fill=(255, 255, 255), font=banner_font)
+          banner.save(os.path.join(banner_dir, "km_tv_banner.png"), optimize=True)
+
+          print("Ícone KM ampliado com margens seguras e banner 16:9 para Android TV.")
           '
 
       - name: Install dependencies
