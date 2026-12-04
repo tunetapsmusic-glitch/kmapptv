@@ -2513,36 +2513,8 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  void _prefetchTrackIds(List<KMTrack> tracks, {int limit = 8}) {
-    if (tracks.isEmpty) return;
-    final selected = tracks.take(limit).toList();
-    // Dois pedidos simultâneos: não saturar a rede nem atrasar o ecrã/listas.
-    var cursor = 0;
-    Future<void> worker() async {
-      while (cursor < selected.length && mounted) {
-        final track = selected[cursor++];
-        if (track.isShort) continue;
-        final key = '${track.title.toLowerCase().trim()}__${track.artist.toLowerCase().trim()}';
-        if ((track.youtubeVideoId ?? '').isNotEmpty || (_idCache[key] ?? '').isNotEmpty) {
-          track.youtubeVideoId ??= _idCache[key];
-          continue;
-        }
-        try {
-          final id = await _findMatchingVideoId(track);
-          if (id == null || id.isEmpty || !mounted) continue;
-          track.youtubeVideoId = id;
-          _idCache[key] = id;
-        } catch (_) {}
-      }
-    }
-    unawaited(() async {
-      await Future.wait([worker(), worker()]);
-      if (mounted) unawaited(_savePlaybackCache());
-    }());
-  }
-
   void _prefetchNext(List<KMTrack> list, int idx) {
-    // Deixar já resolvidos os próximos três IDs e manifestos, sem descarregar vídeo.
+    // Preparar apenas as duas próximas faixas, depois de a atual começar.
     if (list.isEmpty) return;
     final upcoming = list.skip(idx + 1).take(2).toList();
     unawaited(() async {
