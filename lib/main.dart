@@ -6179,7 +6179,24 @@ Future<void> activateForTab() async {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (tv)
-          Focus(autofocus: true, child: preview)
+          Focus(
+            autofocus: true,
+            onKeyEvent: (_, event) {
+              if (event is KeyDownEvent) {
+                final key = event.logicalKey;
+                if (key == LogicalKeyboardKey.select ||
+                    key == LogicalKeyboardKey.enter ||
+                    key == LogicalKeyboardKey.numpadEnter ||
+                    key == LogicalKeyboardKey.gameButtonA ||
+                    key == LogicalKeyboardKey.space) {
+                  openFullscreen();
+                  return KeyEventResult.handled;
+                }
+              }
+              return KeyEventResult.ignored;
+            },
+            child: preview,
+          )
         else
           preview,
         const SizedBox(height: 9),
