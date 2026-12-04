@@ -105,10 +105,15 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add pubspec.yaml
-          git commit -m "Prepare KM stable release ${{ steps.version.outputs.tag }}"
-          git tag "${{ steps.version.outputs.tag }}"
+          VERSION_TAG="v$(sed -n 's/^version: *\\([0-9.]*\\)+.*/\\1/p' pubspec.yaml)"
+          if [ "$VERSION_TAG" = "v" ]; then
+            echo "Não foi possível calcular a versão a partir de pubspec.yaml."
+            exit 1
+          fi
+          git commit -m "Prepare KM stable release $VERSION_TAG"
+          git tag "$VERSION_TAG"
           git push origin HEAD:main
-          git push origin "${{ steps.version.outputs.tag }}"
+          git push origin "$VERSION_TAG"
 
       - name: Create Android scaffold if missing
         if: steps.gate.outputs.ready == 'true'
