@@ -2426,7 +2426,6 @@ class _HomeScreenState extends State<HomeScreen>
       _lyricsTicker?.cancel();
       _syncedLyrics.clear();
       _activeLyricIndex = -1;
-      unawaited(_loadSyncedLyrics(track));
     }
     setState(() {
       if (!keepShuffle) {
@@ -2448,6 +2447,10 @@ class _HomeScreenState extends State<HomeScreen>
       _playerControlsVisible = false;
       _dragMs = 0;
     });
+
+    // Só procurar a letra depois de atualizar a faixa atual; evita descartar
+    // a resposta por ainda estar associado à música anterior.
+    if (_lyricsEnabled) unawaited(_loadSyncedLyrics(track));
 
     _recordHeardTrack(track);
     // Mantém a faixa atual visível na lista relacionada sem alterar a ordem da fila.
