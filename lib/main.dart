@@ -5296,25 +5296,23 @@ Future<void> activateForTab() async {
       }
       if (!mounted || _channels.isEmpty) return;
     }
+
+    // Entrar na aba TV nunca deve abrir automaticamente o ecrã inteiro.
+    // Se já existir um controlador válido, continuar a emissão na pré-visualização.
     if (_player != null && _selected >= 0 && _selected < _channels.length) {
       final controller = _player!;
       if (controller.value.isInitialized) {
         if (!controller.value.isPlaying) await controller.play();
-        final tvDevice = MediaQuery.of(context).size.width > 700;
-        if (tvDevice && !_fullScreen) {
-          setState(() { _fullScreen = true; _controls = true; });
-          _openFullscreenRoute(true);
-          await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-          await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-          _revealControls(focusPlay: true);
-        }
-        if (mounted) setState(() {});
+        if (mounted) setState(() { _fullScreen = false; _controls = false; });
         widget.onStateChanged?.call();
         return;
       }
+      // Não iniciar um segundo controlador enquanto o primeiro está a carregar.
+      if (_starting) return;
     }
+
     final preferred = _preferredChannelIndex();
-    await _playChannel(preferred, fullscreen: true);
+    await _playChannel(preferred, fullscreen: false);
   }
   Widget buildSharedMiniPlayer(bool tv) {
     final channel = _channels[_selected];
@@ -5761,14 +5759,14 @@ Future<void> activateForTab() async {
     });
   }
 
-  Future<void> _playChannel(int index, {bool fullscreen = true}) async {
+  Future<void> _playChannel(int index, {bool fullscreen = false}) async {
     if (index < 0 || index >= _channels.length) return;
     final failedChannel = _channels[index];
     widget.onPlaybackStarted?.call();
     final previous = _player;
     final isTvDevice = MediaQuery.of(context).size.width > 700;
     final useFullscreen = fullscreen && isTvDevice;
-    setState(() { _selected = index; _fullScreen = useFullscreen; _starting = true; _controls = true; _message = null; });
+    setState(() { _selected = index; _fullScreen = useFullscreen; _starting = true; _controls = useFullscreen; _message = null; });
     widget.onStateChanged?.call();
     if (useFullscreen) {
       _openFullscreenRoute(true);
@@ -5833,7 +5831,7 @@ Future<void> activateForTab() async {
 
   Future<void> _returnToChannels() async {
     _hideTimer?.cancel();
-    if (mounted) setState(() { _fullScreen = false; _starting = false; _controls = true; _message = null; });
+    if (mounted) setState(() { _fullScreen = false; _starting = false; _controls = false; _message = null; });
     if (_playerRouteOpen && Navigator.of(context, rootNavigator: true).canPop()) {
       Navigator.of(context, rootNavigator: true).pop();
     }
@@ -6015,11 +6013,11 @@ Future<void> activateForTab() async {
         final current = _programme(channel);
         final selected = index == _selected;
         return Focus(
-          autofocus: i == 0,
+          autofocus: !tv && i == 0,
           child: Builder(builder: (context) {
             final focused = Focus.of(context).hasFocus;
             return InkWell(
-              onTap: () => _playChannel(index, fullscreen: tv),
+              onTap: () => _playChannel(index, fullscreen: false),
               borderRadius: BorderRadius.circular(14),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 140),
@@ -6091,100 +6089,117 @@ Future<void> activateForTab() async {
     final controller = _player;
     final ready = controller?.value.isInitialized == true;
     final current = _programme(channel);
+
+    Future<void> openFullscreen() async {
+      if (!tv || !ready || _fullScreen) return;
+      setState(() { _fullScreen = true; _controls = false; _starting = false; });
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+      if (!mounted) return;
+      _openFullscreenRoute(true);
+    }
+
+    final preview = InkWell(
+      onTap: () async {
+        if (tv) {
+          await openFullscreen();
+        } else if (ready) {
+          if (controller!.value.isPlaying) {
+            await controller.pause();
+          } else {
+            await controller.play();
+          }
+          if (mounted) setState(() {});
+        }
+      },
+      borderRadius: BorderRadius.circular(16),
+      child: AspectRatio(
+        aspectRatio: 16 / 9,
+        child: Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: const Color(0xFF080808),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: kBluePrimary.withOpacity(0.42), width: 1.2),
+          ),
+          child: Stack(fit: StackFit.expand, children: [
+            if (ready)
+              FittedBox(
+                fit: BoxFit.cover,
+                child: SizedBox(
+                  width: controller!.value.size.width,
+                  height: controller.value.size.height,
+                  child: VideoPlayer(controller),
+                ),
+              )
+            else
+              const Center(child: Icon(Icons.live_tv_rounded, color: Colors.white54, size: 42)),
+            Positioned(
+              left: 12, top: 12,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                decoration: BoxDecoration(
+                  color: const Color(0xCCB20D2D),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Text('EM DIRETO', style: TextStyle(
+                  color: Colors.white, fontSize: 9,
+                  fontWeight: FontWeight.w900, letterSpacing: 0.6)),
+              ),
+            ),
+            if (!tv)
+              Positioned(
+                right: 12, top: 10,
+                child: IconButton(
+                  tooltip: 'Fechar reprodução',
+                  onPressed: _closeMiniPlayer,
+                  style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                  icon: const Icon(Icons.close_rounded, color: Colors.white),
+                ),
+              ),
+            if (tv)
+              const Center(child: Icon(Icons.fullscreen_rounded, color: Colors.white70, size: 34)),
+            if (tv)
+              const Positioned(
+                left: 14, right: 14, bottom: 12,
+                child: Text('OK · ECRÃ INTEIRO', textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white, fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    shadows: [Shadow(color: Colors.black, blurRadius: 8)])),
+              ),
+          ]),
+        ),
+      ),
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkWell(
-          onTap: () async {
-            if (tv) {
-              setState(() { _fullScreen = true; _controls = true; });
-              await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-              await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-              _openFullscreenRoute(true);
-              _revealControls(focusPlay: true);
-            } else if (ready) {
-              if (controller!.value.isPlaying) { await controller.pause(); }
-              else { await controller.play(); }
-              if (mounted) setState(() {});
-            }
-          },
-          borderRadius: BorderRadius.circular(16),
-          child: AspectRatio(
-            aspectRatio: 16 / 9,
-            child: Container(
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: const Color(0xFF080808),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: kBluePrimary.withOpacity(0.42), width: 1.2),
-              ),
-              child: Stack(fit: StackFit.expand, children: [
-                if (ready)
-                  FittedBox(
-                    fit: BoxFit.cover,
-                    child: SizedBox(
-                      width: controller!.value.size.width,
-                      height: controller.value.size.height,
-                      child: VideoPlayer(controller),
-                    ),
-                  )
-                else
-                  const Center(child: Icon(Icons.live_tv_rounded, color: Colors.white54, size: 42)),
-                Positioned(
-                  left: 12, top: 12,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                    decoration: BoxDecoration(color: const Color(0xCCB20D2D), borderRadius: BorderRadius.circular(6)),
-                    child: const Text('EM DIRETO', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w900, letterSpacing: 0.6)),
-                  ),
-                ),
-                Positioned(
-                  right: 12, top: 10,
-                  child: IconButton(
-                    tooltip: 'Fechar reprodução',
-                    onPressed: _closeMiniPlayer,
-                    style: IconButton.styleFrom(backgroundColor: Colors.black54),
-                    icon: const Icon(Icons.close_rounded, color: Colors.white),
-                  ),
-                ),
-                if (tv) const Center(child: Icon(Icons.fullscreen_rounded, color: Colors.white70, size: 34)),
-                if (tv) const Positioned(
-                  left: 14, right: 14, bottom: 12,
-                  child: Text('Selecionar para ver em ecrã inteiro', textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700,
-                      shadows: [Shadow(color: Colors.black, blurRadius: 8)])),
-                ),
-              ]),
-            ),
-          ),
-        ),
+        if (tv)
+          Focus(autofocus: true, child: preview)
+        else
+          preview,
         const SizedBox(height: 9),
         Row(children: [
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(channel.name, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: tv ? 16 : 14)),
-            const SizedBox(height: 3),
-            Text(current?.title ?? 'Emissão em direto', maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white60, fontSize: 10)),
-          ])),
-          if (tv)
-            TextButton.icon(
-              onPressed: () async {
-                setState(() { _fullScreen = true; _controls = true; });
-                await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-                await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-                _openFullscreenRoute(true);
-                _revealControls(focusPlay: true);
-              },
-              icon: const Icon(Icons.open_in_full_rounded, size: 16),
-              label: const Text('Ecrã inteiro'),
-              style: TextButton.styleFrom(foregroundColor: kBlueSoft),
-            ),
+          Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(channel.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Colors.white,
+                  fontWeight: FontWeight.w900, fontSize: tv ? 16 : 14)),
+              const SizedBox(height: 3),
+              Text(current?.title ?? 'Emissão em direto',
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white60, fontSize: 10)),
+            ],
+          )),
         ]),
       ],
     );
   }
-
 
   Widget _guideView(List<_KMTvChannel> shown, bool tv, DateTime now) {
     if (_programmes.isEmpty) {
@@ -6206,7 +6221,7 @@ Future<void> activateForTab() async {
           ((now.toUtc().difference(current.start).inSeconds /
             current.stop.difference(current.start).inSeconds).clamp(0.0, 1.0));
         return InkWell(
-          onTap: () => _playChannel(_channels.indexOf(channel), fullscreen: tv),
+          onTap: () => _playChannel(_channels.indexOf(channel), fullscreen: false),
           borderRadius: BorderRadius.circular(15),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
@@ -6252,8 +6267,48 @@ Future<void> activateForTab() async {
   }
 
   Widget _playerView(bool tv) {
-    final channel = _channels[_selected]; final c = _player;
-    final ready = c?.value.isInitialized == true; final playing = ready && c!.value.isPlaying;
+    final c = _player;
+    final ready = c?.value.isInitialized == true;
+
+    if (tv) {
+      // A emissão em ecrã inteiro da Android TV não apresenta qualquer interface.
+      // Voltar fecha apenas esta rota; o controlador continua a reproduzir.
+      return Focus(
+        autofocus: true,
+        onKeyEvent: (_, event) {
+          if (event is KeyDownEvent) {
+            final key = event.logicalKey;
+            if (key == LogicalKeyboardKey.escape ||
+                key == LogicalKeyboardKey.goBack ||
+                key == LogicalKeyboardKey.browserBack) {
+              _returnToChannels();
+              return KeyEventResult.handled;
+            }
+          }
+          return KeyEventResult.ignored;
+        },
+        child: ColoredBox(
+          color: Colors.black,
+          child: SizedBox.expand(
+            child: ready
+                ? Center(
+                    child: FittedBox(
+                      fit: BoxFit.contain,
+                      child: SizedBox(
+                        width: c!.value.size.width,
+                        height: c.value.size.height,
+                        child: VideoPlayer(c),
+                      ),
+                    ),
+                  )
+                : const SizedBox.expand(),
+          ),
+        ),
+      );
+    }
+
+    final channel = _channels[_selected];
+    final playing = ready && c!.value.isPlaying;
     final current = _programme(channel); final upcoming = _programme(channel, next: true);
     return Focus(autofocus: true, onKeyEvent: (_, event) {
       if (event is KeyDownEvent) {
