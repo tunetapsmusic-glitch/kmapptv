@@ -33,7 +33,7 @@ jobs:
       - name: Check Saturday, signing key, weekly limit and new changes
         id: gate
         env:
-          GH_TOKEN: ${{ github.token }}
+          KM_RELEASES_TOKEN: ${{ secrets.KM_RELEASES_TOKEN }}
           KM_KEYSTORE_BASE64: ${{ secrets.KM_KEYSTORE_BASE64 }}
           KM_KEYSTORE_PASSWORD: ${{ secrets.KM_KEYSTORE_PASSWORD }}
           KM_KEY_ALIAS: ${{ secrets.KM_KEY_ALIAS }}
@@ -48,13 +48,13 @@ jobs:
               raise SystemExit(0)
           if datetime.datetime.now(datetime.timezone.utc).weekday() != 5:
               stop("A publicação está configurada para sábado. Esta execução manual foi ignorada.")
-          required = ["KM_KEYSTORE_BASE64","KM_KEYSTORE_PASSWORD","KM_KEY_ALIAS","KM_KEY_PASSWORD"]
+          required = ["KM_KEYSTORE_BASE64","KM_KEYSTORE_PASSWORD","KM_KEY_ALIAS","KM_KEY_PASSWORD","KM_RELEASES_TOKEN"]
           missing = [k for k in required if not os.environ.get(k)]
           if missing:
               stop("Falta configurar a assinatura permanente nos GitHub Secrets: " + ", ".join(missing) + ". Nenhuma versão pública foi criada.")
           req = urllib.request.Request(
-              "https://api.github.com/repos/" + os.environ["GITHUB_REPOSITORY"] + "/releases/latest",
-              headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+os.environ["GH_TOKEN"],"X-GitHub-Api-Version":"2022-11-28"}
+              "https://api.github.com/repos/tunetapsmusic-glitch/KM-Releases/releases/latest",
+              headers={"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"}
           )
           latest_tag = None
           try:
@@ -182,5 +182,7 @@ jobs:
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: KM ${{ steps.version.outputs.version }}
+          repository: tunetapsmusic-glitch/KM-Releases
+          token: ${{ secrets.KM_RELEASES_TOKEN }}
           generate_release_notes: true
           files: build/app/outputs/flutter-apk/app-release.apk
