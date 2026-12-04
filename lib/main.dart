@@ -5257,6 +5257,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
   bool _loading = true, _starting = false, _fullScreen = false, _controls = true;
   bool _playerRouteOpen = false;
   bool _showGuide = false, _muted = false;
+  bool _videoPreviewFocused = false;
   int _tvSection = 0;
   String? _message;
   String _filter = '';
@@ -6080,6 +6081,15 @@ Future<void> activateForTab() async {
     );
   }
 
+  Future<void> _enterTvFullscreen() async {
+    if (!mounted || _player?.value.isInitialized != true) return;
+    setState(() { _fullScreen = true; _controls = false; });
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    await SystemChrome.setPreferredOrientations(
+      [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    _openFullscreenRoute(true);
+  }
+
   Widget _miniChannelPlayer(bool tv) {
     final channel = _channels[_selected];
     final controller = _player;
@@ -6088,14 +6098,26 @@ Future<void> activateForTab() async {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkWell(
+        Focus(
+          onFocusChange: (focused) {
+            if (tv && mounted) setState(() => _videoPreviewFocused = focused);
+          },
+          onKeyEvent: (_, event) {
+            if (tv && event is KeyDownEvent &&
+                (event.logicalKey == LogicalKeyboardKey.select ||
+                 event.logicalKey == LogicalKeyboardKey.enter ||
+                 event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+                 event.logicalKey == LogicalKeyboardKey.gameButtonA ||
+                 event.logicalKey == LogicalKeyboardKey.space)) {
+              _enterTvFullscreen();
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: InkWell(
           onTap: () async {
             if (tv) {
-              setState(() { _fullScreen = true; _controls = true; });
-              await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-              await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-              _openFullscreenRoute(true);
-              _revealControls(focusPlay: true);
+              await _enterTvFullscreen();
             } else if (ready) {
               if (controller!.value.isPlaying) { await controller.pause(); }
               else { await controller.play(); }
@@ -6110,7 +6132,7 @@ Future<void> activateForTab() async {
               decoration: BoxDecoration(
                 color: const Color(0xFF080808),
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: kBluePrimary.withOpacity(0.42), width: 1.2),
+                border: Border.all(color: _videoPreviewFocused ? kBlueSoft : kBluePrimary.withOpacity(0.42), width: _videoPreviewFocused ? 2.8 : 1.2),
               ),
               child: Stack(fit: StackFit.expand, children: [
                 if (ready)
@@ -6152,6 +6174,8 @@ Future<void> activateForTab() async {
             ),
           ),
         ),
+          ),
+        ),
         const SizedBox(height: 9),
         Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -6161,19 +6185,7 @@ Future<void> activateForTab() async {
             Text(current?.title ?? 'Emissão em direto', maxLines: 1, overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: Colors.white60, fontSize: 10)),
           ])),
-          if (tv)
-            TextButton.icon(
-              onPressed: () async {
-                setState(() { _fullScreen = true; _controls = true; });
-                await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-                await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-                _openFullscreenRoute(true);
-                _revealControls(focusPlay: true);
-              },
-              icon: const Icon(Icons.open_in_full_rounded, size: 16),
-              label: const Text('Ecrã inteiro'),
-              style: TextButton.styleFrom(foregroundColor: kBlueSoft),
-            ),
+
         ]),
       ],
     );
