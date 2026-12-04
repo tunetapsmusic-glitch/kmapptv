@@ -226,7 +226,7 @@ jobs:
               bg.resize((size,size),Image.Resampling.LANCZOS).save(f"{res}/{folder}/ic_launcher_background.png")
               icon.resize((size,size),Image.Resampling.LANCZOS).save(f"{res}/{folder}/ic_launcher.png")
               icon.resize((size,size),Image.Resampling.LANCZOS).save(f"{res}/{folder}/ic_launcher_round.png")
-                    os.makedirs(f"{res}/drawable-nodpi", exist_ok=True)
+          os.makedirs(f"{res}/drawable-nodpi", exist_ok=True)
           banner=Image.new("RGB",(1280,720),"black")
           bd=ImageDraw.Draw(banner)
           bf=ImageFont.truetype(font_path,300)
