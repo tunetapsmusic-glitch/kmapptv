@@ -704,6 +704,7 @@ class _HomeScreenState extends State<HomeScreen>
   bool _minimized = false;
   bool _playerControlsVisible = false;
   bool _backArmed = false;
+  bool _musicWasPlayingBeforeTv = false;
   Timer? _backResetTimer;
   double _dragMs = 0;
   int _tab = 0;
@@ -2026,8 +2027,40 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  void _pauseMusicForTv() {
+    final controller = _vc;
+    if (controller != null && controller.value.isPlaying) {
+      _musicWasPlayingBeforeTv = true;
+      unawaited(controller.pause());
+    }
+    if (mounted) setState(() { if (_cur != null) _minimized = true; });
+  }
+
+  Future<void> _syncPlaybackForTab(int idx, int previousTab) async {
+    if (idx == 3) {
+      _pauseMusicForTv();
+      await _tvScreenKey.currentState?.activateForTab();
+      return;
+    }
+    if (previousTab == 3) {
+      await _tvScreenKey.currentState?.stopPlayback();
+      final shouldResumeMusic = _musicWasPlayingBeforeTv;
+      _musicWasPlayingBeforeTv = false;
+      final controller = _vc;
+      if (shouldResumeMusic && controller != null && mounted) {
+        try { await controller.play(); } catch (_) {}
+      }
+    }
+  }
+
   void _selectTab(int idx) {
-    setState(() { _tab = idx; if (_cur != null) _minimized = true; });
+    if (idx < 0 || idx > 3) return;
+    final previousTab = _tab;
+    setState(() {
+      _tab = idx;
+      if (_cur != null) _minimized = true;
+    });
+    unawaited(_syncPlaybackForTab(idx, previousTab));
     if (idx == 1 && MediaQuery.of(context).size.width > 700) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _tab == 1) _searchFocus.requestFocus();
@@ -2784,6 +2817,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (idx < 0 || idx >= list.length) return;
     final keepShuffle = identical(list, _queue) && _queueShuffled;
     await _tvScreenKey.currentState?.stopPlayback();
+    _musicWasPlayingBeforeTv = false;
     final seq = ++_playSeq;
     _bufferingRecoveryTimer?.cancel();
     _bufferRecoveryUsed = false;
@@ -5131,7 +5165,7 @@ class _HomeScreenState extends State<HomeScreen>
                               KMTvScreen(
                                 key: _tvScreenKey,
                                 embedded: true,
-                                onPlaybackStarted: _closePlayer,
+                                onPlaybackStarted: _pauseMusicForTv,
                                 onStateChanged: () { if (mounted) setState(() {}); },
                                 onOpenTvTab: () => _selectTab(3),
                               ),
@@ -5230,6 +5264,32 @@ class _KMTvScreenState extends State<KMTvScreen> {
   Future<void> stopPlayback() async {
     if (_fullScreen) await _returnToChannels();
     await _closeMiniPlayer();
+  }
+
+  Future<void> activateForTab() async {
+    if (_channels.isEmpty) {
+      if (!_loading) await _loadChannels();
+      if (_channels.isEmpty) return;
+    }
+    if (_player != null && _selected >= 0 && _selected < _channels.length) {
+      final controller = _player!;
+      if (controller.value.isInitialized) {
+        if (!controller.value.isPlaying) await controller.play();
+        final tvDevice = MediaQuery.of(context).size.width > 700;
+        if (tvDevice && !_fullScreen) {
+          setState(() { _fullScreen = true; _controls = true; });
+          _openFullscreenRoute(true);
+          await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+          await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+          _revealControls(focusPlay: true);
+        }
+        if (mounted) setState(() {});
+        widget.onStateChanged?.call();
+        return;
+      }
+    }
+    final tvi = _channels.indexWhere((c) => c.name.toLowerCase().trim() == 'tvi' || c.name.toLowerCase().trim() == 'tvi hd');
+    await _playChannel(tvi >= 0 ? tvi : 0, fullscreen: true);
   }
   Widget buildSharedMiniPlayer(bool tv) {
     final channel = _channels[_selected];
