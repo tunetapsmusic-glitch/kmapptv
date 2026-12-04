@@ -5215,26 +5215,11 @@ class _KMTvScreenState extends State<KMTvScreen> {
 
   // Só canais nacionais portugueses; exclui rádios, áudio e canais estrangeiros.
   bool _isPortugueseTvChannel(String name, String group, String url, String tvgId) {
-    final n = name.toLowerCase().trim();
-    final g = group.toLowerCase();
-    final u = url.toLowerCase();
-    final id = tvgId.toLowerCase();
-    final radioTerms = RegExp(r'\b(radio|rádio|webradio|web radio|music radio)\b');
-    final paidTerms = RegExp(r'\b(sport\s*tv|eleven|dazn|benfica\s*tv|fox\s*sports|axn|discovery|canal\s*hollywood|nos\s*studios)\b');
-    if (radioTerms.hasMatch(n) || radioTerms.hasMatch(g) ||
-        paidTerms.hasMatch(n) ||
-        RegExp(r'\.(mp3|aac|ogg|opus)(\?|$)').hasMatch(u)) return false;
-
-    final portugueseGroup = RegExp(r'\b(portugal|portuguese|português|pt-pt|pt)\b').hasMatch(g);
-    final portugueseDomain = id.endsWith('.pt') || u.contains('.pt/');
-    final nationalChannels = RegExp(
-      r'^(rtp\s*[123]|rtp\s*\w*|sic(\s*\w+)?|tvi(\s*\w+)?|cm(tv)?|cmtv|'
-      r'canal\s*11|porto\s*canal|artv|parlamento|cnn\s*(portugal|pt)|cmtv\s*hd|now(\s*hd)?|now\s*canal)'
-    ).hasMatch(n);
-    final cnnPortugal = RegExp(r'^cnn\s*(portugal|pt)$').hasMatch(n);
-    final mediaLivreChannel = RegExp(r'^(cmtv|cm\s*tv|now|now\s*canal)$').hasMatch(n);
-    return portugueseGroup || portugueseDomain || nationalChannels || cnnPortugal || mediaLivreChannel;
+    final n = name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    // Apenas TVI, CNN Portugal e restantes canais da família TVI.
+    return n.startsWith('tvi') || n.startsWith('cnnportugal') || n == 'cnnpt';
   }
+
 
   Future<bool> _isPlayableStream(_KMTvChannel channel) async {
     try {
@@ -5310,12 +5295,11 @@ class _KMTvScreenState extends State<KMTvScreen> {
       // uma transmissão que passe a validação técnica abaixo.
       int priority(_KMTvChannel channel) {
         final n = channel.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-        if (n == 'tvi' || n.startsWith('tvi')) return 0;
-        if (n.startsWith('rtp1')) return 1;
-        if (n.startsWith('rtp2')) return 2;
-        if (n.startsWith('rtp3') || n.startsWith('rtpnoticias')) return 3;
-        return 4;
+        if (n == 'tvi' || n == 'tvihd') return 0;
+        if (n.startsWith('cnnportugal') || n == 'cnnpt') return 1;
+        return 2;
       }
+
       channels.sort((a, b) {
         final p = priority(a).compareTo(priority(b));
         return p != 0 ? p : a.name.toLowerCase().compareTo(b.name.toLowerCase());
@@ -5618,11 +5602,12 @@ class _KMTvScreenState extends State<KMTvScreen> {
     final failedChannel = _channels[index];
     final previous = _player;
     final isTvDevice = MediaQuery.of(context).size.width > 700;
-    setState(() { _selected = index; _fullScreen = fullscreen; _starting = true; _controls = true; _message = null; });
-    if (fullscreen) {
-      _openFullscreenRoute(isTvDevice);
+    final useFullscreen = fullscreen && isTvDevice;
+    setState(() { _selected = index; _fullScreen = useFullscreen; _starting = true; _controls = true; _message = null; });
+    if (useFullscreen) {
+      _openFullscreenRoute(true);
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-      if (isTvDevice) await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+      await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     } else {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
@@ -5637,8 +5622,6 @@ class _KMTvScreenState extends State<KMTvScreen> {
       if (!mounted) return;
       setState(() => _starting = false); _scheduleHide();
     } catch (_) {
-      // Se o leitor não conseguir inicializar a transmissão, retirar o canal
-      // da lista em vez de deixar um cartão que não reproduz.
       if (_player == controller) _player = null;
       await controller.dispose();
       if (mounted) {
@@ -5651,6 +5634,8 @@ class _KMTvScreenState extends State<KMTvScreen> {
       }
     }
   }
+
+
   String _officialServiceUrl(_KMTvChannel channel) {
     final name = channel.name.toLowerCase().trim();
     if (name.contains('sic')) return 'https://opto.sic.pt/';
@@ -5724,9 +5709,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
   Widget _channelMenu(bool tv) {
     final allMatching = _channels.where((c) =>
       '${c.name} ${c.group}'.toLowerCase().contains(_filter.toLowerCase())).toList();
-    final shown = _tvSection == 2
-      ? allMatching.where(_isMediaLivreChannel).toList()
-      : allMatching;
+    final shown = allMatching;
     final now = DateTime.now();
     Widget tab(String label, IconData icon, bool active, VoidCallback onTap) =>
       _TvPill(label: label, icon: icon, active: active, onTap: onTap);
@@ -5758,7 +5741,7 @@ class _KMTvScreenState extends State<KMTvScreen> {
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('KM TV', style: TextStyle(color: Colors.white,
                 fontSize: tv ? 25 : 20, fontWeight: FontWeight.w900)),
-              Text('${_channels.length} canais · TVI e RTP em destaque · streams válidos',
+              Text('${_channels.length} canais · TVI e CNN Portugal em destaque',
                 style: const TextStyle(color: Colors.white54, fontSize: 10)),
             ])),
             IconButton(tooltip: 'Atualizar canais e guia', onPressed: _loadChannels,
@@ -5775,9 +5758,6 @@ class _KMTvScreenState extends State<KMTvScreen> {
               const SizedBox(width: 7),
               tab('Programação', Icons.calendar_month_rounded, _tvSection == 1,
                 () => setState(() { _tvSection = 1; _showGuide = true; })),
-              const SizedBox(width: 7),
-              tab('Media Livre', Icons.newspaper_rounded, _tvSection == 2,
-                () => setState(() { _tvSection = 2; _showGuide = false; })),
 
               if (!_loading && _programmes.isNotEmpty) ...[
                 const SizedBox(width: 12),
@@ -6097,58 +6077,66 @@ class _KMTvScreenState extends State<KMTvScreen> {
       children: [
         InkWell(
           onTap: () async {
-            setState(() { _fullScreen = true; _controls = true; });
-            await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-            if (tv) await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-            _openFullscreenRoute(tv);
-            _revealControls(focusPlay: true);
+            if (tv) {
+              setState(() { _fullScreen = true; _controls = true; });
+              await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+              await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+              _openFullscreenRoute(true);
+              _revealControls(focusPlay: true);
+            } else if (ready) {
+              if (controller!.value.isPlaying) { await controller.pause(); }
+              else { await controller.play(); }
+              if (mounted) setState(() {});
+            }
           },
           borderRadius: BorderRadius.circular(16),
-          child: Container(
-            height: tv ? 430 : 190,
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: const Color(0xFF080808),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: kBluePrimary.withOpacity(0.42), width: 1.2),
-            ),
-            child: Stack(fit: StackFit.expand, children: [
-              if (ready)
-                FittedBox(
-                  fit: BoxFit.cover,
-                  child: SizedBox(
-                    width: controller!.value.size.width,
-                    height: controller.value.size.height,
-                    child: VideoPlayer(controller),
+          child: AspectRatio(
+            aspectRatio: 16 / 9,
+            child: Container(
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: const Color(0xFF080808),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: kBluePrimary.withOpacity(0.42), width: 1.2),
+              ),
+              child: Stack(fit: StackFit.expand, children: [
+                if (ready)
+                  FittedBox(
+                    fit: BoxFit.cover,
+                    child: SizedBox(
+                      width: controller!.value.size.width,
+                      height: controller.value.size.height,
+                      child: VideoPlayer(controller),
+                    ),
+                  )
+                else
+                  const Center(child: Icon(Icons.live_tv_rounded, color: Colors.white54, size: 42)),
+                Positioned(
+                  left: 12, top: 12,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                    decoration: BoxDecoration(color: const Color(0xCCB20D2D), borderRadius: BorderRadius.circular(6)),
+                    child: const Text('EM DIRETO', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w900, letterSpacing: 0.6)),
                   ),
-                )
-              else
-                const Center(child: Icon(Icons.live_tv_rounded, color: Colors.white54, size: 42)),
-              Positioned(
-                left: 12, top: 12,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                  decoration: BoxDecoration(color: const Color(0xCCB20D2D), borderRadius: BorderRadius.circular(6)),
-                  child: const Text('EM DIRETO', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w900, letterSpacing: 0.6)),
                 ),
-              ),
-              Positioned(
-                right: 12, top: 10,
-                child: IconButton(
-                  tooltip: 'Fechar reprodução',
-                  onPressed: _closeMiniPlayer,
-                  style: IconButton.styleFrom(backgroundColor: Colors.black54),
-                  icon: const Icon(Icons.close_rounded, color: Colors.white),
+                Positioned(
+                  right: 12, top: 10,
+                  child: IconButton(
+                    tooltip: 'Fechar reprodução',
+                    onPressed: _closeMiniPlayer,
+                    style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                    icon: const Icon(Icons.close_rounded, color: Colors.white),
+                  ),
                 ),
-              ),
-              const Center(child: Icon(Icons.fullscreen_rounded, color: Colors.white70, size: 34)),
-              Positioned(
-                left: 14, right: 14, bottom: 12,
-                child: Text('Tocar para abrir em ecrã inteiro', textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white.withOpacity(0.92), fontSize: tv ? 13 : 11, fontWeight: FontWeight.w700,
-                    shadows: const [Shadow(color: Colors.black, blurRadius: 8)])),
-              ),
-            ]),
+                if (tv) const Center(child: Icon(Icons.fullscreen_rounded, color: Colors.white70, size: 34)),
+                if (tv) const Positioned(
+                  left: 14, right: 14, bottom: 12,
+                  child: Text('Selecionar para ver em ecrã inteiro', textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700,
+                      shadows: [Shadow(color: Colors.black, blurRadius: 8)])),
+                ),
+              ]),
+            ),
           ),
         ),
         const SizedBox(height: 9),
@@ -6160,33 +6148,24 @@ class _KMTvScreenState extends State<KMTvScreen> {
             Text(current?.title ?? 'Emissão em direto', maxLines: 1, overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: Colors.white60, fontSize: 10)),
           ])),
-          Wrap(
-            spacing: 6,
-            children: [
-              if (channel.name.toLowerCase().contains('tvi'))
-                TextButton.icon(
-                  onPressed: _openOfficialService,
-                  icon: const Icon(Icons.open_in_new_rounded, size: 15),
-                  label: const Text('TVI Player'),
-                  style: TextButton.styleFrom(foregroundColor: Colors.white70),
-                ),
-              TextButton.icon(
-                onPressed: () async {
-                  setState(() { _fullScreen = true; _controls = true; });
-                  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-                  _openFullscreenRoute(tv);
-                  _revealControls(focusPlay: true);
-                },
-                icon: const Icon(Icons.open_in_full_rounded, size: 16),
-                label: const Text('Ecrã inteiro'),
-                style: TextButton.styleFrom(foregroundColor: kBlueSoft),
-              ),
-            ],
-          ),
+          if (tv)
+            TextButton.icon(
+              onPressed: () async {
+                setState(() { _fullScreen = true; _controls = true; });
+                await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+                await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+                _openFullscreenRoute(true);
+                _revealControls(focusPlay: true);
+              },
+              icon: const Icon(Icons.open_in_full_rounded, size: 16),
+              label: const Text('Ecrã inteiro'),
+              style: TextButton.styleFrom(foregroundColor: kBlueSoft),
+            ),
         ]),
       ],
     );
   }
+
 
   Widget _guideView(List<_KMTvChannel> shown, bool tv, DateTime now) {
     if (_programmes.isEmpty) {
@@ -6351,9 +6330,9 @@ class _KMTvScreenState extends State<KMTvScreen> {
               style: const TextStyle(color: Colors.white, fontSize: 12)),
             const SizedBox(height: 8),
             TextButton.icon(
-              onPressed: _openOfficialService,
-              icon: const Icon(Icons.open_in_new_rounded, size: 16),
-              label: const Text('Ver no serviço oficial'),
+              onPressed: _loadChannels,
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              label: const Text('Tentar novamente'),
               style: TextButton.styleFrom(foregroundColor: kBluePrimary),
             ),
           ]),
